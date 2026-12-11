@@ -14,7 +14,7 @@ jobs:
           targets: aarch64-unknown-linux-musl
       - uses: Swatinem/rust-cache@v2
       - name: Test
-        run: cargo test -p perch-proto -p perch-ui
+        run: cargo test -p perch-proto -p perch-ui -p perch-skin
       - name: Hub (host)
         run: cargo build --release -p perch-hub
       - name: perchd (Car Thing, aarch64 musl, static)

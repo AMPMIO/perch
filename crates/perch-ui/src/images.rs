@@ -21,7 +21,7 @@ pub struct Images {
 
 impl Default for Images {
     fn default() -> Self {
-        Images { map: HashMap::new(), lru: VecDeque::new(), cap: 12 }
+        Images { map: HashMap::new(), lru: VecDeque::new(), cap: 32 }
     }
 }
 

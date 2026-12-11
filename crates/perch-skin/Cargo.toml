@@ -1,0 +1,11 @@
+[package]
+name = "perch-skin"
+description = "Load classic Winamp 2.x .wsz skins into PNG sprite sheets for Perch's retro player"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+zip = { version = "2", default-features = false, features = ["deflate"] }
+image = { version = "0.25", default-features = false, features = ["png", "bmp"] }

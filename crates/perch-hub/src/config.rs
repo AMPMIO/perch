@@ -20,6 +20,15 @@ pub struct Config {
     #[serde(rename = "module")]
     pub modules: Vec<ModuleCfg>,
     pub voice: VoiceCfg,
+    pub skin: SkinCfg,
+}
+
+/// Classic .wsz skin for the retro player (bring your own).
+#[derive(Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)]
+pub struct SkinCfg {
+    /// Path to a .wsz file; "" = the built-in retro look.
+    pub path: String,
 }
 
 /// Push-to-talk (hold Back on the device).
@@ -97,6 +106,7 @@ impl Default for Config {
             presets: Vec::new(),
             modules: Vec::new(),
             voice: VoiceCfg::default(),
+            skin: SkinCfg::default(),
         }
     }
 }

@@ -610,7 +610,11 @@ impl Ui {
                 vec![input(cur, "select", &w.id, row as i32)]
             }
             "nowplaying" => {
-                let zones = if w.style == "retro" { crate::retro::zones(&w, r) } else { np_zones(&w, r) };
+                let zones = match (w.style == "retro", crate::skin::active(self)) {
+                    (true, true) => crate::skin::zones(self, &w, r),
+                    (true, false) => crate::retro::zones(&w, r),
+                    _ => np_zones(&w, r),
+                };
                 match zones.iter().find(|(_, z)| inside(z)) {
                     Some((name, z)) => {
                         let v = if matches!(*name, "seek" | "vol") { (((x - z[0]) / z[2]).clamp(0.0, 1.0) * 1000.0) as i32 } else { 0 };

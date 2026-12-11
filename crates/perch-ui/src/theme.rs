@@ -18,6 +18,8 @@ pub struct Theme {
     pub radius: f32,
     /// Hardware keep-out circle [cx, cy, r] (the Car Thing knob overlaps the top-right).
     pub keepout: [f32; 3],
+    /// Active classic skin for the retro player ("" = built-in).
+    pub skin: String,
 }
 
 impl Default for Theme {
@@ -36,6 +38,7 @@ impl Default for Theme {
             err: [238, 88, 88],
             radius: 16.0,
             keepout: KNOB,
+            skin: String::new(),
         }
     }
 }
@@ -84,6 +87,9 @@ impl Theme {
         }
         if let Some(k) = t.keepout {
             self.keepout = k;
+        }
+        if let Some(s) = &t.skin {
+            self.skin = s.clone();
         }
     }
 

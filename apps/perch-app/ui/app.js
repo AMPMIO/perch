@@ -84,6 +84,7 @@ let timers = [];
 const every = (ms, fn) => timers.push(setInterval(fn, ms));
 const pages = {};
 function go(p) {
+  dropHandler = null;
   timers.forEach(clearInterval);
   timers = [];
   document.querySelectorAll('#nav a').forEach((a) => a.classList.toggle('on', a.dataset.page === p));
@@ -468,10 +469,63 @@ pages.appearance = async () => {
         h('div', { class: 'card' }, h('h2', {}, 'Knob zone'),
           h('p', {}, 'The knob covers part of the screen’s top-right corner. Perch keeps everything readable out of it. Show the zone in previews:'),
           sw(outline(), (on) => localStorage.setItem('perch.outline', on ? '1' : '0'))),
-        h('div', { class: 'card' }, h('h2', {}, 'Retro skins'), h('p', {}, 'Bring-your-own classic .wsz skins for the retro player are next on the list.')))));
+        h('div', { class: 'card' }, h('h2', {}, 'Retro skins'), h('p', {}, 'Use a classic .wsz skin for the retro player.'), h('button', { onclick: () => go('skins') }, 'Skins…')))));
   const refresh = async () => { try { img.src = await invoke('live', { outline: outline() }); } catch (e) {} };
   refresh();
   every(1500, refresh);
+};
+
+// ------------------------------------------------------------------ skins
+let dropHandler = null;
+['tauri://drag-drop', 'tauri://drag-enter', 'tauri://drag-leave'].forEach((ev) =>
+  T.event.listen(ev, (e) => dropHandler && dropHandler(ev, e.payload)));
+
+pages.skins = async () => {
+  const drop = h('div', { class: 'card drop' },
+    h('h2', {}, 'Drop .wsz skins here'),
+    h('p', {}, 'Classic Winamp 2.x skins work. They are other people’s artwork, so Perch doesn’t ship any; the Winamp Skin Museum has tens of thousands.'),
+    h('div', { class: 'row' },
+      h('button', { onclick: () => invoke('open', { target: 'https://skins.webamp.org' }) }, 'Open the Skin Museum'),
+      (() => {
+        const input = h('input', { type: 'file', accept: '.wsz,.zip', multiple: true, style: { display: 'none' } });
+        input.addEventListener('change', async () => {
+          for (const f of input.files) {
+            const buf = new Uint8Array(await f.arrayBuffer());
+            let bin = '';
+            for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+            await attempt(() => invoke('skin_add', { path: null, name: f.name, data: btoa(bin) }), `Added ${f.name}`);
+          }
+          draw();
+        });
+        return h('span', {}, input, h('button', { onclick: () => input.click() }, 'Choose files…'));
+      })()));
+  const grid = h('div', { class: 'grid2', style: { marginTop: '14px', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))' } });
+  main.append(h('h1', {}, 'Skins'), h('p', { class: 'lede' }, 'The retro player can wear a classic skin. The window stays left of the knob, with big touch buttons underneath.'), drop, grid);
+  dropHandler = async (ev, p) => {
+    if (ev === 'tauri://drag-enter') drop.classList.add('hot');
+    else if (ev === 'tauri://drag-leave') drop.classList.remove('hot');
+    else {
+      drop.classList.remove('hot');
+      for (const path of (p.paths || [])) await attempt(() => invoke('skin_add', { path, name: null, data: null }), 'Skin added');
+      draw();
+    }
+  };
+  const card = (name, title, active, sub) => {
+    const img = h('img', { style: { width: '100%', borderRadius: '8px', display: 'block', background: '#000', aspectRatio: '5 / 3' } });
+    invoke('skin_preview', { name }).then((src) => (img.src = src)).catch(() => {});
+    return h('div', { class: 'card' + (active ? ' on' : '') }, img,
+      h('div', { class: 'spread', style: { marginTop: '10px' } }, h('div', {}, h('b', {}, title), sub && h('div', { class: 'small muted' }, sub)),
+        h('div', { class: 'row' },
+          active ? pill('in use', 'ok') : h('button', { class: 'primary', onclick: () => attempt(() => invoke('skin_use', { name }), 'Sent to the Car Thing').then(draw) }, 'Use'),
+          name && h('button', { class: 'danger', onclick: () => attempt(() => invoke('skin_remove', { name }), 'Removed').then(draw) }, 'Remove'))));
+  };
+  const draw = async () => {
+    const list = await invoke('skins');
+    grid.innerHTML = '';
+    grid.append(card('', 'Perch Player (built-in)', !list.some((s) => s.active), 'The original retro look'));
+    for (const s of list) grid.append(card(s.name, s.name, s.active, s.error || `${s.sheets} sprite sheets`));
+  };
+  await draw();
 };
 
 // ------------------------------------------------------------------ device setup

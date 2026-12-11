@@ -8,6 +8,7 @@ mod config;
 mod hubapi;
 mod jobs;
 mod paths;
+mod skins;
 mod system;
 
 use std::sync::Mutex;
@@ -256,6 +257,41 @@ fn job(app: AppHandle, id: String, arg: Option<String>) -> Result<(), String> {
     Ok(())
 }
 
+#[tauri::command(async)]
+fn skins() -> Vec<skins::SkinRow> {
+    skins::list()
+}
+
+/// Add a skin from a dropped file path or from bytes (file picker), then list them.
+#[tauri::command(async)]
+fn skin_add(path: Option<String>, name: Option<String>, data: Option<String>) -> Result<String, String> {
+    match (path, data) {
+        (Some(p), _) => skins::add_path(&p),
+        (None, Some(b64)) => {
+            let bytes = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, b64.as_bytes()).map_err(|e| e.to_string())?;
+            skins::add(name.as_deref().unwrap_or("skin.wsz"), &bytes)
+        }
+        _ => Err("nothing to add".into()),
+    }
+}
+
+#[tauri::command(async)]
+fn skin_use(name: String) -> Result<(), String> {
+    skins::set_active(&name)
+}
+
+#[tauri::command(async)]
+fn skin_remove(name: String) -> Result<(), String> {
+    skins::remove(&name)
+}
+
+#[tauri::command(async)]
+fn skin_preview(state: State<'_, AppState>, name: String) -> Result<String, String> {
+    let snap = snapshot(&state, Duration::from_secs(3)).unwrap_or_default();
+    let mut r = state.renderer.lock().map_err(|e| e.to_string())?;
+    skins::preview(&mut r, &snap, &name)
+}
+
 /// Page to open first (PERCH_APP_PAGE, for screenshots and deep links).
 #[tauri::command]
 fn start_page() -> String {
@@ -354,7 +390,12 @@ pub fn run() {
             voice,
             test_notify,
             open,
-            start_page
+            start_page,
+            skins,
+            skin_add,
+            skin_use,
+            skin_remove,
+            skin_preview
         ])
         .build(tauri::generate_context!())
         .expect("error while building Perch");

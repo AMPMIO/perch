@@ -157,6 +157,10 @@ pub struct Theme {
     /// (the Car Thing's knob sits over the top-right corner). Layout avoids it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keepout: Option<[f32; 3]>,
+    /// Name of the classic skin the retro player should use ("" = built-in look). The hub sends
+    /// its sprite sheets as `skin/<sheet>` images first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skin: Option<String>,
 }
 
 fn d_cols() -> u8 {

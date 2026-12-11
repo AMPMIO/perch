@@ -62,6 +62,8 @@ pub struct Hub {
     audio: HashMap<String, (Vec<u8>, u32, String)>,
     /// hub.toml and when we last read it: order, presets, theme and voice reload live.
     cfg_file: Option<(PathBuf, Option<std::time::SystemTime>)>,
+    /// Sprite sheets of the active skin as (image id, base64 PNG); replayed on reconnect.
+    skin: Vec<(String, String)>,
 }
 
 pub fn hello() -> Msg {
@@ -110,6 +112,7 @@ impl Hub {
             layouts,
             tx,
             audio: HashMap::new(),
+            skin: Vec::new(),
             cfg_file: crate::config::default_path().map(|p| {
                 let m = std::fs::metadata(&p).and_then(|m| m.modified()).ok();
                 (p, m)
@@ -118,6 +121,7 @@ impl Hub {
     }
 
     pub fn run(mut self, rx: Receiver<Ev>) {
+        self.load_skin();
         for ev in rx {
             self.handle(ev);
         }
@@ -199,18 +203,54 @@ impl Hub {
         let Ok(text) = std::fs::read_to_string(&path) else { return };
         match toml::from_str::<Config>(&text) {
             Ok(c) => {
-                let theme_changed = format!("{:?}", c.theme) != format!("{:?}", self.cfg.theme);
+                let skin_changed = c.skin != self.cfg.skin;
+                let mut theme = c.theme;
+                theme.skin = self.cfg.theme.skin.clone();
+                let theme_changed = format!("{:?}", theme) != format!("{:?}", self.cfg.theme);
                 self.cfg.order = c.order;
                 self.cfg.presets = c.presets;
-                self.cfg.theme = c.theme;
+                self.cfg.theme = theme;
                 self.cfg.voice = c.voice;
+                self.cfg.skin = c.skin;
+                if skin_changed {
+                    self.load_skin();
+                    for (id, png) in &self.skin {
+                        self.to_device(Msg::ImagePut(ImagePut { id: id.clone(), png: png.clone(), ..Default::default() }));
+                    }
+                }
                 eprintln!("perch-hub: reloaded {}", path.display());
-                if theme_changed {
+                if theme_changed || skin_changed {
                     self.to_device(Msg::Theme(self.cfg.theme.clone()));
                 }
                 self.to_device(self.order_msg());
             }
             Err(e) => eprintln!("perch-hub: {}: {e} (keeping previous settings)", path.display()),
+        }
+    }
+
+    /// Unpack the configured .wsz into sprite sheets and name it in the theme.
+    fn load_skin(&mut self) {
+        self.skin.clear();
+        let path = self.cfg.skin.path.trim().to_string();
+        self.cfg.theme.skin = Some(String::new());
+        if path.is_empty() {
+            return;
+        }
+        let p = match (path.strip_prefix("~/"), std::env::var("HOME")) {
+            (Some(rest), Ok(home)) => PathBuf::from(home).join(rest),
+            _ => PathBuf::from(&path),
+        };
+        match perch_skin::load(&p) {
+            Ok(s) => {
+                let b64 = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
+                for (name, png) in &s.sheets {
+                    self.skin.push((format!("skin/{name}"), b64(png)));
+                }
+                self.skin.push(("skin/viscolor".into(), b64(&s.viscolor_png())));
+                eprintln!("perch-hub: skin {} ({} sheets)", s.name, s.sheets.len());
+                self.cfg.theme.skin = Some(s.name);
+            }
+            Err(e) => eprintln!("perch-hub: skin {}: {e}", p.display()),
         }
     }
 
@@ -221,6 +261,9 @@ impl Hub {
     /// Replay the whole world to a freshly connected device.
     fn sync_device(&self) {
         self.to_device(hello());
+        for (id, png) in &self.skin {
+            self.to_device(Msg::ImagePut(ImagePut { id: id.clone(), png: png.clone(), ..Default::default() }));
+        }
         self.to_device(Msg::Theme(self.cfg.theme.clone()));
         self.to_device(self.order_msg());
         for (id, png) in &self.images {

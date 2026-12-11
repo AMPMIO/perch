@@ -43,7 +43,29 @@ module (stdio) ─┘   (your Mac)                                   (DRM/KMS, e
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/PROTOCOL.md](docs/PROTOCOL.md).
 
-## Quick start
+## Perch for Mac
+
+The easiest way in. `apps/perch-app` is a small Mac app (Tauri) that sets everything up and lets
+you arrange things without touching a file:
+
+* **Device setup**: finds the Car Thing over adb, makes a verified backup, installs Perch as the
+  boot screen (or restores the stock UI), and starts the hub at login
+* **Screens**: a drag-and-drop builder over a pixel-exact preview (the same renderer the device
+  runs): move, resize, hide and rename widgets, change the grid, pick the pager order and the four
+  preset buttons. It writes `layouts.json`; the device updates within two seconds
+* **Modules**: switch modules on and off; **Accounts**: connect Spotify; **Voice**: install
+  whisper.cpp and the model, test recognition; **Appearance**: accent colour; **Skins**: drop in
+  classic `.wsz` skins for the retro player
+* A live view of what the Car Thing is showing, and a menu-bar icon
+
+```sh
+apps/perch-app/build-app.sh      # -> apps/perch-app/src-tauri/target/release/bundle/macos/Perch.app
+```
+
+Everything it changes is a plain file in `~/.config/perch/` that perch-hub hot-reloads, so the hub
+keeps working with or without the app, and on a homelab box with no app at all.
+
+## Quick start (by hand)
 
 You need a Car Thing with ADB access (for example one flashed with the ThingLabs image via
 [superbird-tool](https://github.com/thinglabsoss/superbird-tool), as DeskThing does) and Rust.
@@ -68,8 +90,9 @@ scripts/device.sh uninstall      # back to the stock boot UI
 scripts/macos/install-hub.sh     # perch-hub as a login item (LaunchAgent); '... uninstall' removes it
 ```
 
-Take a full backup first ([superbird-tool](https://github.com/thinglabsoss/superbird-tool) or `dd` over adb); the
-install only edits a few files on the system partition and never touches the bootloader or kernel.
+Take a full backup first: `scripts/device-backup.sh` reads every partition over adb, verifies each against the
+device and saves them to `~/Perch Backups/`. The install only edits a few files on the system partition and never
+touches the bootloader or kernel.
 
 ## Customising layouts
 
@@ -89,7 +112,7 @@ so changes appear on the device within a couple of seconds:
 ```
 
 Per screen: `cols`, `rows`, `title`. Per widget: `at`, `span`, `hidden`, `style` (e.g. `"retro"`), `label`.
-This file is what a configurator app edits.
+This is the file the Mac app's screen builder edits.
 
 Preview without hardware: `python3 examples/make-art.py && cargo run -p perch-ui --bin perch-sim -- examples/showcase.jsonl`.
 
@@ -158,6 +181,25 @@ voice search use Spotify's Web API, which Spotify only offers through a develope
 Spotify's API has no switch for Smart Shuffle or song radio: Perch shows Smart Shuffle when it's
 on, and the library's "Radio" row asks the desktop app for a station.
 
+### Skins
+
+The retro player can wear a classic Winamp 2.x skin (`.wsz`). Perch ships none (they're other
+people's artwork; the [Winamp Skin Museum](https://skins.webamp.org) has plenty). Drop one onto the
+Mac app's Skins page, or put it in `~/.config/perch/skins/` and set it in `hub.toml`:
+
+```toml
+[skin]
+path = "~/.config/perch/skins/MySkin.wsz"
+```
+
+The hub unpacks the sprite sheets and sends them to the device, which draws the classic window
+with crisp, scaled pixels, left of the knob, with big touch buttons underneath. Eject and the
+playlist button open the library. `python3 examples/make-skin.py` builds an original demo skin.
+
+| | |
+|---|---|
+| ![Built-in retro player](docs/img/retro.png) | ![A classic skin](docs/img/skin.png) |
+
 ### Push-to-talk
 
 Hold **Back** and talk: "play Strobe by deadmau5", "playlist chill vibes", "album Random Access
@@ -193,7 +235,7 @@ short of it, and the media players keep their controls along the bottom.
 ## Roadmap
 
 * Dirty-region rendering (most frames touch a few percent of the screen)
-* Media: Spotify Connect and Sonos (local network) sources; classic `.wsz` skin loading for the retro player (bring your own skins)
+* Media: Spotify Connect and Sonos (local network) sources
 * Homelab module: services, backups, Tailscale peers, remote hosts over SSH/HTTP
 * Proximity wake and backlight sleep
 * Persistence on boot, then a minimal custom image: rebuilt kernel with CDC-NCM (native USB

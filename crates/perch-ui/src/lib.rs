@@ -14,6 +14,7 @@ pub mod draw;
 pub mod images;
 pub mod render;
 pub mod retro;
+pub mod skin;
 pub mod state;
 pub mod text;
 pub mod theme;

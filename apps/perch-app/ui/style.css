@@ -120,6 +120,9 @@ pre.log:empty { display: none; }
 .swatches { display: flex; gap: 10px; flex-wrap: wrap; }
 .swatch { width: 38px; height: 38px; border-radius: 12px; border: 2px solid transparent; cursor: default; }
 .swatch.on { border-color: var(--text); }
+.drop { border-style: dashed; }
+.drop.hot { border-color: var(--accent); background: rgba(255,168,56,.08); }
+.card.on { border-color: var(--ok); }
 .toast { position: fixed; right: 22px; bottom: 22px; background: var(--raised); border: 1px solid var(--line); border-radius: 12px;
   padding: 10px 16px; opacity: 0; transform: translateY(10px); transition: .2s; pointer-events: none; z-index: 20; max-width: 420px; }
 .toast.on { opacity: 1; transform: none; }

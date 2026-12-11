@@ -293,6 +293,7 @@ fn widget(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, r: [f32; 4], pm: &mut P
         "clock" => clock_w(f, ui, w, r, pm, now),
         "image" => image_w(f, ui, w, r, pm),
         "menu" => menu(f, ui, sid, w, r, pm),
+        "nowplaying" if w.style == "retro" && crate::skin::active(ui) => crate::skin::draw(f, ui, sid, w, r, pm, now),
         "nowplaying" if w.style == "retro" => crate::retro::draw(f, ui, sid, w, r, pm, now),
         "nowplaying" => nowplaying(f, ui, sid, w, r, pm, now),
         _ => stat(f, ui, w, r, pm),
