@@ -6,7 +6,7 @@ mod input;
 mod net;
 mod talk;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::error::Error;
 use std::sync::mpsc;
 use std::thread;
@@ -187,6 +187,8 @@ fn run(rot: u32, port: u16) -> R<()> {
     let mut menu_down: Option<(Instant, bool)> = None;
     // "Screen off" from the quick menu: dark until the next touch or button
     let mut force_off = false;
+    // video frames that arrived this turn: only the newest per stream gets decoded
+    let mut frames: HashMap<String, String> = HashMap::new();
     let mut hubs: HashSet<u64> = HashSet::new();
     let mut last_stats = Instant::now().checked_sub(Duration::from_secs(5)).unwrap_or_else(Instant::now);
     let mut last_draw = Instant::now().checked_sub(Duration::from_secs(5)).unwrap_or_else(Instant::now);
@@ -270,6 +272,10 @@ fn run(rot: u32, port: u16) -> R<()> {
                     }
                     Vec::new()
                 }
+                Ev::Msg { msg: Msg::Frame { id, jpg }, .. } => {
+                    frames.insert(id, jpg);
+                    Vec::new()
+                }
                 Ev::Msg { conn, msg } => {
                     let hub_hello = matches!(&msg, Msg::Hello(h) if h.role == "hub");
                     if hub_hello {
@@ -306,6 +312,12 @@ fn run(rot: u32, port: u16) -> R<()> {
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         }
         let now = Instant::now();
+        for (id, jpg) in frames.drain() {
+            if let Err(e) = ui.put_frame(&id, &jpg, now) {
+                eprintln!("perchd: frame {id}: {e}");
+            }
+            dirty = true;
+        }
         if let Some((at, false)) = menu_down {
             if now.saturating_duration_since(at) >= Duration::from_millis(450) {
                 menu_down = Some((at, true));

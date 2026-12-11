@@ -216,6 +216,13 @@ pub struct Ui {
     pub(crate) radial_last: usize,
     /// "Quiet for 1 hour": do not disturb ends by itself at this time.
     pub dnd_until: Option<Instant>,
+    /// When each video stream last delivered a frame.
+    pub frames: HashMap<String, Instant>,
+    /// After the hub reconnects: the screen you were on, to go back to when it arrives.
+    pub resume: Option<String>,
+    /// The current screen was picked automatically (nobody chose it yet), so the screen you
+    /// were on, or else the first in `order`, may take its place as screens arrive.
+    pub auto_pick: bool,
     /// Quick menu asked the device to start dictation / turn the screen off.
     pub want_dictate: bool,
     pub want_sleep: bool,
@@ -291,6 +298,9 @@ impl Ui {
             radial: None,
             radial_last: 0,
             dnd_until: None,
+            frames: HashMap::new(),
+            resume: None,
+            auto_pick: true,
             want_dictate: false,
             want_sleep: false,
             seq: 0,
@@ -491,13 +501,26 @@ impl Ui {
                 for wid in ids {
                     self.retween(&id, &wid, now);
                 }
-                // First real screen wins over the device's own status page.
+                // First real screen wins over the device's own status page. Until somebody
+                // picks a screen, the one you were on (after a hub restart), or else the first
+                // in `order`, takes over when it arrives: not whichever module was quickest.
                 let on_device_page = self.current.as_deref().map_or(true, |c| c.starts_with("device/"));
+                let resumed = self.resume.as_deref() == Some(id.as_str());
+                let wanted = self.auto_pick
+                    && self.current.as_deref() != Some(id.as_str())
+                    && (resumed
+                        || (self.order.first() == Some(&id)
+                            && !self.resume.as_ref().is_some_and(|r| self.screens.contains_key(r))));
                 if !hidden
-                    && (self.current.is_none()
+                    && (wanted
+                        || self.current.is_none()
                         || !self.screens.contains_key(self.current.as_ref().unwrap())
                         || (on_device_page && !id.starts_with("device/")))
                 {
+                    if resumed {
+                        self.resume = None;
+                        self.auto_pick = false;
+                    }
                     self.current = Some(id.clone());
                     out.push(Out { to: None, msg: Msg::Visible { screen: id } });
                 }
@@ -579,11 +602,30 @@ impl Ui {
                 let text = if error { v.error } else { v.text };
                 self.voice = if text.is_empty() { None } else { Some(VoiceUi::Heard { text, error, at: now }) };
             }
+            Msg::Frame { id, jpg } => {
+                if let Err(e) = self.put_frame(&id, &jpg, now) {
+                    out.push(Out { to: Some(origin), msg: Msg::Log { level: "warn".into(), msg: format!("frame {id}: {e}") } });
+                }
+            }
             Msg::Ping {} => out.push(Out { to: Some(origin), msg: Msg::Pong { pending: self.requests.len() } }),
             Msg::Screenshot {} => self.want_screenshot = true,
             _ => {}
         }
         out
+    }
+
+    /// Decode a video frame (base64 JPEG) into the image cache.
+    pub fn put_frame(&mut self, id: &str, b64: &str, now: Instant) -> Result<(), String> {
+        use base64::Engine;
+        let bytes = base64::engine::general_purpose::STANDARD.decode(b64.trim()).map_err(|e| e.to_string())?;
+        self.images.put_jpeg(id, &bytes)?;
+        self.frames.insert(id.to_string(), now);
+        Ok(())
+    }
+
+    /// The visible screen's full-screen video widget, if it has one (it hides the header).
+    pub fn full_video(&self) -> Option<&perch_proto::Widget> {
+        self.current_screen()?.widgets.iter().find(|w| w.kind == "video" && w.style == "full")
     }
 
     /// Forget all hub-provided state, keeping the device's own `device/...` screens.
@@ -599,8 +641,13 @@ impl Ui {
         self.order.clear();
         self.presets.clear();
         if !self.current.as_deref().is_some_and(|c| c.starts_with("device/")) {
-            self.current = None;
+            let was = self.current.take();
+            // a screen picked automatically during the last reconnect isn't worth going back to
+            if !self.auto_pick || self.resume.is_none() {
+                self.resume = was;
+            }
         }
+        self.auto_pick = true;
     }
 
     /// A peer went away: its unanswered requests disappear.
@@ -689,6 +736,8 @@ impl Ui {
             self.editing = false;
             self.refresh_settings();
         }
+        self.auto_pick = false;
+        self.resume = None;
         self.current = Some(id.to_string());
         if id == INBOX {
             self.mark_read(now);
@@ -713,6 +762,8 @@ impl Ui {
 
     pub fn key(&mut self, k: Key, now: Instant) -> Vec<Out> {
         self.last_active = now;
+        self.auto_pick = false;
+        self.resume = None;
         let k = match k {
             Key::Knob(d) if self.prefs.knob_reverse => Key::Knob(-d),
             k => k,

@@ -18,7 +18,7 @@ pub const GAP: f32 = 10.0;
 
 /// Widgets that keep their own content clear of the knob get their whole cell.
 fn keepout_aware(kind: &str) -> bool {
-    matches!(kind, "nowplaying" | "menu" | "list")
+    matches!(kind, "nowplaying" | "menu" | "list" | "video")
 }
 
 /// Grid placement: (widget index, [x, y, w, h]). Explicit `at` first-come, others auto-flow.
@@ -109,7 +109,13 @@ impl Renderer {
             .nav_at
             .map(|a| now.saturating_duration_since(a).as_secs_f32() / 0.24)
             .filter(|k| *k < 1.0);
+        let full = ui.full_video().cloned();
         match (ui.current_screen(), trans) {
+            (Some(_), None) if full.is_some() => {
+                if let Some(w) = &full {
+                    video_w(&mut self.fonts, ui, w, [0.0, 0.0, W as f32, H as f32], pm, now, true);
+                }
+            }
             (Some(s), Some(k)) => {
                 let layer = self.layer.get_or_insert_with(|| Pixmap::new(W, H).expect("layer"));
                 layer.fill(Color::TRANSPARENT);
@@ -122,7 +128,9 @@ impl Renderer {
             (Some(s), None) => draw_screen(&mut self.fonts, ui, s, pm, now),
             (None, _) => empty_state(&mut self.fonts, ui, pm, now),
         }
-        header(&mut self.fonts, ui, pm, now);
+        if full.is_none() || trans.is_some() {
+            header(&mut self.fonts, ui, pm, now);
+        }
         if !ui.requests.is_empty() {
             request_modal(&mut self.fonts, ui, pm, now);
         }
@@ -389,6 +397,7 @@ fn widget(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, r: [f32; 4], pm: &mut P
         "text" => text_w(f, ui, w, r, pm),
         "clock" => clock_w(f, ui, w, r, pm, now),
         "image" => image_w(f, ui, w, r, pm),
+        "video" => video_w(f, ui, w, r, pm, now, false),
         "menu" => menu(f, ui, sid, w, r, pm),
         "nowplaying" if w.style == "retro" && crate::skin::active(ui) => crate::skin::draw(f, ui, sid, w, r, pm, now),
         "nowplaying" if w.style == "retro" => crate::retro::draw(f, ui, sid, w, r, pm, now),
@@ -592,6 +601,37 @@ fn image_w(f: &mut Fonts, ui: &Ui, w: &Widget, r: [f32; 4], pm: &mut Pixmap) {
             fill_rrect(pm, r[0], r[1], r[2], r[3], t.radius, t.surface, 255);
             f.centered(pm, SANS, 14.0, "no image", r[0] + r[2] / 2.0, r[1] + r[3] / 2.0, t.faint);
         }
+    }
+}
+
+/// Live video (camera, a call, a clip): the latest `frame` for `w.image`, cover-fit, with a
+/// small label and a live dot; a calm placeholder until frames arrive or when they stop.
+fn video_w(f: &mut Fonts, ui: &Ui, w: &Widget, r: [f32; 4], pm: &mut Pixmap, now: Instant, full: bool) {
+    let t = &ui.theme;
+    let radius = if full { 0.0 } else { t.radius };
+    let age = ui.frames.get(&w.image).map(|at| now.saturating_duration_since(*at).as_secs_f32());
+    match (ui.images.get(&w.image), age) {
+        (Some(img), Some(_)) => image_rrect(pm, &img.pm, r[0], r[1], r[2], r[3], radius, 1.0),
+        _ => {
+            fill_rrect(pm, r[0], r[1], r[2], r[3], radius, t.surface, 255);
+            let msg = if w.text.is_empty() { "Waiting for video…" } else { w.text.as_str() };
+            f.centered(pm, SANS, 18.0, msg, r[0] + r[2] / 2.0, r[1] + r[3] / 2.0, t.dim);
+        }
+    }
+    let live = age.is_some_and(|a| a < 2.0);
+    let label = if w.label.is_empty() { String::new() } else { w.label.clone() };
+    let paused = age.is_some() && !live;
+    if !label.is_empty() || paused {
+        let text = if paused { format!("{label}  ·  paused") } else { label };
+        let tw = f.width(BOLD, 14.0, &text) + if live { 44.0 } else { 26.0 };
+        let (x, y) = (r[0] + 14.0, r[1] + r[3] - 46.0);
+        fill_rrect(pm, x, y, tw, 32.0, 16.0, t.bg, 190);
+        let mut tx = x + 13.0;
+        if live {
+            circle(pm, x + 18.0, y + 16.0, 5.0, t.err, 255);
+            tx += 16.0;
+        }
+        f.draw(pm, BOLD, 14.0, &text, tx, y + 21.0, t.text);
     }
 }
 

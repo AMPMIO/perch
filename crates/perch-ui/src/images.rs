@@ -31,6 +31,28 @@ impl Images {
         self.put_png(id, &bytes)
     }
 
+    /// A video frame: JPEG, decoded straight to a pixmap (no dominant colour, it changes anyway).
+    pub fn put_jpeg(&mut self, id: &str, bytes: &[u8]) -> Result<(), String> {
+        use zune_core::colorspace::ColorSpace;
+        use zune_core::options::DecoderOptions;
+        let opts = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::RGBA);
+        let mut dec = zune_jpeg::JpegDecoder::new_with_options(bytes, opts);
+        let rgba = dec.decode().map_err(|e| format!("{e:?}"))?;
+        let (w, h) = dec.dimensions().ok_or("jpeg without size")?;
+        let size = tiny_skia::IntSize::from_wh(w as u32, h as u32).ok_or("empty jpeg")?;
+        let pm = Pixmap::from_vec(rgba, size).ok_or("jpeg size mismatch")?;
+        if !self.map.contains_key(id) {
+            self.lru.push_back(id.to_string());
+        }
+        self.map.insert(id.to_string(), Img { pm, dominant: [0, 0, 0] });
+        while self.lru.len() > self.cap {
+            if let Some(old) = self.lru.pop_front() {
+                self.map.remove(&old);
+            }
+        }
+        Ok(())
+    }
+
     pub fn put_png(&mut self, id: &str, bytes: &[u8]) -> Result<(), String> {
         let pm = Pixmap::decode_png(bytes).map_err(|e| e.to_string())?;
         let dominant = dominant(&pm);

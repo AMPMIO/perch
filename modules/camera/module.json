@@ -1,0 +1,8 @@
+{
+  "name": "camera",
+  "title": "Camera",
+  "description": "Your webcam as a mirror, or the person you're on a video call with: mount the Car Thing under your webcam for eye contact. Press to switch, knob to zoom. The camera is only on while the screen is showing.",
+  "script": "camera.py",
+  "platform": "macOS",
+  "setup": "macOS asks perch-hub for Camera (and Screen Recording for the call view) the first time. Builds a small capture helper on first run (needs Xcode's command line tools)."
+}

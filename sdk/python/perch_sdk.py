@@ -37,6 +37,27 @@ class HubUnavailable(ConnectionError):
     pass
 
 
+def iter_jpegs(stream, chunk=65536):
+    """Yield whole JPEG images from a byte stream of concatenated JPEGs (an MJPEG pipe)."""
+    buf = b""
+    while True:
+        data = stream.read1(chunk) if hasattr(stream, "read1") else stream.read(chunk)
+        if not data:
+            return
+        buf += data
+        while True:
+            start = buf.find(b"\xff\xd8")
+            if start < 0:
+                buf = b""
+                break
+            end = buf.find(b"\xff\xd9", start + 2)
+            if end < 0:
+                buf = buf[start:]
+                break
+            yield buf[start:end + 2]
+            buf = buf[end + 2:]
+
+
 class w:
     """Widget constructors. Every field of the protocol can also be passed as a keyword."""
 
@@ -85,6 +106,12 @@ class w:
     @staticmethod
     def image(id, image, **kw):
         return w._mk("image", id, "", image=image, **kw)
+
+    @staticmethod
+    def video(id, image, label="", waiting=None, full=False, **kw):
+        """Live video: the latest p.frame(image, jpeg) shows here. full=True fills the whole
+        screen (no header), e.g. a call under the webcam."""
+        return w._mk("video", id, label, image=image, text=waiting, style="full" if full else None, **kw)
 
     @staticmethod
     def menu(id, items=(), tabs=None, tab=None, sel=None, empty=None, **kw):
@@ -200,6 +227,8 @@ class Perch:
         self.send({"type": "screen.remove", "id": id})
 
     def show(self, id):
+        """Bring a screen to the front: one of ours, or "device/inbox", "device/settings",
+        "device/menu"."""
         self.send({"type": "screen.show", "id": id})
 
     def image(self, id, path=None, data=None, max=None):
@@ -232,14 +261,14 @@ class Perch:
             msg["source"] = source
         self.send(msg)
 
+    def frame(self, image_id, jpeg):
+        """Send one video frame (JPEG bytes) to the video widgets showing image_id."""
+        self.send({"type": "frame", "id": image_id, "jpg": base64.b64encode(jpeg).decode()})
+
     def settings(self, **prefs):
         """Change device preferences: brightness (5-100), auto_brightness, dim_after_min,
         off_after_min, dnd, important_only, center, knob_reverse. e.g. p.settings(dnd=True)"""
         self.send(dict(type="settings", **prefs))
-
-    def show(self, screen):
-        """Bring a screen to the front: one of ours, or "device/inbox" / "device/settings"."""
-        self.send({"type": "screen.show", "id": screen})
 
     def request(self, title, detail="", options=None, source="", tone="", id=None, open=None, voice=True):
         """Show a popup without waiting. Returns its id; the answer arrives as a 'decision'.

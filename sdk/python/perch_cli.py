@@ -7,6 +7,7 @@
   perch settings --dnd on                                  # quiet hours from cron
   perch settings --level important                         # banners only for what matters
   perch show inbox                                         # inbox | settings | menu | <module>/<screen>
+  perch play https://youtu.be/...                          # video on the Car Thing, sound here
 
 ask prints the answer (the option, or the transcribed spoken reply) and exits
   0  answered            (--json prints {"choice", "index", "via", "text"})
@@ -52,9 +53,15 @@ def main(argv=None):
     st.add_argument("--dim-after", type=int, metavar="MIN", help="dim after MIN idle minutes (0 = never)")
     st.add_argument("--off-after", type=int, metavar="MIN", help="screen off after MIN idle minutes (0 = never)")
     st.add_argument("--center", choices=onoff, help="Notification Center screen")
+    pl = sub.add_parser("play", help="play a video on the Car Thing (sound on this Mac)")
+    pl.add_argument("url", help="YouTube or any yt-dlp site, a file, or a stream URL")
+    pl.add_argument("--mute", action="store_true", help="picture only")
     sh = sub.add_parser("show", help="bring a screen to the front")
     sh.add_argument("screen", help="inbox, settings, menu, or module/screen")
     args = ap.parse_args(argv)
+    if args.cmd == "play":
+        import perch_play
+        return perch_play.main([args.url] + (["--mute"] if args.mute else []))
 
     try:
         p = Perch(os.environ.get("PERCH_NAME", "cli"), timeout=1.5)

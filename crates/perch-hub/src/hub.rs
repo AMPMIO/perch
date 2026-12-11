@@ -394,6 +394,8 @@ impl Hub {
             }
             // the device's own screens (device/inbox, device/settings) keep their ids
             Msg::ScreenShow { id } if id.starts_with("device/") => self.to_device(Msg::ScreenShow { id }),
+            // a full id ("media/now") shows another module's screen; a bare one is our own
+            Msg::ScreenShow { id } if id.contains('/') => self.to_device(Msg::ScreenShow { id }),
             Msg::ScreenShow { id } => self.to_device(Msg::ScreenShow { id: ns(&name, &id) }),
             Msg::Settings(s) => self.to_device(Msg::Settings(s)),
             Msg::ImagePut(ip) => match images::normalize(&ip, &self.base) {
@@ -433,6 +435,8 @@ impl Hub {
                     self.to_device(Msg::Cancel { id: dev_id });
                 }
             }
+            // video frames go straight through, namespaced like images and never kept
+            Msg::Frame { id, jpg } => self.to_device(Msg::Frame { id: ns_image(&name, &id), jpg }),
             Msg::Notify(_) if !self.cfg.notifications.enabled => {}
             Msg::Notify(mut n) => {
                 self.seq += 1;

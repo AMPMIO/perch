@@ -12,6 +12,8 @@ serde_json.workspace = true
 tiny-skia.workspace = true
 ab_glyph.workspace = true
 base64.workspace = true
+zune-jpeg = "0.4"
+zune-core = "0.4"
 
 [[bin]]
 name = "perch-sim"

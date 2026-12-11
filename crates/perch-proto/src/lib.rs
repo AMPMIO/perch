@@ -48,6 +48,10 @@ pub enum Msg {
     /// Upload an image (album art, icons...). Widgets reference it by id.
     #[serde(rename = "image.put")]
     ImagePut(ImagePut),
+    /// One video frame (JPEG, base64) for the `video` widgets whose `image` is `id`. Not kept:
+    /// the device shows the latest and drops frames it can't keep up with.
+    #[serde(rename = "frame")]
+    Frame { id: String, jpg: String },
     /// Ask the human. Modal; answered with a `decision`.
     #[serde(rename = "request")]
     Request(Request),

@@ -427,6 +427,36 @@ mod tests {
         Msg::Notify(Notify { id: id.into(), title: title.into(), source: "homelab".into(), ..Default::default() })
     }
 
+    fn screen(id: &str) -> Msg {
+        Msg::ScreenSet(Screen { id: id.into(), ..Default::default() })
+    }
+
+    fn order(first: &str) -> Msg {
+        Msg::ScreenOrder(perch_proto::Order { order: vec![first.into()], ..Default::default() })
+    }
+
+    #[test]
+    fn reconnect_goes_back_not_to_the_quickest() {
+        let now = Instant::now();
+        let mut ui = Ui::new();
+        ui.apply(order("sysmon/main"), 1, now);
+        ui.apply(screen("camera/view"), 1, now); // quickest module: shown for a moment
+        assert_eq!(ui.current.as_deref(), Some("camera/view"));
+        ui.apply(screen("sysmon/main"), 1, now); // the first in `order` takes over
+        assert_eq!(ui.current.as_deref(), Some("sysmon/main"));
+        ui.apply(screen("media/now"), 1, now);
+        ui.show("media/now", 1, now); // you pick a screen
+        ui.reset_remote(); // hub restarts
+        ui.apply(order("sysmon/main"), 1, now);
+        ui.apply(screen("camera/view"), 1, now);
+        ui.apply(screen("sysmon/main"), 1, now);
+        assert_eq!(ui.current.as_deref(), Some("sysmon/main"));
+        ui.apply(screen("media/now"), 1, now); // the one you were on comes back
+        assert_eq!(ui.current.as_deref(), Some("media/now"));
+        ui.apply(screen("other/x"), 1, now); // and stays
+        assert_eq!(ui.current.as_deref(), Some("media/now"));
+    }
+
     #[test]
     fn inbox_dnd_and_clear() {
         let now = Instant::now();
