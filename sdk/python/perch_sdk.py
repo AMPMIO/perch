@@ -166,7 +166,7 @@ class Perch:
                 ev.set()
 
     def on(self, type_, fn=None):
-        """Register a handler: input | visible | decision | voice | hello | * . Usable as a decorator."""
+        """Register a handler: input | visible | decision | voice | mic | hello | * . Usable as a decorator."""
         def deco(f):
             self._handlers.setdefault(type_, []).append(f)
             return f
@@ -220,25 +220,52 @@ class Perch:
             msg["ttl_s"] = ttl
         self.send(msg)
 
-    def request(self, title, detail="", options=None, source="", tone="", id=None):
-        """Show a request without waiting. Returns its id; the answer arrives as a 'decision'."""
+    def request(self, title, detail="", options=None, source="", tone="", id=None, open=None, voice=True):
+        """Show a popup without waiting. Returns its id; the answer arrives as a 'decision'.
+
+        open:  what the "Open" button brings forward on the computer: a URL, an app bundle id
+               ("com.anthropic.claudefordesktop") or an app name.
+        voice: offer a spoken reply (hold or double-press Back on the device).
+        """
         rid = id or uuid.uuid4().hex[:12]
-        self.send({"type": "request", "id": rid, "title": title, "detail": detail,
-                   "options": list(options or ["Approve", "Deny"]), "source": source, "tone": tone})
+        msg = {"type": "request", "id": rid, "title": title, "detail": detail,
+               "options": list(options or ["Approve", "Deny"]), "source": source, "tone": tone}
+        if open:
+            msg["open"] = open
+        if not voice:
+            msg["no_voice"] = True
+        self.send(msg)
         return rid
 
-    def ask(self, title, detail="", options=None, source="", timeout=120.0, tone=""):
-        """Show a request and block until answered. Returns the chosen label, or None on timeout."""
-        rid = uuid.uuid4().hex[:12]
+    def cancel(self, rid):
+        """Take a popup off the device (e.g. it was answered somewhere else)."""
+        waiter = self._waiters.pop(rid, None)
+        if waiter:
+            waiter[0].set()
+        if not self.closed:
+            self.send({"type": "cancel", "id": rid})
+
+    def ask(self, title, detail="", options=None, source="", timeout=120.0, tone="", open=None,
+            voice=True, full=False, id=None):
+        """Show a popup and block until answered.
+
+        Returns the chosen label (None on timeout, dismissal or a spoken reply), or with
+        full=True the whole decision: {"choice", "index", "via", "text"} where via is
+        knob / touch / voice / dismiss / open, and text is the transcribed spoken reply.
+        """
+        rid = id or uuid.uuid4().hex[:12]
         ev, slot = threading.Event(), []
         self._waiters[rid] = (ev, slot)
-        self.request(title, detail, options, source, tone, id=rid)
+        self.request(title, detail, options, source, tone, id=rid, open=open, voice=voice)
         if not ev.wait(timeout) or not slot:
             self._waiters.pop(rid, None)
             if not self.closed:
                 self.send({"type": "cancel", "id": rid})
             return None
-        return slot[0].get("choice")
+        d = slot[0]
+        if full:
+            return {k: d.get(k, "") for k in ("choice", "index", "via", "text")}
+        return d.get("choice") if d.get("via") not in ("voice", "dismiss", "open") else None
 
     # ------------------------------------------------------------- loops
     def every(self, seconds, fn, hidden_seconds=None):

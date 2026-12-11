@@ -125,16 +125,17 @@ pub fn transcribe(cfg: &VoiceCfg, stream: &str, mut pcm: Vec<u8>, rate: u32) -> 
     }
 }
 
-/// Transcribe off the router thread; the result comes back as `Ev::Voice`.
-pub fn spawn(cfg: VoiceCfg, stream: String, screen: String, pcm: Vec<u8>, rate: u32, tx: Sender<Ev>) {
+/// Transcribe off the router thread; the result comes back as `Ev::Voice` carrying `base`'s
+/// routing (request / via) with the text or error filled in.
+pub fn spawn(cfg: VoiceCfg, base: Voice, pcm: Vec<u8>, rate: u32, tx: Sender<Ev>) {
     thread::spawn(move || {
         let t0 = Instant::now();
         let secs = pcm.len() as f32 / 2.0 / rate as f32;
-        let res = transcribe(&cfg, &stream, pcm, rate);
-        eprintln!("perch-hub: voice {stream}: {secs:.1}s audio -> {:?} in {:.2}s", res, t0.elapsed().as_secs_f32());
+        let res = transcribe(&cfg, &base.stream, pcm, rate);
+        eprintln!("perch-hub: voice {} ({}): {secs:.1}s audio -> {:?} in {:.2}s", base.stream, base.via, res, t0.elapsed().as_secs_f32());
         let v = match res {
-            Ok(text) => Voice { stream, screen, text, error: String::new() },
-            Err(error) => Voice { stream, screen, text: String::new(), error },
+            Ok(text) => Voice { text, ..base },
+            Err(error) => Voice { error, ..base },
         };
         let _ = tx.send(Ev::Voice(v));
     });

@@ -158,9 +158,7 @@ fn run(rot: u32, port: u16) -> R<()> {
     let mut hubs: HashSet<u64> = HashSet::new();
     let mut last_stats = Instant::now().checked_sub(Duration::from_secs(5)).unwrap_or_else(Instant::now);
     let mut last_draw = Instant::now().checked_sub(Duration::from_secs(5)).unwrap_or_else(Instant::now);
-    let mut back_at: Option<Instant> = None;
-    let mut talk: Option<talk::Talk> = None;
-    let mut talks = 0u32;
+    let mut ptt = talk::Ptt::default();
 
     loop {
         let now = Instant::now();
@@ -173,8 +171,8 @@ fn run(rot: u32, port: u16) -> R<()> {
         };
         let since = now.saturating_duration_since(last_draw);
         let mut wait = interval.saturating_sub(since).min(Duration::from_millis(250));
-        if back_at.is_some() && talk.is_none() {
-            wait = wait.min(Duration::from_millis(40));
+        if ptt.pending() {
+            wait = wait.min(Duration::from_millis(25));
         }
         let mut dirty = false;
         let mut handle = |ev: Ev, ui: &mut Ui, dirty: &mut bool| {
@@ -188,29 +186,12 @@ fn run(rot: u32, port: u16) -> R<()> {
                     ui.touch = t;
                     Vec::new()
                 }
-                Ev::Back(true) => {
-                    back_at = Some(now);
-                    Vec::new()
-                }
-                Ev::Back(false) => {
-                    let held = back_at.take();
-                    if let Some(t) = talk.take() {
-                        let end = Audio { stream: t.stream.clone(), seq: t.seq + 1, rate: talk::RATE, end: true, screen: t.screen.clone(), ..Default::default() };
-                        drop(t);
-                        for h in hubs.iter() {
-                            peers.send(Some(*h), &Msg::Audio(end.clone()));
-                        }
-                        ui.voice = Some(VoiceUi::Thinking { at: now });
-                        Vec::new()
-                    } else if held.is_some() {
-                        eprintln!("perchd: input Back on {}", ui.current.as_deref().unwrap_or("-"));
-                        ui.key(Key::Back, now)
-                    } else {
-                        Vec::new()
-                    }
+                Ev::Back(down) => {
+                    let a = if down { ptt.down(now) } else { ptt.up(now) };
+                    run_act(a, &mut ptt, ui, &hubs, &peers, &tx, now)
                 }
                 Ev::Audio { stream, pcm, level } => {
-                    if let Some(t) = talk.as_mut().filter(|t| t.stream == stream) {
+                    if let Some(t) = ptt.talk.as_mut().filter(|t| t.stream == stream) {
                         t.seq += 1;
                         let a = Audio {
                             stream,
@@ -219,6 +200,8 @@ fn run(rot: u32, port: u16) -> R<()> {
                             pcm: base64::engine::general_purpose::STANDARD.encode(&pcm),
                             end: false,
                             screen: t.screen.clone(),
+                            request: t.request.clone(),
+                            mode: if t.latched { "latch".into() } else { "hold".into() },
                         };
                         for h in hubs.iter() {
                             peers.send(Some(*h), &Msg::Audio(a.clone()));
@@ -261,28 +244,12 @@ fn run(rot: u32, port: u16) -> R<()> {
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         }
         let now = Instant::now();
-        // Holding Back past HOLD starts push-to-talk; 15 s is the cap.
-        const HOLD: Duration = Duration::from_millis(450);
-        if talk.is_none() && back_at.is_some_and(|t| now.saturating_duration_since(t) >= HOLD) {
-            back_at = None;
-            if hubs.is_empty() {
-                ui.voice = Some(VoiceUi::Heard { text: "perch-hub isn't connected".into(), error: true, at: now });
-            } else {
-                talks += 1;
-                let screen = ui.current.clone().unwrap_or_default();
-                match talk::Talk::start(format!("t{talks}"), screen, tx.clone()) {
-                    Ok(t) => {
-                        eprintln!("perchd: push-to-talk {} on {}", t.stream, t.screen);
-                        talk = Some(t);
-                        ui.voice = Some(VoiceUi::Listening { at: now, level: 0.0 });
-                    }
-                    Err(e) => ui.voice = Some(VoiceUi::Heard { text: format!("Mic error: {e}"), error: true, at: now }),
-                }
+        let a = ptt.poll(now);
+        if !matches!(a, talk::Act::Nothing) {
+            for o in run_act(a, &mut ptt, &mut ui, &hubs, &peers, &tx, now) {
+                peers.send(o.to, &o.msg);
             }
             dirty = true;
-        }
-        if talk.as_ref().is_some_and(|t| now.saturating_duration_since(t.started) > Duration::from_secs(15)) {
-            let _ = tx.send(Ev::Back(false));
         }
         if now.duration_since(last_stats) >= Duration::from_secs(2) {
             last_stats = now;
@@ -292,7 +259,9 @@ fn run(rot: u32, port: u16) -> R<()> {
                 dirty = true;
             }
         }
-        ui.tick(now);
+        for o in ui.tick(now) {
+            peers.send(o.to, &o.msg);
+        }
         if dirty || anim || now.saturating_duration_since(last_draw) >= interval {
             last_draw = now;
             let t0 = Instant::now();
@@ -321,6 +290,67 @@ fn run(rot: u32, port: u16) -> R<()> {
     Ok(())
 }
 
+/// Carry out a Back-button gesture.
+fn run_act(a: talk::Act, ptt: &mut talk::Ptt, ui: &mut Ui, hubs: &HashSet<u64>, peers: &net::Peers, tx: &mpsc::Sender<Ev>, now: Instant) -> Vec<perch_ui::Out> {
+    match a {
+        talk::Act::Nothing => Vec::new(),
+        talk::Act::Back => {
+            eprintln!("perchd: input Back on {}", ui.current.as_deref().unwrap_or("-"));
+            ui.key(Key::Back, now)
+        }
+        talk::Act::Start { latch } => {
+            if hubs.is_empty() {
+                ui.voice = Some(VoiceUi::Heard { text: "perch-hub isn't connected".into(), error: true, at: now });
+                return Vec::new();
+            }
+            ptt.count += 1;
+            let screen = ui.current.clone().unwrap_or_default();
+            let request = ui.requests.front().filter(|p| !p.req.no_voice).map(|p| p.req.id.clone()).unwrap_or_default();
+            ui.reply = None;
+            match talk::Talk::start(format!("t{}", ptt.count), screen, request, latch, tx.clone()) {
+                Ok(t) => {
+                    eprintln!("perchd: push-to-talk {} ({}) on {}", t.stream, if latch { "latched" } else { "hold" }, t.screen);
+                    // tell the hub right away (it may press a dictation app's shortcut, pause music)
+                    let start = Audio {
+                        stream: t.stream.clone(),
+                        rate: talk::RATE,
+                        screen: t.screen.clone(),
+                        request: t.request.clone(),
+                        mode: if latch { "latch".into() } else { "hold".into() },
+                        ..Default::default()
+                    };
+                    for h in hubs.iter() {
+                        peers.send(Some(*h), &Msg::Audio(start.clone()));
+                    }
+                    ptt.talk = Some(t);
+                    ui.voice = Some(VoiceUi::Listening { at: now, level: 0.0, latched: latch });
+                }
+                Err(e) => ui.voice = Some(VoiceUi::Heard { text: format!("Mic error: {e}"), error: true, at: now }),
+            }
+            Vec::new()
+        }
+        talk::Act::Stop => {
+            if let Some(t) = ptt.talk.take() {
+                let end = Audio {
+                    stream: t.stream.clone(),
+                    seq: t.seq + 1,
+                    rate: talk::RATE,
+                    end: true,
+                    screen: t.screen.clone(),
+                    request: t.request.clone(),
+                    ..Default::default()
+                };
+                drop(t);
+                for h in hubs.iter() {
+                    peers.send(Some(*h), &Msg::Audio(end.clone()));
+                }
+                ui.voice = Some(VoiceUi::Thinking { at: now });
+            }
+            Vec::new()
+        }
+    }
+}
+
 fn bench(rot: u32, frames: usize) -> R<()> {
     let mut disp = Display::open(rot)?;
     let mut renderer = Renderer::new();
@@ -337,7 +367,7 @@ fn bench(rot: u32, frames: usize) -> R<()> {
             title: "Benchmark frame".into(),
             detail: "Full-screen redraw: widgets, modal, text, rotation and vsync page flip.".into(),
             options: vec!["Approve".into(), "Deny".into(), "Always".into()],
-            tone: String::new(),
+            ..Default::default()
         }),
         0,
         now,

@@ -81,6 +81,11 @@ pub enum Msg {
     /// Hub -> device and hub -> module: what was said in a push-to-talk stream.
     #[serde(rename = "voice")]
     Voice(Voice),
+    /// Hub -> modules: the microphone went live / quiet (media pauses and resumes).
+    #[serde(rename = "mic")]
+    Mic {
+        on: bool,
+    },
     /// Client -> hub: ask for a snapshot (the configurator app uses this). The hub answers with
     /// a filled-in `status`, preceded by `image.put` for every image when `images` is set.
     #[serde(rename = "status")]
@@ -346,6 +351,14 @@ pub struct Request {
     pub options: Vec<String>,
     #[serde(default, skip_serializing_if = "is_empty")]
     pub tone: String,
+    /// What preset button 2 ("Open") brings to the front on the computer: a URL, an app
+    /// bundle id (`com.anthropic.claudefordesktop`), an app name, or something the requester
+    /// handles itself (it gets the decision with `via: "open"`).
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub open: String,
+    /// Don't offer a spoken reply (hold or double-press Back) for this one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_voice: bool,
 }
 
 impl Request {
@@ -361,10 +374,15 @@ impl Request {
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 pub struct Decision {
     pub id: String,
+    /// The option picked; empty for `dismiss`, `open` and spoken replies.
     pub choice: String,
     pub index: usize,
+    /// knob | touch | voice | dismiss | open
     #[serde(default, skip_serializing_if = "is_empty")]
     pub via: String,
+    /// A spoken reply, transcribed (`via: "voice"`).
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub text: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -407,6 +425,12 @@ pub struct Audio {
     /// Screen that was visible when the user started talking.
     #[serde(default, skip_serializing_if = "is_empty")]
     pub screen: String,
+    /// The popup (request id) the user is answering, if one was open.
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub request: String,
+    /// "hold" (until Back is let go) or "latch" (double-press; until Back is pressed again).
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub mode: String,
 }
 
 fn d_rate() -> u32 {
@@ -440,6 +464,9 @@ pub struct Status {
     pub presets: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub theme: Option<Theme>,
+    /// Can the hub press keys / paste on this computer (macOS Accessibility)?
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accessibility: Option<bool>,
 }
 
 /// A transcript. `text` empty + `error` set when recognition failed.
@@ -453,6 +480,12 @@ pub struct Voice {
     pub text: String,
     #[serde(default, skip_serializing_if = "is_empty")]
     pub error: String,
+    /// Set when this answers a popup: the device previews it, then sends it as the reply.
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub request: String,
+    /// Where the words went: "reply" | "pasted" | "hotkey" | "module".
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub via: String,
 }
 
 #[cfg(test)]

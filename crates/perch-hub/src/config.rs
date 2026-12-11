@@ -42,6 +42,15 @@ pub struct VoiceCfg {
     pub language: String,
     /// Module that gets transcripts spoken on screens no module owns (e.g. sysmon).
     pub fallback: String,
+    /// Where words go when no popup is open: "auto" (your dictation app's shortcut if one is
+    /// set, otherwise transcribe and paste), "hotkey", "paste", or "perch" (the screen's module).
+    pub target: String,
+    /// A dictation app's hold-to-talk shortcut, held while Back is: e.g. "option+command".
+    pub hotkey: String,
+    /// The app that shortcut belongs to (Hex, Wispr Flow, superwhisper...), for display.
+    pub hotkey_app: String,
+    /// On the Now Playing screen, words are music commands ("play Strobe", "next").
+    pub music_commands: bool,
 }
 
 impl Default for VoiceCfg {
@@ -52,6 +61,10 @@ impl Default for VoiceCfg {
             model: "~/.local/share/perch/whisper/ggml-small.en-q5_1.bin".into(),
             language: "en".into(),
             fallback: "media".into(),
+            target: "auto".into(),
+            hotkey: String::new(),
+            hotkey_app: String::new(),
+            music_commands: true,
         }
     }
 }

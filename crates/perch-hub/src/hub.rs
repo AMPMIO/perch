@@ -38,6 +38,27 @@ struct Source {
     tx: Sender<Msg>,
 }
 
+/// One push-to-talk, and where its words are going.
+struct Talk {
+    route: Route,
+    screen: String,
+    request: String,
+    pcm: Vec<u8>,
+    rate: u32,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Route {
+    /// Answer the open popup (the device previews, then sends the reply).
+    Reply,
+    /// Hold the dictation app's shortcut; it does the listening.
+    Hotkey,
+    /// Transcribe and paste into the app in front.
+    Paste,
+    /// Hand the words to the module that owns the screen (music commands, ...).
+    Module,
+}
+
 struct Pending {
     src: u64,
     orig: String,
@@ -58,8 +79,8 @@ pub struct Hub {
     seq: u64,
     layouts: Layouts,
     tx: Sender<Ev>,
-    /// Push-to-talk streams being received: stream -> (pcm, rate, screen).
-    audio: HashMap<String, (Vec<u8>, u32, String)>,
+    /// Push-to-talk streams in progress.
+    talks: HashMap<String, Talk>,
     /// hub.toml and when we last read it: order, presets, theme and voice reload live.
     cfg_file: Option<(PathBuf, Option<std::time::SystemTime>)>,
     /// Sprite sheets of the active skin as (image id, base64 PNG); replayed on reconnect.
@@ -111,7 +132,7 @@ impl Hub {
             seq: 0,
             layouts,
             tx,
-            audio: HashMap::new(),
+            talks: HashMap::new(),
             skin: Vec::new(),
             cfg_file: crate::config::default_path().map(|p| {
                 let m = std::fs::metadata(&p).and_then(|m| m.modified()).ok();
@@ -309,6 +330,7 @@ impl Hub {
                     order: self.cfg.order.clone(),
                     presets: self.cfg.presets.clone(),
                     theme: Some(self.cfg.theme.clone()),
+                    accessibility: Some(crate::keys::trusted(false)),
                 };
                 self.reply(src, Msg::Status(st));
             }
@@ -391,6 +413,16 @@ impl Hub {
     fn from_device(&mut self, msg: Msg) {
         match msg {
             Msg::Decision(d) => {
+                if d.via == "open" {
+                    if let Some(p) = self.pending.get(&d.id) {
+                        let target = p.req.open.clone();
+                        if !target.is_empty() && !target.starts_with("herdr:") {
+                            if let Err(e) = crate::keys::open(&target) {
+                                eprintln!("perch-hub: open {target}: {e}");
+                            }
+                        }
+                    }
+                }
                 if let Some(p) = self.pending.remove(&d.id) {
                     self.reply(p.src, Msg::Decision(Decision { id: p.orig, ..d }));
                 }
@@ -412,19 +444,19 @@ impl Hub {
                 if !self.cfg.voice.enabled {
                     return;
                 }
-                let entry = self.audio.entry(a.stream.clone()).or_insert_with(|| (Vec::new(), a.rate, a.screen.clone()));
+                if !self.talks.contains_key(&a.stream) {
+                    self.talk_start(&a);
+                }
                 if !a.pcm.is_empty() {
-                    if let Ok(b) = base64::engine::general_purpose::STANDARD.decode(a.pcm.as_bytes()) {
-                        // cap at 30 s of audio
-                        if entry.0.len() + b.len() <= 30 * 2 * a.rate as usize {
-                            entry.0.extend_from_slice(&b);
+                    if let (Some(t), Ok(b)) = (self.talks.get_mut(&a.stream), base64::engine::general_purpose::STANDARD.decode(a.pcm.as_bytes())) {
+                        // the dictation app listens with its own mic; cap the rest at 2 minutes
+                        if t.route != Route::Hotkey && t.pcm.len() + b.len() <= 120 * 2 * a.rate as usize {
+                            t.pcm.extend_from_slice(&b);
                         }
                     }
                 }
                 if a.end {
-                    if let Some((pcm, rate, screen)) = self.audio.remove(&a.stream) {
-                        crate::voice::spawn(self.cfg.voice.clone(), a.stream, screen, pcm, rate, self.tx.clone());
-                    }
+                    self.talk_end(&a.stream);
                 }
             }
             Msg::Log { level, msg } => eprintln!("perch-hub: device {level}: {msg}"),
@@ -432,11 +464,72 @@ impl Hub {
         }
     }
 
-    /// Show the transcript on the device and hand it to the module that owns the screen the
-    /// user was looking at (or the configured fallback module).
-    fn voice(&mut self, v: Voice) {
+    fn mic(&self, on: bool) {
+        for s in self.sources.values().filter(|s| s.kind == "module") {
+            let _ = s.tx.send(Msg::Mic { on });
+        }
+    }
+
+    /// The first sign of a push-to-talk: decide where the words go, pause the music, and press
+    /// the dictation app's shortcut if that's the route.
+    fn talk_start(&mut self, a: &perch_proto::Audio) {
+        let vc = &self.cfg.voice;
+        let owner = a.screen.split_once('/').map(|(o, _)| o).unwrap_or("");
+        let app_hotkey = !vc.hotkey.trim().is_empty();
+        let route = if !a.request.is_empty() {
+            Route::Reply
+        } else if owner == "media" && vc.music_commands {
+            Route::Module
+        } else {
+            match vc.target.as_str() {
+                "perch" => Route::Module,
+                "paste" => Route::Paste,
+                "hotkey" if app_hotkey => Route::Hotkey,
+                "auto" if app_hotkey => Route::Hotkey,
+                _ => Route::Paste,
+            }
+        };
+        eprintln!("perch-hub: talk {} on {} -> {route:?}", a.stream, a.screen);
+        self.mic(true);
+        if route == Route::Hotkey {
+            if let Err(e) = crate::keys::press(&self.cfg.voice.hotkey) {
+                eprintln!("perch-hub: shortcut {}: {e}", self.cfg.voice.hotkey);
+                self.to_device(Msg::Voice(Voice { stream: a.stream.clone(), error: e, ..Default::default() }));
+            }
+        }
+        self.talks.insert(a.stream.clone(), Talk { route, screen: a.screen.clone(), request: a.request.clone(), pcm: Vec::new(), rate: a.rate });
+    }
+
+    fn talk_end(&mut self, stream: &str) {
+        let Some(t) = self.talks.remove(stream) else { return };
+        self.mic(false);
+        if t.route == Route::Hotkey {
+            if let Err(e) = crate::keys::release(&self.cfg.voice.hotkey) {
+                eprintln!("perch-hub: shortcut release: {e}");
+            }
+            let app = if self.cfg.voice.hotkey_app.is_empty() { "your dictation app".to_string() } else { self.cfg.voice.hotkey_app.clone() };
+            eprintln!("perch-hub: talk {stream} handed to {app}");
+            self.to_device(Msg::Voice(Voice { stream: stream.into(), via: "hotkey".into(), ..Default::default() }));
+            return;
+        }
+        let via = match t.route {
+            Route::Reply => "reply",
+            Route::Paste => "pasted",
+            _ => "module",
+        };
+        let base = Voice { stream: stream.into(), screen: t.screen, request: t.request, via: via.into(), ..Default::default() };
+        crate::voice::spawn(self.cfg.voice.clone(), base, t.pcm, t.rate, self.tx.clone());
+    }
+
+    /// A transcript is ready: answer the popup, paste it, or hand it to the screen's module.
+    fn voice(&mut self, mut v: Voice) {
+        if v.via == "pasted" && !v.text.is_empty() {
+            if let Err(e) = crate::keys::paste(&format!("{} ", v.text.trim())) {
+                v.error = e;
+            }
+        }
         self.to_device(Msg::Voice(v.clone()));
-        if v.text.is_empty() {
+        if v.text.is_empty() || v.via != "module" {
             return;
         }
         let owner = v.screen.split_once('/').map(|(o, _)| o.to_string()).unwrap_or_default();

@@ -26,6 +26,19 @@ command = ["python3", "../modules/nowplaying-mac/nowplaying.py"]
 env = { PERCH_MEDIA_STYLE = "modern" }   # or "retro"
 
 [[module]]
+name = "herdr"            # blocked Herdr agents pop up on the device
+command = ["python3", "../modules/herdr/herdr.py"]
+env = { PERCH_HERDR_DONE = "" }          # e.g. "front desk,orchestrator" to hear when they finish
+enabled = false
+
+[voice]                   # push-to-talk on the Back button
+enabled = true
+target = "auto"           # auto | hotkey | paste | perch (popups always get the reply)
+hotkey = ""               # your dictation app's hold-to-talk shortcut, e.g. "option+command"
+hotkey_app = ""           # e.g. "Hex", "Wispr Flow", "superwhisper"
+music_commands = true     # on Now Playing, words are music commands
+
+[[module]]
 name = "hello"
 command = ["python3", "../modules/examples/hello.py"]
 enabled = false

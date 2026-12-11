@@ -391,6 +391,22 @@ def on_voice_text(text):
     play_item(results[0])
 
 
+mic = {"paused": False}
+
+
+@p.on("mic")
+def on_mic(ev):
+    """Pause while the microphone is live, pick up again afterwards."""
+    if ev.get("on"):
+        s = cur["s"]
+        if s and s["playing"]:
+            mic["paused"] = True
+            later(control, "pause")
+    elif mic["paused"]:
+        mic["paused"] = False
+        later(control, "play")
+
+
 @p.on("voice")
 def on_voice(ev):
     if ev.get("text"):

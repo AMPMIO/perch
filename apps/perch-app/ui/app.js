@@ -375,7 +375,24 @@ pages.modules = async () => {
     grid.append(h('div', { class: 'card' },
       h('div', { class: 'spread' }, h('h2', {}, 'System monitor'), sw(st.sysmon, (on) => attempt(() => invoke('set_module', { name: 'sysmon', on }), 'Restarting hub…').then(() => setTimeout(draw, 2500)))),
       h('p', {}, 'CPU, cores, memory, network, disk and top processes for this Mac. Built into the hub.')));
+    const claude = mods.some((m) => m.kind === 'mcp' || m.kind === 'hook') ? await invoke('claude_state') : null;
+    const link = (label, on, target, note) => h('div', { class: 'spread', style: { margin: '8px 0' } },
+      h('div', {}, h('b', {}, label), note && h('div', { class: 'small muted' }, note)),
+      h('div', { class: 'row' }, on ? pill('connected', 'ok') : null,
+        h('button', { class: on ? '' : 'primary', onclick: () => attempt(() => invoke('claude_connect', { target, on: !on }), on ? 'Disconnected' : 'Connected').then(draw) }, on ? 'Disconnect' : 'Connect')));
     for (const m of mods) {
+      if (m.kind === 'mcp' && claude) {
+        grid.append(h('div', { class: 'card' }, h('h2', {}, m.title), h('p', {}, m.description),
+          claude.desktop_installed && link('Claude desktop app', claude.desktop, 'desktop', 'Restart Claude after connecting.'),
+          claude.code_cli && link('Claude Code', claude.code, 'code', 'All projects (user scope).'),
+          h('p', { class: 'small' }, 'Each change backs up the file it edits first.')));
+        continue;
+      }
+      if (m.kind === 'hook' && claude) {
+        grid.append(h('div', { class: 'card' }, h('h2', {}, m.title), h('p', {}, m.description),
+          claude.code_cli ? link('Permission prompts and notifications', claude.hooks, 'hooks', 'Adds Perch to ~/.claude/settings.json hooks.') : h('p', { class: 'small' }, 'Claude Code isn’t installed on this Mac.')));
+        continue;
+      }
       const status = m.kind === 'hook' ? pill('hook') : m.running ? pill('running', 'ok') : m.enabled ? pill('starting…') : pill('off');
       grid.append(h('div', { class: 'card' },
         h('div', { class: 'spread' }, h('h2', {}, m.title), m.kind === 'module' ? sw(m.enabled, (on) => attempt(() => invoke('set_module', { name: m.name, on }), on ? `Starting ${m.title}…` : `Stopping ${m.title}…`).then(() => setTimeout(draw, 2500))) : status),
@@ -425,23 +442,48 @@ pages.accounts = async () => {
 
 // ------------------------------------------------------------------ voice
 pages.voice = async () => {
-  main.append(h('h1', {}, 'Voice'), h('p', { class: 'lede' }, 'Hold the Back button on the Car Thing and talk. Speech is transcribed on this Mac with whisper.cpp; nothing leaves your computer.'));
+  main.append(h('h1', {}, 'Voice'), h('p', { class: 'lede' },
+    'Hold the Back button (under the knob) and talk, or double-press it to keep listening until you press it again. Music pauses while the mic is on. With a popup open, your words answer it. Otherwise they go where you choose below.'));
   const box = h('div', { class: 'steps' });
   main.append(box);
   const draw = async () => {
-    const [v, st] = await Promise.all([invoke('voice'), invoke('settings')]);
+    const [v, vs] = await Promise.all([invoke('voice'), invoke('voice_setup')]);
+    const set = vs.settings;
     box.innerHTML = '';
     const l1 = h('pre', { class: 'log' }), l2 = h('pre', { class: 'log' }), l3 = h('pre', { class: 'log' });
     const step = (n, done, title, ...kids) => h('div', { class: 'step' + (done ? ' done' : '') }, h('div', { class: 'n' }, done ? '✓' : n), h('div', { class: 'card' }, h('h2', {}, title), ...kids));
+    const save = (patch, msg) => attempt(() => invoke('save_voice', { settings: Object.assign({}, set, patch) }), msg).then(draw);
+
+    // where words go
+    const target = set.target === 'auto' ? (set.hotkey ? 'hotkey' : 'paste') : set.target;
+    const choice = (val, title, sub) => h('label', { class: 'row', style: { alignItems: 'flex-start', margin: '8px 0' } },
+      (() => { const r = h('input', { type: 'radio', name: 'target', value: val }); r.checked = target === val; r.addEventListener('change', () => save({ target: val }, 'Saved')); return r; })(),
+      h('div', {}, h('b', {}, title), h('div', { class: 'small muted' }, sub)));
+    const hotkey = h('input', { type: 'text', value: set.hotkey, placeholder: 'option+command', style: { width: '180px' } });
+    const appSel = h('select', {}, h('option', { value: '' }, 'App…'), vs.apps.map(([n, running]) => h('option', { value: n }, n + (running ? '' : ' (not running)'))));
+    appSel.value = set.hotkey_app;
+    const ax = vs.accessibility;
+    box.append(h('div', { class: 'card' }, h('h2', {}, 'When no popup is open'),
+      choice('hotkey', 'Use my dictation app', vs.apps.length ? `Back holds its shortcut, so ${vs.apps.map((a) => a[0]).join(' / ')} listens with this Mac’s mic and types for you.` : 'Hex, Wispr Flow or superwhisper: Back holds its shortcut.'),
+      target === 'hotkey' && h('div', { class: 'row', style: { margin: '0 0 8px 28px' } }, appSel, hotkey,
+        h('button', { class: 'primary', onclick: () => save({ hotkey: hotkey.value, hotkey_app: appSel.value, target: 'hotkey' }, 'Shortcut saved') }, 'Save'),
+        h('span', { class: 'small muted' }, 'Its hold-to-talk shortcut, e.g. option+command or fn')),
+      choice('paste', 'Transcribe and paste', 'The Car Thing’s mics, Whisper on this Mac, typed into whatever app is in front.'),
+      choice('perch', 'Perch only', 'Words go to the module on screen (and nowhere else).'),
+      h('label', { class: 'row muted', style: { marginTop: '8px' } }, sw(set.music_commands, (on) => save({ music_commands: on }, on ? 'Music commands on' : 'Music commands off')),
+        'On Now Playing, words are music commands (“play Strobe”, “next”, “shuffle on”)'),
+      (target === 'hotkey' || target === 'paste') && h('p', { class: 'small', style: { color: ax ? 'var(--ok)' : 'var(--warn)' } },
+        ax ? 'perch-hub can press keys on this Mac.' : 'perch-hub needs Accessibility permission to press keys or paste. macOS asks the first time; you can also add it in System Settings → Privacy & Security → Accessibility.',
+        !ax && ' ', !ax && h('button', { onclick: () => invoke('open', { target: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility' }).catch(() => {}) }, 'Open Accessibility settings'))));
+
     box.append(
-      step(1, !!v.whisper, 'whisper.cpp', h('p', {}, v.whisper ? `Installed: ${v.whisper}` : 'The speech recogniser. Installs with Homebrew.'),
+      step(1, !!v.whisper, 'whisper.cpp', h('p', {}, v.whisper ? `Installed: ${v.whisper}` : 'Speech recognition for popups, paste and music commands. Installs with Homebrew.'),
         !v.whisper && h('button', { class: 'primary', disabled: !v.brew, onclick: () => runJob('brew-whisper', l1, null, () => draw()) }, v.brew ? 'Install with Homebrew' : 'Homebrew not found'), l1),
-      step(2, !!v.model, 'Speech model', h('p', {}, v.model ? `small.en, ${v.model_mb} MB` : 'Whisper small.en (quantised, about 190 MB). Good with song and artist names.'),
+      step(2, !!v.model, 'Speech model', h('p', {}, v.model ? `small.en, ${v.model_mb} MB` : 'Whisper small.en (quantised, about 190 MB). Good with names.'),
         !v.model && h('button', { class: 'primary', onclick: () => runJob('model', l2, null, () => draw()) }, 'Download'), l2),
-      step(3, st.voice && v.whisper && v.model, 'Push-to-talk',
-        h('div', { class: 'row' }, sw(st.voice, (on) => attempt(() => invoke('set_voice', { on }), on ? 'Push-to-talk on' : 'Push-to-talk off')), h('span', { class: 'muted' }, 'Hold Back for half a second, talk, let go.')),
-        h('p', { class: 'small' }, 'Try: “play Strobe by deadmau5”, “playlist chill vibes”, “album Random Access Memories”, “pause”, “next”, “shuffle on”, “repeat one”, “volume 40”. On any other module’s screen the words go to that module.'),
-        h('div', { class: 'row' }, h('button', { disabled: !(v.whisper && v.model), onclick: () => runJob('voice-test', l3) }, 'Test recognition on this Mac')), l3)
+      step(3, set.enabled && v.whisper && v.model, 'Push-to-talk',
+        h('div', { class: 'row' }, sw(set.enabled, (on) => attempt(() => invoke('set_voice', { on }), on ? 'Push-to-talk on' : 'Push-to-talk off')), h('span', { class: 'muted' }, 'Hold Back = talk while held · double-press = talk until the next press')),
+        h('div', { class: 'row', style: { marginTop: '10px' } }, h('button', { disabled: !(v.whisper && v.model), onclick: () => runJob('voice-test', l3) }, 'Test recognition on this Mac')), l3)
     );
   };
   await draw();

@@ -77,6 +77,52 @@ pub fn set_accent(hex: &str) -> Result<(), String> {
     write(&doc)
 }
 
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+pub struct VoiceSettings {
+    pub enabled: bool,
+    pub target: String,
+    pub hotkey: String,
+    pub hotkey_app: String,
+    pub music_commands: bool,
+}
+
+pub fn voice() -> VoiceSettings {
+    let doc = read();
+    let v = doc.get("voice");
+    let s = |k: &str, d: &str| v.and_then(|t| t.get(k)).and_then(Item::as_str).unwrap_or(d).to_string();
+    let b = |k: &str, d: bool| v.and_then(|t| t.get(k)).and_then(Item::as_bool).unwrap_or(d);
+    VoiceSettings {
+        enabled: b("enabled", true),
+        target: s("target", "auto"),
+        hotkey: s("hotkey", ""),
+        hotkey_app: s("hotkey_app", ""),
+        music_commands: b("music_commands", true),
+    }
+}
+
+pub fn set_voice(v: &VoiceSettings) -> Result<(), String> {
+    let mut doc = read();
+    let t = table(&mut doc, "voice");
+    t["enabled"] = value(v.enabled);
+    t["target"] = value(v.target.as_str());
+    t["hotkey"] = value(v.hotkey.trim());
+    t["hotkey_app"] = value(v.hotkey_app.as_str());
+    t["music_commands"] = value(v.music_commands);
+    write(&doc)
+}
+
+/// Dictation apps installed on this Mac, and whether they're running.
+pub fn dictation_apps() -> Vec<(String, bool)> {
+    let mut out = Vec::new();
+    for (name, bundle, proc_) in [("Hex", "Hex.app", "hex"), ("Wispr Flow", "Wispr Flow.app", "Wispr Flow"), ("superwhisper", "superwhisper.app", "superwhisper")] {
+        if std::path::Path::new("/Applications").join(bundle).exists() {
+            let running = std::process::Command::new("pgrep").args(["-xq", proc_]).status().is_ok_and(|s| s.success());
+            out.push((name.to_string(), running));
+        }
+    }
+    out
+}
+
 pub fn set_flag(section: &str, on: bool) -> Result<(), String> {
     let mut doc = read();
     table(&mut doc, section)["enabled"] = value(on);

@@ -53,7 +53,7 @@ you arrange things without touching a file:
 * **Screens**: a drag-and-drop builder over a pixel-exact preview (the same renderer the device
   runs): move, resize, hide and rename widgets, change the grid, pick the pager order and the four
   preset buttons. It writes `layouts.json`; the device updates within two seconds
-* **Modules**: switch modules on and off; **Accounts**: connect Spotify; **Voice**: install
+* **Modules**: switch modules on and off, connect Claude; **Accounts**: connect Spotify; **Voice**: install
   whisper.cpp and the model, test recognition; **Appearance**: accent colour; **Skins**: drop in
   classic `.wsz` skins for the retro player
 * A live view of what the Car Thing is showing, and a menu-bar icon
@@ -134,22 +134,71 @@ if p.ask("Retry offsite sync?", "Last error: timeout", ["Retry", "Later"]) == "R
 Run it by hand (it connects to the hub on `127.0.0.1:7780`) or let the hub supervise it via
 `hub.toml` ([example](examples/hub.toml)). The built-in `sysmon` module is the Rust reference.
 
-## Claude Code
+## Agents on the Car Thing
+
+When an agent needs you, its question pops up on the Car Thing, so you can answer it without
+leaving what's on your monitor.
+
+| control | in a popup |
+|---|---|
+| knob | scrolls long text, then moves through the options |
+| knob press / tap | picks the highlighted option |
+| hold Back, or double-press it | answer by voice: you see the transcript for 3 s (press Back to cancel), then it goes to the agent |
+| Back (short) or preset **1** | dismiss; the agent falls back to asking on the Mac |
+| preset **2** | open the app that's asking |
+| preset **3** | later: hide it for 10 minutes |
+| preset **4** | next, when several are waiting |
+
+### Claude (desktop app and Claude Code)
+
+`modules/mcp/perch_mcp.py` is a small MCP server with two tools, `ask_user` (title, detail, up to
+four options; returns the choice or your spoken reply) and `notify_user`. Connect it from the Mac
+app's **Modules** page (it backs up the config it edits), or by hand:
+
+```sh
+claude mcp add --scope user perch -- python3 /path/to/perch/modules/mcp/perch_mcp.py
+```
+
+For the Claude desktop app, add it under `mcpServers` in
+`~/Library/Application Support/Claude/claude_desktop_config.json` and restart Claude.
+
+### Claude Code permission prompts
 
 `modules/claude-code/perch-hook.py` handles `PermissionRequest` (Approve / Deny / Always on the
-device), `Notification` and `Stop`. If the hub isn't running, the device is unplugged or nobody
-answers in 90 s, it stays silent and Claude Code shows its usual prompt. In `~/.claude/settings.json`:
+device, or a spoken reply that goes back to Claude as the reason for the denial),
+`Notification` and `Stop`. If the hub isn't running, the device is unplugged or nobody answers in
+90 s, it stays silent and Claude Code shows its usual prompt. **Modules → Claude Code hooks →
+Connect** adds it to `~/.claude/settings.json`, or by hand:
 
 ```json
 {
   "hooks": {
-    "PermissionRequest": [{ "hooks": [{ "type": "command", "timeout": 120,
+    "PermissionRequest": [{ "hooks": [{ "type": "command", "timeout": 130,
       "command": "python3 /path/to/perch/modules/claude-code/perch-hook.py" }] }],
     "Notification": [{ "hooks": [{ "type": "command", "timeout": 10,
       "command": "python3 /path/to/perch/modules/claude-code/perch-hook.py" }] }]
   }
 }
 ```
+
+### Herdr
+
+`modules/herdr/herdr.py` watches the agents in [Herdr](https://herdr.dev) through its
+`herdr-core` CLI. When one is blocked, its question and numbered choices pop up; a tap presses
+that number in the agent's terminal, and a voice reply is typed into it, all in the background.
+Put agent names in `PERCH_HERDR_DONE` (e.g. `"front desk,orchestrator"`) to also hear when they
+finish a turn.
+
+### Anything else
+
+```sh
+perch ask "Deploy to prod?" -o Deploy -o Wait --source CI --open https://ci.example.com
+perch notify "Backup finished" --tone ok
+```
+
+`sdk/python/perch_cli.py` (alias it as `perch`) prints the answer; exit code 0 = answered,
+2 = dismissed or opened on the Mac, 3 = timed out. `--json` gives `{choice, index, via, text}`.
+From Python, `p.ask(..., full=True)` returns the same.
 
 ## Modules in this repo
 
@@ -159,6 +208,8 @@ answers in 90 s, it stays silent and Claude Code shows its usual prompt. In `~/.
 | `modules/nowplaying-mac` | Spotify + Apple Music: now playing, transport, shuffle/repeat, library browser, voice search (modern or retro player) |
 | `modules/tiiny` | Tiiny Pocket: NPU / SoC / memory / disk, loaded models, knob-driven model picker with on-device confirm |
 | `modules/claude-code` | Claude Code permission requests, notifications, "finished" toasts |
+| `modules/mcp` | MCP server so Claude (desktop app or Claude Code) can ask you things on the Car Thing |
+| `modules/herdr` | Herdr agents that are blocked pop up with their choices; answer by tap or voice |
 | `modules/examples` | `hello.py`, `media_demo.py` |
 
 ## Media
@@ -202,7 +253,25 @@ playlist button open the library. `python3 examples/make-skin.py` builds an orig
 
 ### Push-to-talk
 
-Hold **Back** and talk: "play Strobe by deadmau5", "playlist chill vibes", "album Random Access
+**Back** is the small round button below the knob. Hold it and talk until you let go, or
+double-press it to keep listening until you press it once more. Music pauses while the mic is
+on. Where your words go:
+
+1. A popup is open: they answer that agent (see [Agents](#agents-on-the-car-thing)).
+2. You're on Now Playing: they're music commands (below).
+3. Anywhere else, with `[voice] target = "auto"`: if you set `hotkey`, Back holds your dictation
+   app's shortcut (Hex, Wispr Flow, superwhisper...) so it listens with the Mac's mic and types for
+   you; without one, Perch transcribes and pastes into the app in front. Both need Accessibility
+   permission for perch-hub, which macOS asks for once.
+
+```toml
+[voice]
+target = "auto"          # auto | hotkey | paste | perch
+hotkey = "option+command"
+hotkey_app = "Hex"
+```
+
+On Now Playing, talk to the music: "play Strobe by deadmau5", "playlist chill vibes", "album Random Access
 Memories", "artist Porter Robinson", "pause", "next", "shuffle on", "repeat one", "volume 40".
 The Car Thing's four microphones stream to the hub, which transcribes locally with whisper.cpp:
 
@@ -213,8 +282,8 @@ curl -L -o ~/.local/share/perch/whisper/ggml-small.en-q5_1.bin \
   https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.en-q5_1.bin
 ```
 
-Transcripts go to the module that owns the screen you were looking at, so any module can take
-voice (`@p.on("voice")`), e.g. to dictate a reply to an agent.
+With `target = "perch"`, transcripts go to the module that owns the screen you were looking
+at, so any module can take voice (`@p.on("voice")`).
 
 ### Designing for the knob
 

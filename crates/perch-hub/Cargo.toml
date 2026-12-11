@@ -15,4 +15,12 @@ base64.workspace = true
 libc.workspace = true
 toml = "0.8"
 sysinfo = "0.30"
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp"] }
+[target.'cfg(target_os = "macos")'.dependencies]
+core-graphics = "0.24"
+core-foundation = "0.10"
+
+[dependencies.image]
+version = "0.25"
+default-features = false
+features = ["png", "jpeg", "webp", "gif", "bmp"]
+

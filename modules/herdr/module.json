@@ -1,0 +1,8 @@
+{
+  "name": "herdr",
+  "title": "Herdr agents",
+  "description": "When an agent in Herdr is blocked, its question pops up here. Tap an option, or hold Back and answer by voice; it goes straight into that agent's terminal.",
+  "script": "herdr.py",
+  "env": { "PERCH_HERDR_DONE": "" },
+  "setup": "Needs Herdr's herdr-core CLI on this Mac. Put agent names in PERCH_HERDR_DONE (e.g. \"front desk\") to also hear when they finish a turn."
+}

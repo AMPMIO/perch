@@ -190,6 +190,12 @@ fn empty_state(f: &mut Fonts, ui: &Ui, pm: &mut Pixmap, now: Instant) {
     f.centered(pm, SANS, 18.0, msg, cx, 352.0, t.faint);
 }
 
+/// Where the four top buttons' labels sit while a popup is open (also tappable).
+pub fn preset_chips() -> [[f32; 4]; 4] {
+    let (x0, w, gap) = (14.0, 164.0, 8.0);
+    [0, 1, 2, 3].map(|i| [x0 + i as f32 * (w + gap), 8.0, w, 32.0])
+}
+
 fn request_modal(f: &mut Fonts, ui: &Ui, pm: &mut Pixmap, now: Instant) {
     let t = &ui.theme;
     let Some(p) = ui.requests.front() else { return };
@@ -201,27 +207,86 @@ fn request_modal(f: &mut Fonts, ui: &Ui, pm: &mut Pixmap, now: Instant) {
     let pulse = 0.5 + 0.5 * (secs * 3.2).sin();
     let accent = t.tone_or(&p.req.tone, t.accent);
 
+    // the four top buttons, labelled right under them
+    rect(pm, 0.0, 0.0, W as f32, HEADER_H, t.bg, 255);
+    let labels = ["Dismiss", "Open", "Later", if ui.requests.len() > 1 { "Next" } else { "—" }];
+    for (i, (r, l)) in preset_chips().iter().zip(labels).enumerate() {
+        let enabled = match i {
+            1 => !p.req.open.is_empty(),
+            3 => ui.requests.len() > 1,
+            _ => true,
+        };
+        fill_rrect(pm, r[0], r[1], r[2], r[3], 16.0, t.surface, 255);
+        circle(pm, r[0] + 18.0, r[1] + 16.0, 10.0, if enabled { t.raised } else { t.surface }, 255);
+        f.centered(pm, BOLD, 13.0, &format!("{}", i + 1), r[0] + 18.0, r[1] + 20.5, if enabled { t.text } else { t.faint });
+        f.draw(pm, BOLD, 15.0, l, r[0] + 36.0, r[1] + 21.5, if enabled { t.dim } else { t.faint });
+    }
+    rect(pm, 0.0, HEADER_H - 1.0, W as f32, 1.0, t.line, 255);
+
     let cw = t.right_limit(60.0, 368.0).min(782.0) - 18.0;
     let inner = cw - 48.0;
-    fill_rrect(pm, 18.0, 60.0 + off, cw, 308.0, 18.0, t.surface, 255);
-    stroke_rrect(pm, 18.0, 60.0 + off, cw, 308.0, 18.0, accent, (50.0 + 170.0 * pulse) as u8, 2.0);
+    let (px, py, ph) = (18.0, 60.0 + off, 308.0);
+    fill_rrect(pm, px, py, cw, ph, 18.0, t.surface, 255);
+    stroke_rrect(pm, px, py, cw, ph, 18.0, accent, (50.0 + 170.0 * pulse) as u8, 2.0);
     let src = if p.req.source.is_empty() { "AGENT".to_string() } else { p.req.source.to_uppercase() };
     let src = f.fit(BOLD, 14.0, &src, inner - 100.0);
-    f.draw(pm, BOLD, 14.0, &src, 42.0, 94.0 + off, accent);
+    f.draw(pm, BOLD, 14.0, &src, 42.0, py + 34.0, accent);
     if ui.requests.len() > 1 {
-        f.right(pm, SANS, 14.0, &format!("1 of {}", ui.requests.len()), 42.0 + inner, 94.0 + off, t.dim);
+        f.right(pm, SANS, 14.0, &format!("1 of {}", ui.requests.len()), 42.0 + inner, py + 34.0, t.dim);
     }
-    let title = f.fit(BOLD, 30.0, &p.req.title, inner);
-    f.draw(pm, BOLD, 30.0, &title, 42.0, 138.0 + off, t.text);
-    let mut y = 180.0 + off;
-    for line in f.wrap(MONO, 17.0, &p.req.detail, inner).iter().take(6) {
-        f.draw(pm, MONO, 17.0, line, 42.0, y, mix(t.dim, t.text, 0.4));
-        y += 26.0;
+    let title = f.fit(BOLD, 28.0, &p.req.title, inner);
+    f.draw(pm, BOLD, 28.0, &title, 42.0, py + 76.0, t.text);
+
+    // body: the message, or the spoken reply about to go out
+    let (by, bh) = (py + 96.0, ph - 96.0 - 34.0);
+    if let Some((text, at)) = &ui.reply {
+        let k = (now.saturating_duration_since(*at).as_secs_f32() / crate::state::REPLY_SECS).clamp(0.0, 1.0);
+        f.draw(pm, BOLD, 13.0, "YOUR REPLY", 42.0, by + 18.0, t.dim);
+        let mut y = by + 50.0;
+        for line in f.wrap(BOLD, 22.0, &format!("“{text}”"), inner).iter().take(4) {
+            f.draw(pm, BOLD, 22.0, line, 42.0, y, t.text);
+            y += 30.0;
+        }
+        fill_rrect(pm, 42.0, py + ph - 30.0, inner, 6.0, 3.0, t.raised, 255);
+        fill_rrect(pm, 42.0, py + ph - 30.0, (inner * (1.0 - k)).max(6.0), 6.0, 3.0, accent, 255);
+        f.draw(pm, SANS, 13.0, "Sending… press the knob to send now, Back to cancel", 42.0, py + ph - 10.0, t.dim);
+    } else {
+        let lines = f.wrap(MONO, 17.0, &p.req.detail, inner - 14.0);
+        let total = lines.len() as f32 * 26.0;
+        let max = (total - bh + 8.0).max(0.0);
+        ui.rmax.set(max);
+        let scroll = ui.rscroll.min(max);
+        let clip = (40, by as i32, (42.0 + inner) as i32, (by + bh) as i32);
+        let mut y = by + 20.0 - scroll;
+        for line in &lines {
+            if y > by - 4.0 && y < by + bh + 22.0 {
+                f.draw_ex(pm, MONO, 17.0, line, 42.0, y, mix(t.dim, t.text, 0.4), 255, clip);
+            }
+            y += 26.0;
+        }
+        if max > 0.0 {
+            // scrollbar + where the knob goes next
+            let track = bh - 8.0;
+            let th = (track * bh / total).max(24.0);
+            let ty = by + 4.0 + (track - th) * (scroll / max);
+            fill_rrect(pm, 30.0 + inner, by + 4.0, 4.0, track, 2.0, t.raised, 255);
+            fill_rrect(pm, 30.0 + inner, ty, 4.0, th, 2.0, t.dim, 255);
+        }
+        let hint = if max > 0.0 && scroll < max - 0.5 && !ui.sel_on {
+            "Turn the knob to read on"
+        } else if !ui.sel_on {
+            "Turn the knob to pick, or tap a button"
+        } else {
+            "Press the knob to choose"
+        };
+        let voice = if p.req.no_voice { "" } else { "  ·  hold Back to answer by voice" };
+        let s = f.fit(SANS, 13.0, &format!("{hint}{voice}"), inner);
+        f.draw(pm, SANS, 13.0, &s, 42.0, py + ph - 14.0, t.faint);
     }
 
     let opts = p.req.options_or_default();
     for (i, (r, label)) in request_buttons(opts.len()).iter().zip(opts.iter()).enumerate() {
-        let selected = i == ui.sel;
+        let selected = ui.sel_on && i == ui.sel;
         let bg = match (selected, Ui::is_negative(label)) {
             (true, true) => t.err,
             (true, false) => accent,
@@ -229,7 +294,7 @@ fn request_modal(f: &mut Fonts, ui: &Ui, pm: &mut Pixmap, now: Instant) {
         };
         let fg = if selected { t.bg } else { t.text };
         fill_rrect(pm, r[0], r[1], r[2], r[3], 14.0, bg, 255);
-        let text = f.fit(BOLD, 20.0, &format!("{}  {}", i + 1, label), r[2] - 16.0);
+        let text = f.fit(BOLD, 20.0, label, r[2] - 16.0);
         f.centered(pm, BOLD, 20.0, &text, r[0] + r[2] / 2.0, r[1] + r[3] / 2.0 + 7.0, fg);
     }
 }
@@ -882,7 +947,7 @@ fn voice(f: &mut Fonts, ui: &Ui, pm: &mut Pixmap, now: Instant) {
     let secs = now.saturating_duration_since(ui.started).as_secs_f32();
     let (cx, cy) = (W as f32 / 2.0, 236.0);
     match v {
-        VoiceUi::Listening { at, level } => {
+        VoiceUi::Listening { at, level, latched } => {
             let e = ease_out(now.saturating_duration_since(*at).as_secs_f32() / 0.2);
             rect(pm, 0.0, HEADER_H, W as f32, H as f32 - HEADER_H, t.bg, (e * 225.0) as u8);
             let lvl = level.clamp(0.0, 1.0);
@@ -891,7 +956,15 @@ fn voice(f: &mut Fonts, ui: &Ui, pm: &mut Pixmap, now: Instant) {
             circle(pm, cx, cy, 62.0, t.accent, 255);
             mic_glyph(pm, cx, cy + 2.0, t.bg);
             f.centered(pm, BOLD, 28.0, "Listening…", cx, cy + 140.0, t.text);
-            f.centered(pm, SANS, 17.0, "Let go of Back to send", cx, cy + 172.0, t.dim);
+            let to = ui.requests.front().map(|p| if p.req.source.is_empty() { "the agent".to_string() } else { p.req.source.clone() });
+            let hint = match (to, *latched) {
+                (Some(s), true) => format!("Answering {s} · press Back when you're done"),
+                (Some(s), false) => format!("Answering {s} · let go of Back when you're done"),
+                (None, true) => "Press Back when you're done".to_string(),
+                (None, false) => "Let go of Back when you're done".to_string(),
+            };
+            let hint = f.fit(SANS, 17.0, &hint, 600.0);
+            f.centered(pm, SANS, 17.0, &hint, cx, cy + 172.0, t.dim);
         }
         VoiceUi::Thinking { .. } => {
             rect(pm, 0.0, HEADER_H, W as f32, H as f32 - HEADER_H, t.bg, 225);

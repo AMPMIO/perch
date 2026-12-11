@@ -65,7 +65,7 @@ pub struct Menu {
 /// Push-to-talk overlay.
 #[derive(Clone, Debug)]
 pub enum VoiceUi {
-    Listening { at: Instant, level: f32 },
+    Listening { at: Instant, level: f32, latched: bool },
     Thinking { at: Instant },
     Heard { text: String, error: bool, at: Instant },
 }
@@ -105,8 +105,23 @@ pub struct Ui {
     /// Where Back goes from a hidden screen.
     pub back_to: Option<String>,
     pub voice: Option<VoiceUi>,
+    /// Popup: has the knob reached the options yet (otherwise it scrolls the text)?
+    pub sel_on: bool,
+    /// Popup: text scroll in pixels, and how far it can go (the renderer measures it).
+    pub rscroll: f32,
+    pub rmax: std::cell::Cell<f32>,
+    /// Popup: a spoken reply waiting to be sent (auto-sends after REPLY_SECS).
+    pub reply: Option<(String, Instant)>,
+    /// Popups put off with "Later", and when they come back.
+    pub snoozed: Vec<(Pending, Instant)>,
     seq: u64,
 }
+
+/// A spoken reply is shown this long before it goes out (knob press sends it now).
+pub const REPLY_SECS: f32 = 3.0;
+/// "Later" brings a popup back after this long.
+pub const SNOOZE_SECS: u64 = 600;
+const LINE: f32 = 26.0;
 
 impl Default for Ui {
     fn default() -> Self {
@@ -153,6 +168,11 @@ impl Ui {
             menus: HashMap::new(),
             back_to: None,
             voice: None,
+            sel_on: false,
+            rscroll: 0.0,
+            rmax: std::cell::Cell::new(0.0),
+            reply: None,
+            snoozed: Vec::new(),
             seq: 0,
         }
     }
@@ -403,15 +423,16 @@ impl Ui {
                     r.id = format!("r{}", self.seq);
                 }
                 if self.requests.is_empty() {
-                    self.sel = 0;
+                    self.reset_popup();
                 }
                 self.requests.push_back(Pending { req: r, origin, at: now });
             }
             Msg::Cancel { id } => {
                 let was_front = self.requests.front().is_some_and(|p| p.req.id == id);
                 self.requests.retain(|p| p.req.id != id);
+                self.snoozed.retain(|(p, _)| p.req.id != id);
                 if was_front {
-                    self.sel = 0;
+                    self.reset_popup();
                 }
             }
             Msg::Notify(n) => {
@@ -420,6 +441,12 @@ impl Ui {
                     self.voice = None;
                 }
                 self.toast = Some((n, now));
+            }
+            Msg::Voice(v) if !v.request.is_empty() && v.error.is_empty() => {
+                if self.requests.front().is_some_and(|p| p.req.id == v.request) && !v.text.is_empty() {
+                    self.reply = Some((v.text, now));
+                }
+                self.voice = None;
             }
             Msg::Voice(v) => {
                 let error = !v.error.is_empty();
@@ -453,13 +480,29 @@ impl Ui {
     pub fn peer_closed(&mut self, origin: u64) {
         let was_front = self.requests.front().is_some_and(|p| p.origin == origin);
         self.requests.retain(|p| p.origin != origin);
+        self.snoozed.retain(|(p, _)| p.origin != origin);
         if was_front {
-            self.sel = 0;
+            self.reset_popup();
         }
     }
 
-    /// Expire toasts etc. Call once per loop.
-    pub fn tick(&mut self, now: Instant) {
+    /// Expire toasts, bring back snoozed popups, send replies whose preview ran out.
+    /// Call once per loop; send what it returns.
+    pub fn tick(&mut self, now: Instant) -> Vec<Out> {
+        let mut out = Vec::new();
+        if let Some((_, at)) = &self.reply {
+            if now.saturating_duration_since(*at).as_secs_f32() >= REPLY_SECS {
+                out.extend(self.send_reply(now));
+            }
+        }
+        let due: Vec<usize> = self.snoozed.iter().enumerate().filter(|(_, (_, t))| now >= *t).map(|(i, _)| i).collect();
+        for i in due.into_iter().rev() {
+            let (p, _) = self.snoozed.remove(i);
+            if self.requests.is_empty() {
+                self.reset_popup();
+            }
+            self.requests.push_back(Pending { at: now, ..p });
+        }
         if let Some((n, at)) = &self.toast {
             let ttl = n.ttl_s.unwrap_or(5.0).clamp(1.0, 60.0);
             if now.saturating_duration_since(*at) > Duration::from_secs_f32(ttl) {
@@ -474,6 +517,14 @@ impl Ui {
         if expired {
             self.voice = None;
         }
+        out
+    }
+
+    fn reset_popup(&mut self) {
+        self.sel = 0;
+        self.sel_on = false;
+        self.rscroll = 0.0;
+        self.reply = None;
     }
 
     // ------------------------------------------------------------ navigation
@@ -627,24 +678,93 @@ impl Ui {
         }
     }
 
+    /// While a popup is open it owns the controls:
+    /// knob = scroll the text, then step through the options; press = choose / send reply;
+    /// presets 1 dismiss, 2 open, 3 later, 4 next; Back dismisses (hold it to answer by voice).
     fn request_key(&mut self, k: Key, now: Instant) -> Vec<Out> {
         let n = self.request_options().len().max(1);
+        let rmax = self.rmax.get();
         match k {
-            Key::Knob(d) => {
-                self.sel = (self.sel as i32 + d.signum()).rem_euclid(n as i32) as usize;
+            Key::Knob(d) if self.reply.is_some() => {
+                let _ = d;
                 Vec::new()
             }
-            Key::Press => self.decide(self.sel, "knob", now),
-            Key::Back => {
-                let i = self.request_options().iter().position(|o| is_negative(o)).unwrap_or(n - 1);
-                self.decide(i, "back", now)
+            Key::Knob(d) if d > 0 => {
+                if !self.sel_on && self.rscroll < rmax - 0.5 {
+                    self.rscroll = (self.rscroll + LINE).min(rmax);
+                } else if !self.sel_on {
+                    self.sel_on = true;
+                    self.sel = 0;
+                } else {
+                    self.sel = (self.sel + 1).min(n - 1);
+                }
+                Vec::new()
             }
-            Key::Preset(p) if (1..=n as u8).contains(&p) => self.decide(p as usize - 1, &format!("button {p}"), now),
+            Key::Knob(_) => {
+                if self.sel_on && self.sel > 0 {
+                    self.sel -= 1;
+                } else if self.sel_on {
+                    self.sel_on = false;
+                } else {
+                    self.rscroll = (self.rscroll - LINE).max(0.0);
+                }
+                Vec::new()
+            }
+            Key::Press if self.reply.is_some() => self.send_reply(now),
+            Key::Press if self.sel_on => self.decide(self.sel, "knob", now),
+            Key::Press => {
+                // first press shows where the knob goes next instead of choosing blindly
+                if self.rscroll >= rmax - 0.5 {
+                    self.sel_on = true;
+                } else {
+                    self.rscroll = (self.rscroll + LINE * 3.0).min(rmax);
+                }
+                Vec::new()
+            }
+            Key::Back | Key::Preset(1) if self.reply.is_some() => {
+                self.reply = None;
+                Vec::new()
+            }
+            Key::Back | Key::Preset(1) => self.close_popup("dismiss", "", now),
+            Key::Preset(2) => self.close_popup("open", "", now),
+            Key::Preset(3) => {
+                if let Some(p) = self.requests.pop_front() {
+                    self.snoozed.push((p, now + Duration::from_secs(SNOOZE_SECS)));
+                    self.flash = Some(("Later".into(), false, now));
+                }
+                self.reset_popup();
+                Vec::new()
+            }
+            Key::Preset(4) => {
+                if self.requests.len() > 1 {
+                    if let Some(p) = self.requests.pop_front() {
+                        self.requests.push_back(p);
+                    }
+                    self.reset_popup();
+                }
+                Vec::new()
+            }
             Key::Tap(x, y) => {
+                if self.reply.is_some() {
+                    return self.send_reply(now);
+                }
                 match request_buttons(n).iter().position(|r| x >= r[0] && x <= r[0] + r[2] && y >= r[1] && y <= r[1] + r[3]) {
                     Some(i) => self.decide(i, "touch", now),
-                    None => Vec::new(),
+                    None => {
+                        // tapping the header chips works like the top buttons
+                        if y < crate::render::HEADER_H {
+                            let i = crate::render::preset_chips().iter().position(|r| x >= r[0] && x <= r[0] + r[2]);
+                            if let Some(i) = i {
+                                return self.request_key(Key::Preset(i as u8 + 1), now);
+                            }
+                        }
+                        Vec::new()
+                    }
                 }
+            }
+            Key::SwipeV(d) => {
+                self.rscroll = (self.rscroll - d as f32 * LINE * 4.0).clamp(0.0, rmax);
+                Vec::new()
             }
             _ => Vec::new(),
         }
@@ -656,11 +776,25 @@ impl Ui {
         let idx = idx.min(opts.len() - 1);
         let choice = opts[idx].clone();
         self.flash = Some((choice.clone(), is_negative(&choice), now));
-        self.sel = 0;
-        vec![Out {
-            to: Some(p.origin),
-            msg: Msg::Decision(Decision { id: p.req.id, choice, index: idx, via: via.into() }),
-        }]
+        self.reset_popup();
+        vec![Out { to: Some(p.origin), msg: Msg::Decision(Decision { id: p.req.id, choice, index: idx, via: via.into(), text: String::new() }) }]
+    }
+
+    /// Close the front popup without choosing: "dismiss" (answer at the computer) or "open"
+    /// (bring the asking app forward). The requester hears about it either way.
+    fn close_popup(&mut self, via: &str, text: &str, now: Instant) -> Vec<Out> {
+        let Some(p) = self.requests.pop_front() else { return Vec::new() };
+        self.flash = Some((if via == "open" { "Opening".into() } else { "Dismissed".into() }, false, now));
+        self.reset_popup();
+        vec![Out { to: Some(p.origin), msg: Msg::Decision(Decision { id: p.req.id, choice: String::new(), index: 0, via: via.into(), text: text.into() }) }]
+    }
+
+    fn send_reply(&mut self, now: Instant) -> Vec<Out> {
+        let Some((text, _)) = self.reply.take() else { return Vec::new() };
+        let Some(p) = self.requests.pop_front() else { return Vec::new() };
+        self.flash = Some(("Sent".into(), false, now));
+        self.reset_popup();
+        vec![Out { to: Some(p.origin), msg: Msg::Decision(Decision { id: p.req.id, choice: String::new(), index: 0, via: "voice".into(), text }) }]
     }
 
     pub fn is_negative(label: &str) -> bool {

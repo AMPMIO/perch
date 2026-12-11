@@ -100,6 +100,6 @@ fn main() {
                 Err(e) => eprintln!("line {}: {e}", n + 1),
             },
         }
-        ui.tick(now);
+        let _ = ui.tick(now);
     }
 }

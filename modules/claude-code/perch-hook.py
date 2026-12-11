@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Claude Code hook -> Perch. Register it for these hook events (see README.md):
 
-  PermissionRequest  the request appears on the Car Thing; knob / buttons / touch decide.
+  PermissionRequest  the request appears on the Car Thing; knob / touch decide, a spoken reply
+                     denies it and tells Claude what you said instead, Dismiss / Open
+                     leave it to the normal prompt.
                      Hub not running, device unplugged, or no answer within PERCH_HOOK_TIMEOUT
                      (default 90 s) => no output => Claude Code shows its normal prompt.
   Notification       toast on the device ("Claude is waiting for your input" etc.)
@@ -17,6 +19,15 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from perch_sdk import Perch  # noqa: E402
 
 TIMEOUT = float(os.environ.get("PERCH_HOOK_TIMEOUT", "90"))
+
+
+def terminal_app():
+    """What the Open button should bring forward."""
+    tp = os.environ.get("TERM_PROGRAM", "")
+    if os.environ.get("HC_TERMINAL_ID"):
+        return "dev.herdr.app"
+    return {"ghostty": "com.mitchellh.ghostty", "Apple_Terminal": "com.apple.Terminal", "iTerm.app": "com.googlecode.iterm2",
+            "vscode": "com.microsoft.VSCode", "WarpTerminal": "dev.warp.Warp-Stable"}.get(tp)
 
 
 def describe(tool, inp):
@@ -48,10 +59,13 @@ def main():
         title, detail = describe(data.get("tool_name", ""), data.get("tool_input"))
         suggestions = data.get("permission_suggestions") or []
         options = ["Approve", "Deny"] + (["Always"] if suggestions else [])
-        choice = p.ask(title, detail, options, source, timeout=TIMEOUT)
-        if choice is None:
-            return
-        if choice == "Deny":
+        d = p.ask(title, detail, options, source, timeout=TIMEOUT, open=terminal_app(), full=True)
+        if d is None or d["via"] in ("dismiss", "open"):
+            return  # answer it at the computer
+        choice = d["choice"]
+        if d["via"] == "voice":
+            decision = {"behavior": "deny", "message": f"Not approved. The user said (on the Car Thing, by voice): {d['text']}"}
+        elif choice == "Deny":
             decision = {"behavior": "deny", "message": "Denied on the Car Thing (Perch)."}
         else:
             decision = {"behavior": "allow"}

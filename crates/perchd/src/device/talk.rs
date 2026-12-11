@@ -6,7 +6,7 @@ use std::io::Read;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::Sender;
 use std::thread;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use super::Ev;
 
@@ -20,12 +20,16 @@ pub struct Talk {
     child: Child,
     pub stream: String,
     pub screen: String,
+    /// The popup being answered, if any.
+    pub request: String,
+    /// Double-press: keeps going until Back is pressed again.
+    pub latched: bool,
     pub seq: u32,
     pub started: Instant,
 }
 
 impl Talk {
-    pub fn start(stream: String, screen: String, tx: Sender<Ev>) -> std::io::Result<Talk> {
+    pub fn start(stream: String, screen: String, request: String, latched: bool, tx: Sender<Ev>) -> std::io::Result<Talk> {
         let mut child = Command::new("arecord")
             .args(["-q", "-D", "hw:0,0", "-f", "S16_LE", "-r", &RATE.to_string(), "-c", &CHANNELS.to_string(), "-t", "raw"])
             .stdout(Stdio::piped())
@@ -58,12 +62,90 @@ impl Talk {
                 }
             }
         });
-        Ok(Talk { child, stream, screen, seq: 0, started: Instant::now() })
+        Ok(Talk { child, stream, screen, request, latched, seq: 0, started: Instant::now() })
     }
 
     pub fn stop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+}
+
+/// Back-button gestures: a tap is Back (once it's clear no second tap follows), a hold
+/// records until it's let go, a double-tap records until the next press.
+#[derive(Default)]
+pub struct Ptt {
+    down_at: Option<Instant>,
+    tap_at: Option<Instant>,
+    swallow_up: bool,
+    pub talk: Option<Talk>,
+    pub count: u32,
+}
+
+pub enum Act {
+    Nothing,
+    Back,
+    Start { latch: bool },
+    Stop,
+}
+
+const HOLD: Duration = Duration::from_millis(450);
+const DOUBLE: Duration = Duration::from_millis(320);
+
+impl Ptt {
+    pub fn down(&mut self, now: Instant) -> Act {
+        if self.talk.as_ref().is_some_and(|t| t.latched) {
+            self.swallow_up = true;
+            return Act::Stop;
+        }
+        if self.tap_at.take().is_some() {
+            self.swallow_up = true;
+            return Act::Start { latch: true };
+        }
+        self.down_at = Some(now);
+        Act::Nothing
+    }
+
+    pub fn up(&mut self, now: Instant) -> Act {
+        if std::mem::take(&mut self.swallow_up) {
+            return Act::Nothing;
+        }
+        if self.talk.is_some() {
+            return Act::Stop;
+        }
+        if self.down_at.take().is_some() {
+            self.tap_at = Some(now);
+        }
+        Act::Nothing
+    }
+
+    pub fn poll(&mut self, now: Instant) -> Act {
+        if self.talk.is_none() {
+            if let Some(d) = self.down_at {
+                if now.saturating_duration_since(d) >= HOLD {
+                    self.down_at = None;
+                    return Act::Start { latch: false };
+                }
+            }
+        }
+        if let Some(t) = self.tap_at {
+            if now.saturating_duration_since(t) >= DOUBLE {
+                self.tap_at = None;
+                return Act::Back;
+            }
+        }
+        if let Some(t) = &self.talk {
+            let cap = if t.latched { 120 } else { 30 };
+            if now.saturating_duration_since(t.started) > Duration::from_secs(cap) {
+                return Act::Stop;
+            }
+        }
+        Act::Nothing
+    }
+
+    /// Something is timing out soon, so the loop should wake up often.
+    pub fn pending(&self) -> bool {
+        self.down_at.is_some() || self.tap_at.is_some()
     }
 }
 

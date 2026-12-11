@@ -5,6 +5,7 @@
 
 mod builder;
 mod config;
+mod connect;
 mod hubapi;
 mod jobs;
 mod paths;
@@ -174,6 +175,44 @@ fn set_module(name: String, on: bool) -> Result<(), String> {
 #[tauri::command(async)]
 fn set_voice(on: bool) -> Result<(), String> {
     config::set_flag("voice", on)
+}
+
+#[derive(Serialize)]
+struct VoiceSetup {
+    settings: config::VoiceSettings,
+    apps: Vec<(String, bool)>,
+    accessibility: Option<bool>,
+}
+
+#[tauri::command(async)]
+fn voice_setup() -> VoiceSetup {
+    VoiceSetup {
+        settings: config::voice(),
+        apps: config::dictation_apps(),
+        accessibility: hubapi::snapshot(false).ok().and_then(|s| s.status.accessibility),
+    }
+}
+
+#[tauri::command(async)]
+fn save_voice(settings: config::VoiceSettings) -> Result<(), String> {
+    config::set_voice(&settings)
+}
+
+#[tauri::command(async)]
+fn claude_state() -> connect::ClaudeState {
+    connect::state()
+}
+
+/// Connect Perch to Claude: "desktop" / "code" (MCP server) or "hooks" (Claude Code hooks).
+#[tauri::command(async)]
+fn claude_connect(target: String, on: bool) -> Result<connect::ClaudeState, String> {
+    match target.as_str() {
+        "desktop" => connect::desktop(on)?,
+        "code" => connect::code(on)?,
+        "hooks" => connect::hooks(on)?,
+        other => return Err(format!("unknown target {other}")),
+    }
+    Ok(connect::state())
 }
 
 #[tauri::command(async)]
@@ -382,6 +421,10 @@ pub fn run() {
             modules,
             set_module,
             set_voice,
+            voice_setup,
+            save_voice,
+            claude_state,
+            claude_connect,
             hub,
             hub_log,
             device,

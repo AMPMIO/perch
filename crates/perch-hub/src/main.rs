@@ -9,6 +9,7 @@ mod config;
 mod device;
 mod hub;
 mod images;
+mod keys;
 mod layouts;
 mod sources;
 mod sysmon;

@@ -26,13 +26,14 @@ image under the source's name (`screen.set {"id":"main"}` from module `sysmon` b
 | `screen.order` | hub → device | `order[]`, `presets[]` (4 screen ids for the preset buttons) |
 | `screen.show` | → device | `id` |
 | `image.put` | → hub → device | `id`, and one of `png` (base64, what the device accepts), `data` (base64 any format, hub converts), `path` (file on the hub machine); `max` edge px (320) |
-| `request` | → device | `id`, `source`, `title`, `detail`, `options[]` (≤4, default Approve/Deny), `tone` |
+| `request` | → device | `id`, `source`, `title`, `detail`, `options[]` (≤4, default Approve/Deny), `tone`, `open` (URL, bundle id or app name for the Open button), `no_voice` |
 | `cancel` | → device | `id` |
 | `notify` | → device | `title`, `detail`, `tone`, `ttl_s` (5) |
-| `decision` | device → requester | `id`, `choice`, `index`, `via` (knob/button N/back/touch) |
+| `decision` | device → requester | `id`, `choice`, `index`, `via` (`knob`/`touch`/`voice`/`dismiss`/`open`), `text` (voice reply) |
 | `input` | device → screen owner | `screen`, `kind` (knob/press/back/preset/tap/select/tab), `widget`, `value` |
-| `audio` | device → hub | push-to-talk: `stream`, `seq`, `rate` (16000), `pcm` (base64 mono S16LE, 100 ms), `end`, `screen` |
-| `voice` | hub → device, hub → module | `stream`, `screen`, `text` or `error` |
+| `audio` | device → hub | push-to-talk: `stream`, `seq` (0 = mic opened), `rate` (16000), `pcm` (base64 mono S16LE, 100 ms), `end`, `screen`, `request` (popup being answered), `mode` |
+| `voice` | hub → device, hub → module | `stream`, `screen`, `text` or `error`, `request`, `via` (`reply`/`module`/`paste`/`hotkey`) |
+| `mic` | hub → modules | `on`: the mic opened or closed (the media module pauses and resumes) |
 | `visible` | device → all | `screen` |
 | `ping` / `pong` | any | `pong.pending` |
 | `screenshot` | → device | saves `/tmp/perch-shot.png` on the device |
@@ -66,7 +67,9 @@ The knob pages between screens unless the visible screen has `"knob": "capture"`
 turns and presses go to its owner as `input`. Back returns to the first screen; presets 1-4 jump
 to `screen.order.presets` (or arrive as `input kind=preset` when unassigned). Taps report the
 widget id; `nowplaying` reports `<id>#prev`, `<id>#toggle`, `<id>#next` for its transport.
-While a `request` is open it owns every control.
+While a `request` is open it owns every control: the knob scrolls its text and then moves
+through the options, press/tap picks, Back or preset 1 dismisses, 2 opens `open` on the Mac, 3
+snoozes it for 10 minutes and 4 shows the next one.
 
 **Taps.** Taps report the widget id. `nowplaying` reports zones as `<id>#<zone>`: `prev`,
 `toggle`, `next`, `shuffle`, `repeat`, `library`, `style` (retro adds `play`, `pause`, `stop`), and
@@ -79,9 +82,12 @@ tab sends `kind=tab`. Sending `items`, `tab` or `sel` resets the highlight.
 **Hidden screens** (`"hidden": true`) stay out of the pager and swipe rotation. Open one with
 `screen.show`; Back returns to the screen the user came from.
 
-**Push-to-talk.** Holding Back for ~0.5 s records from the Car Thing's microphones and streams
-`audio` to the hub, which transcribes it locally (whisper.cpp) and sends `voice` to the module that
-owns the screen the user was on (or `[voice] fallback`). A short press is still Back.
+**Push-to-talk.** Holding Back for ~0.5 s records from the Car Thing's microphones until release;
+a double-press records until the next press; a single short press is still Back. The device
+streams `audio` to the hub. With a popup open the transcript comes back as `voice` with `request`
+set, the device shows it for 3 s and then sends a `decision` with `via: "voice"` and `text`.
+Otherwise the hub routes it by `[voice] target`: to the screen's module, pasted into the front
+app, or (with `hotkey`) the hub holds the dictation app's shortcut for as long as the mic is on.
 
 ## Keep-out zone
 
