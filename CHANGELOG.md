@@ -6,6 +6,17 @@ commits that shipped them.
 ## Unreleased
 
 ### Added
+- **`perch play <url>`**: a video on the Car Thing (YouTube or anything yt-dlp knows, a file,
+  a stream), sound on the Mac. Knob press pauses, turning skips 10 s; a second `perch play`
+  replaces the first. Downloads up to 480p into a small cache.
+- **Camera** module (`modules/camera`, macOS): webcam mirror, or press for the person on your
+  video call, for mounting the Car Thing under the webcam. Knob zooms. The camera is only on
+  while the screen is showing. A Swift helper (AVFoundation + ScreenCaptureKit) is built on
+  first run.
+- Protocol: `frame` message (one JPEG video frame, not cached) and `video` widget; SDK
+  `w.video()`, `p.frame()`, `iter_jpegs()`.
+- perch-hub carries an Info.plist (`io.ampm.perch-hub`, camera usage text), so macOS can ask
+  it for the camera on behalf of modules.
 - **Quick menu**: hold preset 4 (above the knob) for a radial menu; the knob moves, a press
   chooses. Brightness opens a dial (past 100% = automatic, Back undoes), Notifications a smaller
   ring (All / Important only / Quiet for 1 hour / Do not disturb); Inbox, Dictate, Now Playing,
@@ -36,6 +47,10 @@ commits that shipped them.
   fill the Notification Center.
 
 ### Fixed
+- After a hub restart the Car Thing went to whichever module's screen arrived first (which could
+  switch the camera on). It now goes back to the screen you were on, or else the first in
+  `order`, until you pick one.
+- `perch show <module>/<screen>` from scripts did nothing: full screen ids now pass through.
 - Perch for Mac: the Voice page's "Open Accessibility settings" button did nothing. It now also
   offers to restart the hub, since macOS only applies a new Accessibility grant on restart.
 

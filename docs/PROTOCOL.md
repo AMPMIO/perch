@@ -24,8 +24,9 @@ image under the source's name (`screen.set {"id":"main"}` from module `sysmon` b
 | `screen.patch` | → device | `screen`, optional `title`, `widgets[]` (partial objects, matched by `id`) |
 | `screen.remove` | → device | `id` |
 | `screen.order` | hub → device | `order[]`, `presets[]` (4 screen ids for the preset buttons) |
-| `screen.show` | → device | `id` |
+| `screen.show` | → device | `id`: a bare id is the sender's own screen, a full one (`media/now`, `device/inbox`) any screen |
 | `image.put` | → hub → device | `id`, and one of `png` (base64, what the device accepts), `data` (base64 any format, hub converts), `path` (file on the hub machine); `max` edge px (320) |
+| `frame` | → hub → device | `id` (image id), `jpg` (base64 JPEG, ideally 800×480): one video frame for the `video` widgets showing that image. Not cached; the device decodes only the newest per image |
 | `request` | → device | `id`, `source`, `title`, `detail`, `options[]` (≤4, default Approve/Deny), `tone`, `open` (URL, bundle id or app name for the Open button), `no_voice` |
 | `cancel` | → device | `id` |
 | `notify` | → device | `title`, `detail`, `tone`, `ttl_s` (5), `source`, `open`, `transient` (banner only), `quiet` (center only); the hub sets `id` and `at` |
@@ -57,6 +58,7 @@ Common: `id` (required), `kind`, `label` (small caps heading), `tone`
 | `text` | `text` wrapped paragraph |
 | `clock` | local time from the hub's clock; `sub` overrides the date |
 | `image` | `image` id, cover-fit with rounded corners |
+| `video` | `image` id fed by `frame` messages, cover-fit; `label` in a pill (red dot while frames arrive, "paused" after 2 s without); `text` while waiting for the first frame; `style: "full"` fills the screen, no header |
 | `nowplaying` | `text` title, `sub` artist, `items[0].label` album, `label` source, `image` art, `value` position s, `max` duration s, `playing`, `level` volume 0..1; `style`: `""` modern or `"retro"`; `controls[]` (`shuffle` `repeat` `library` `style`), `shuffle` (`off`/`on`/`smart`), `repeat` (`off`/`one`/`all`) |
 
 Animation is the device's job: gauge/bar values ease to new targets, media position advances on

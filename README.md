@@ -285,6 +285,7 @@ perch show settings
 | `modules/claude-code` | Claude Code permission requests, notifications, "finished" toasts |
 | `modules/mcp` | MCP server so Claude (desktop app or Claude Code) can ask you things on the Car Thing |
 | `modules/herdr` | Herdr agents that are blocked pop up with their choices; answer by tap or voice |
+| `modules/camera` | Webcam mirror, or the person on your video call shown right under the webcam (macOS) |
 | `modules/examples` | `hello.py`, `media_demo.py` |
 
 ## Media
@@ -366,6 +367,43 @@ The knob overlaps the top-right of the screen. Perch treats it as a keep-out zon
 [docs/PROTOCOL.md](docs/PROTOCOL.md#keep-out-zone)): layouts, lists, headers and dialogs all stop
 short of it, and the media players keep their controls along the bottom.
 
+## Video and camera
+
+The Car Thing has a video decoder but no speaker, so Perch does video the other way round: the Mac
+decodes and scales to 800×480 and sends JPEG frames over USB (15 a second costs perchd about 14%
+CPU). Sound stays on the Mac.
+
+![A video on the Car Thing](docs/img/video.png)
+<sub>*Big Buck Bunny* © Blender Foundation, CC BY 3.0</sub>
+
+**`perch play <url>`** puts a video on the Car Thing: YouTube or anything else
+[yt-dlp](https://github.com/yt-dlp/yt-dlp) knows, a file, or a stream URL. Press the knob to
+pause; turning it skips 10 s. Back leaves the video running behind the other screens, and a second
+`perch play` replaces the first. `--mute` is picture only. Needs `brew install ffmpeg yt-dlp`
+(keep yt-dlp current: YouTube changes often). Videos are downloaded at up to 480p into
+`~/Library/Caches/perch/video` (the last 8 are kept), so replays and skips are instant.
+
+**Camera** (`modules/camera`, macOS) shows your webcam as a mirror. Press the knob for **Call**:
+the person you're on a video call with (Zoom, FaceTime, Teams, Webex, Google Meet in a browser,
+Slack huddles). Mount the Car Thing just under your webcam and their face sits next to the lens, so
+looking at them reads as eye contact. Turn the knob to zoom.
+
+The camera is only on while its screen is showing, and only after a moment, so scrolling past it
+doesn't flash the light. The first time, macOS asks perch-hub for Camera, and for Screen Recording
+for the call view. A small Swift capture helper is built on first run (needs Xcode's command line
+tools: `xcode-select --install`).
+
+```toml
+[[module]]
+name = "camera"
+command = ["python3", "../modules/camera/camera.py"]
+env = { PERCH_CAMERA_APPS = "" }   # e.g. "Discord" to count Discord windows as calls
+```
+
+Modules can show video too: a `w.video("v", "cam")` widget plays whatever you send with
+`p.frame("cam", jpeg_bytes)`, and `iter_jpegs()` splits an MJPEG pipe (from ffmpeg, say) into
+frames.
+
 ## Performance (Car Thing, full-screen redraw)
 
 | | |
@@ -378,6 +416,8 @@ short of it, and the media players keep their controls along the bottom.
 
 ## Roadmap
 
+* Bots screen: your Hermes, Claude and Grok agents side by side, each showing whether it's
+  thinking, talking or idle; turn the knob or swipe between them and talk with push-to-talk
 * Dirty-region rendering (most frames touch a few percent of the screen)
 * Media: Spotify Connect and Sonos (local network) sources
 * Homelab module: services, backups, Tailscale peers, remote hosts over SSH/HTTP

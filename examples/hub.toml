@@ -39,6 +39,12 @@ hotkey_app = ""           # e.g. "Hex", "Wispr Flow", "superwhisper"
 music_commands = true     # on Now Playing, words are music commands
 
 [[module]]
+name = "camera"           # webcam mirror, or your video call under the webcam (macOS)
+command = ["python3", "../modules/camera/camera.py"]
+env = { PERCH_CAMERA_APPS = "" }         # e.g. "Discord" to count Discord windows as calls
+enabled = false
+
+[[module]]
 name = "hello"
 command = ["python3", "../modules/examples/hello.py"]
 enabled = false
