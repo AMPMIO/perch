@@ -474,7 +474,8 @@ pages.voice = async () => {
         'On Now Playing, words are music commands (“play Strobe”, “next”, “shuffle on”)'),
       (target === 'hotkey' || target === 'paste') && h('p', { class: 'small', style: { color: ax ? 'var(--ok)' : 'var(--warn)' } },
         ax ? 'perch-hub can press keys on this Mac.' : 'perch-hub needs Accessibility permission to press keys or paste. macOS asks the first time; you can also add it in System Settings → Privacy & Security → Accessibility.',
-        !ax && ' ', !ax && h('button', { onclick: () => invoke('open', { target: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility' }).catch(() => {}) }, 'Open Accessibility settings'))));
+        !ax && ' ', !ax && h('button', { onclick: () => invoke('open', { target: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility' }).catch(() => {}) }, 'Open Accessibility settings'),
+        !ax && ' ', !ax && h('button', { onclick: () => attempt(() => invoke('hub', { action: 'restart' }), 'Hub restarted').then(() => setTimeout(draw, 2500)) }, 'Allowed it? Restart the hub'))));
 
     box.append(
       step(1, !!v.whisper, 'whisper.cpp', h('p', {}, v.whisper ? `Installed: ${v.whisper}` : 'Speech recognition for popups, paste and music commands. Installs with Homebrew.'),
