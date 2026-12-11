@@ -586,6 +586,44 @@ fn dithered_glow(pm: &mut Pixmap, r: [f32; 4], radius: f32, centre: (f32, f32), 
     });
 }
 
+/// A Deck button: a big glyph or short word, its name, an optional live value. `state: "on"`
+/// lights it in its colour; the knob's choice gets a ring; a tap flashes it.
+fn button(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, r: [f32; 4], pm: &mut Pixmap, now: Instant) {
+    let t = &ui.theme;
+    let [x, y, wd, ht] = r;
+    let col = t.tone_or(&w.tone, t.accent);
+    let on = w.state == "on";
+    let pressed = ui.pressed.as_ref().is_some_and(|(s, id, at)| s == sid && id == &w.id && now.saturating_duration_since(*at).as_secs_f32() < 0.25);
+    let fill = if on || pressed { col } else { mix(t.surface, col, 0.16) };
+    let ink = if on || pressed { t.bg } else { t.text };
+    let rad = t.radius.max(4.0) + 2.0;
+    match t.panel {
+        crate::theme::Panel::Frame => {
+            rect(pm, x, y, wd, ht, fill, 255);
+            rect(pm, x, y, wd, 2.0, col, 255);
+        }
+        _ => fill_rrect(pm, x, y, wd, ht, rad, fill, 255),
+    }
+    if ui.button_sel_shown(sid, &w.id, now) {
+        stroke_rrect(pm, x - 3.0, y - 3.0, wd + 6.0, ht + 6.0, rad + 3.0, t.text, 230, 3.0);
+    }
+    let glyph = if w.text.is_empty() { w.label.chars().take(2).collect::<String>().to_uppercase() } else { w.text.clone() };
+    let big = (ht * 0.38).min(wd * 0.42).clamp(16.0, 56.0);
+    // symbols (⌘ ⇧ ▶) only exist in DejaVu
+    let face = if glyph.chars().count() <= 2 || !glyph.is_ascii() { BOLD } else { t.display };
+    let size = f.shrink_to_fit(face, big, 12.0, &glyph, wd - 20.0);
+    let label_h = if w.label.is_empty() { 0.0 } else { 26.0 };
+    f.centered(pm, face, size, &glyph, x + wd / 2.0, y + (ht - label_h) / 2.0 + size * 0.36, ink);
+    if !w.label.is_empty() {
+        let l = f.fit(SANS, 15.0, &w.label, wd - 16.0);
+        f.centered(pm, SANS, 15.0, &l, x + wd / 2.0, y + ht - 14.0, if on || pressed { t.bg } else { t.dim });
+    }
+    if !w.sub.is_empty() {
+        let s = f.fit(BOLD, 12.0, &w.sub, wd - 16.0);
+        f.draw(pm, BOLD, 12.0, &s, x + 10.0, y + 20.0, if on || pressed { t.bg } else { col });
+    }
+}
+
 /// Where a banner settles (and where a tap opens it).
 pub const TOAST_Y: f32 = 60.0;
 pub const TOAST_H: f32 = 76.0;
@@ -641,7 +679,7 @@ fn draw_screen(f: &mut Fonts, ui: &Ui, s: &Screen, pm: &mut Pixmap, now: Instant
 
 fn widget(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, r: [f32; 4], pm: &mut Pixmap, now: Instant) {
     let t = &ui.theme;
-    if !matches!(w.kind.as_str(), "nowplaying" | "image" | "menu" | "bot") {
+    if !matches!(w.kind.as_str(), "nowplaying" | "image" | "menu" | "bot" | "button") {
         panel(pm, t, r[0], r[1], r[2], r[3]);
     }
     match w.kind.as_str() {
@@ -655,6 +693,7 @@ fn widget(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, r: [f32; 4], pm: &mut P
         "image" => image_w(f, ui, w, r, pm),
         "video" => video_w(f, ui, w, r, pm, now, false),
         "bot" => crate::bot::draw(f, ui, w, r, pm, now),
+        "button" => button(f, ui, sid, w, r, pm, now),
         "menu" => menu(f, ui, sid, w, r, pm),
         "nowplaying" if w.style == "retro" && crate::skin::active(ui) => crate::skin::draw(f, ui, sid, w, r, pm, now),
         "nowplaying" if w.style == "retro" => crate::retro::draw(f, ui, sid, w, r, pm, now),

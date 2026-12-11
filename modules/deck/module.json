@@ -1,0 +1,7 @@
+{
+  "name": "deck",
+  "title": "Deck",
+  "description": "A screen of programmable buttons: shortcuts, apps, scripts, Shortcuts, media, mic mute, prompts to a bot. Pages for Photoshop, Lightroom, Figma, VS Code, Xcode, Zoom, browsers, Logic, Final Cut and Blender come up by themselves while that app is in front.",
+  "script": "deck.py",
+  "setup": "Arrange your buttons on Perch for Mac's Deck page (~/.config/perch/deck.toml). Shortcuts are pressed by perch-hub, which needs Accessibility (the same permission push-to-talk uses)."
+}

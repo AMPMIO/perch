@@ -74,6 +74,15 @@ pub enum Msg {
     /// Device -> everyone: this screen is now on the display.
     #[serde(rename = "visible")]
     Visible { screen: String },
+    /// Module -> hub: press a shortcut ("cmd+shift+m") and/or type text in the app in front,
+    /// with the hub's Accessibility permission (so modules don't each need it).
+    #[serde(rename = "keys")]
+    Keys {
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        combo: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        text: String,
+    },
     /// Hub -> device: the Mac locked (`on`) or unlocked. The device goes to standby if the
     /// user wants that, and comes back when it unlocks.
     #[serde(rename = "standby")]

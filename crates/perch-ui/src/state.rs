@@ -49,6 +49,8 @@ pub const INBOX: &str = "device/inbox";
 pub const SETTINGS: &str = "device/settings";
 /// The pseudo-screen a quick note is recorded for (the hub saves what it hears).
 pub const NOTE: &str = "device/note";
+/// How long the knob's ring stays on a Deck button after the last turn.
+pub const BUTTON_SEL_SHOWN: Duration = Duration::from_secs(5);
 /// How long a saved quick note stays on screen (and Back can undo it).
 pub const NOTE_SHOWN: Duration = Duration::from_secs(6);
 
@@ -308,6 +310,10 @@ pub struct Ui {
     pub note: Option<(String, String, String, Instant)>,
     /// Standby faces are showing.
     pub standby: Option<crate::standby::Standby>,
+    /// The knob's choice among a screen's buttons, and when it last moved.
+    pub button_sel: HashMap<String, (usize, Instant)>,
+    /// A button just pressed (screen, widget, when), for the flash.
+    pub pressed: Option<(String, String, Instant)>,
     pub want_sleep: bool,
     seq: u64,
 }
@@ -390,6 +396,8 @@ impl Ui {
             noting: false,
             note: None,
             standby: None,
+            button_sel: HashMap::new(),
+            pressed: None,
             want_sleep: false,
             seq: 0,
         }
@@ -469,6 +477,15 @@ impl Ui {
         Some((epoch + now.saturating_duration_since(at).as_secs_f64()) as i64 + tz as i64 * 60)
     }
 
+    /// The knob's ring is on this button right now.
+    pub fn button_sel_shown(&self, screen: &str, id: &str, now: Instant) -> bool {
+        let Some((i, at)) = self.button_sel.get(screen) else { return false };
+        if now.saturating_duration_since(*at) >= BUTTON_SEL_SHOWN {
+            return false;
+        }
+        self.screens.get(screen).and_then(|s| s.widgets.iter().filter(|w| w.kind == "button").nth(*i)).is_some_and(|w| w.id == id)
+    }
+
     pub fn clock_hm(&self, now: Instant) -> Option<String> {
         let s = self.local_secs(now)?;
         Some(format!("{:02}:{:02}", (s / 3600).rem_euclid(24), (s / 60).rem_euclid(60)))
@@ -505,6 +522,14 @@ impl Ui {
             Some(VoiceUi::Heard { at, .. }) if recent(at, 3.6) => return Anim::Active,
             _ if self.note.as_ref().is_some_and(|n| recent(&n.3, NOTE_SHOWN.as_secs_f32())) => return Anim::Active,
             _ => {}
+        }
+        if self.pressed.as_ref().is_some_and(|p| recent(&p.2, 0.3)) {
+            return Anim::Active;
+        }
+        if let Some(cur) = &self.current {
+            if self.button_sel.get(cur).is_some_and(|(_, at)| recent(at, BUTTON_SEL_SHOWN.as_secs_f32() + 0.1)) {
+                return Anim::Ambient;
+            }
         }
         if let Some(sb) = &self.standby {
             if recent(&sb.face_at, 1.8) {
@@ -945,6 +970,36 @@ impl Ui {
             ),
             None => (false, false, None, false),
         };
+        // a screen of buttons (a Deck): the knob picks one, a press fires it
+        let buttons: Vec<String> = self.screens.get(&cur).map(|s| s.widgets.iter().filter(|w| w.kind == "button").map(|w| w.id.clone()).collect()).unwrap_or_default();
+        if !buttons.is_empty() && !knob_nav && menu.is_none() && !capture {
+            let shown = self.button_sel.get(&cur).is_some_and(|(_, at)| now.saturating_duration_since(*at) < BUTTON_SEL_SHOWN);
+            match k {
+                Key::Knob(d) => {
+                    let n = buttons.len() as i64;
+                    let cur_i = self.button_sel.get(&cur).map(|(i, _)| *i as i64).unwrap_or(-1);
+                    let next = if shown { (cur_i + d.signum() as i64).rem_euclid(n) } else { cur_i.max(0).min(n - 1) };
+                    self.button_sel.insert(cur.clone(), (next as usize, now));
+                    return Vec::new();
+                }
+                Key::Press if shown => {
+                    let i = self.button_sel.get(&cur).map(|(i, _)| *i).unwrap_or(0).min(buttons.len() - 1);
+                    self.button_sel.insert(cur.clone(), (i, now));
+                    self.pressed = Some((cur.clone(), buttons[i].clone(), now));
+                    return vec![input(&cur, "tap", &buttons[i], 0)];
+                }
+                Key::Tap(x, y) => {
+                    let out = self.tap(&cur, x, y);
+                    if let Some(Out { msg: Msg::Input(i), .. }) = out.first() {
+                        if buttons.contains(&i.widget) {
+                            self.pressed = Some((cur.clone(), i.widget.clone(), now));
+                        }
+                    }
+                    return out;
+                }
+                _ => {}
+            }
+        }
         match k {
             Key::Knob(d) if menu.is_some() && !knob_nav => {
                 // clockwise moves the highlight up, like the quick-menu wheel turning with the knob

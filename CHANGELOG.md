@@ -6,6 +6,12 @@ commits that shipped them.
 ## Unreleased
 
 ### Added
+- **Deck**: a `button` widget and a `deck` module. Pages of buttons from `deck.toml` (shortcuts,
+  text, apps, links, shell, Shortcuts, AppleScript, media, mic mute, pages, screens, bot
+  prompts), and pages for ten popular apps that follow the app in front. The knob picks a button
+  on any screen of buttons; a press fires it. Perch for Mac has a Deck page to build them.
+- Protocol: `keys` (module → hub) presses a shortcut or types text with the hub's Accessibility
+  permission. More key names: delete, arrows, home/end, page up/down, backtick, backslash.
 - **Standby**: six full-screen faces (big clock, album art, weather, photo frame, analog clock,
   word clock). Starts after idle minutes, while the Mac is locked, or from the quick menu (a new
   Standby item); the knob flips faces, anything else wakes. A `standby` module brings the weather

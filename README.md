@@ -296,6 +296,24 @@ heading = "Captures"           # optional
 Back on the "saved" card (6 seconds) takes the note out again. Quick notes always use the Car
 Thing's mics and Whisper on the Mac, whatever push-to-talk is set to.
 
+## Deck
+
+![The Deck: buttons for mic, media, a screenshot, the bots](docs/img/deck.png)
+
+A screen of programmable buttons (`modules/deck`). Tap one, or turn the knob to pick one and
+press. A button can press a shortcut, type text, open an app, file or link, run a shell command,
+a macOS Shortcut or AppleScript, control music and volume, mute the Mac's microphone (it lights
+up while muted), go to another page, show a Perch screen, or send a prompt to a bot.
+
+While the Deck is showing, pages for Photoshop, Lightroom, Figma, VS Code (and Cursor, Windsurf),
+Xcode, Zoom, browsers, Logic Pro, Final Cut Pro and Blender come up by themselves when that app
+is in front (`modules/deck/presets.toml`, each app's default shortcuts).
+
+Arrange it on the **Deck** page of Perch for Mac (grid size, pages, each button's name, glyph,
+colour and action); it saves `~/.config/perch/deck.toml`, which the module reloads on its own.
+Shortcuts are pressed by perch-hub with the Accessibility permission push-to-talk already uses
+(modules send `{"type":"keys","combo":"cmd+shift+5"}` or `{"type":"keys","text":"…"}`).
+
 ## Standby
 
 ![Standby faces: big clock, album art, weather, photo frame, analog clock, word clock](docs/img/standby.png)
@@ -567,9 +585,6 @@ Next, in this order:
   (today's bars are animated, not measured)
 * **Overhaul mode** (later): one fully designed, not editable command-centre look for every
   screen, with heavy animation, inspired by 90s anime mecha interfaces (original art and names)
-* **Deck mode**: a programmable button grid (8 or 16, mixed sizes, beside live stats) with
-  shortcuts, scripts, macros, OBS and streaming controls, the knob as a dial, and presets that
-  follow the app in front (Photoshop, Lightroom, Resolve, Figma, Blender, Logic…)
 * **Work mode**: a focus timer next to the one Linear issue you picked, an agent board,
   meeting countdowns, voice capture into a daily note
 * **Gaming mode**: FPS and frame times, temperatures, ping and packet loss, Discord, and live

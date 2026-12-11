@@ -1,0 +1,143 @@
+# Deck pages that come up by themselves while their app is in front (deck.toml: follow_apps).
+# `app` matches the app's bundle id, or part of its name. Shortcuts are each app's defaults;
+# if you changed one in the app, copy the page into your deck.toml and fix it there.
+
+[[page]]
+name = "Photoshop"
+app = ["com.adobe.Photoshop", "Photoshop"]
+button = [
+  { label = "Undo", glyph = "⌘Z", action = "keys", value = "cmd+z" },
+  { label = "Redo", glyph = "⇧⌘Z", action = "keys", value = "cmd+shift+z" },
+  { label = "Brush", glyph = "B", color = "#ffa838", action = "keys", value = "b" },
+  { label = "Eraser", glyph = "E", color = "#ffa838", action = "keys", value = "e" },
+  { label = "Move", glyph = "V", color = "#5ac8fa", action = "keys", value = "v" },
+  { label = "Lasso", glyph = "L", color = "#5ac8fa", action = "keys", value = "l" },
+  { label = "New layer", glyph = "+L", color = "#48de8e", action = "keys", value = "cmd+shift+n" },
+  { label = "Export as", glyph = "EXP", color = "#bf5af2", action = "keys", value = "cmd+option+shift+w" },
+]
+
+[[page]]
+name = "Lightroom"
+app = ["com.adobe.LightroomClassicCC7", "Lightroom"]
+button = [
+  { label = "Pick", glyph = "P", color = "#48de8e", action = "keys", value = "p" },
+  { label = "Reject", glyph = "X", color = "#ee5858", action = "keys", value = "x" },
+  { label = "3 stars", glyph = "★3", color = "#ffca48", action = "keys", value = "3" },
+  { label = "5 stars", glyph = "★5", color = "#ffca48", action = "keys", value = "5" },
+  { label = "Copy settings", glyph = "COPY", action = "keys", value = "cmd+shift+c" },
+  { label = "Paste settings", glyph = "PASTE", action = "keys", value = "cmd+shift+v" },
+  { label = "Before / after", glyph = "\\", color = "#5ac8fa", action = "keys", value = "backslash" },
+  { label = "Crop", glyph = "R", color = "#5ac8fa", action = "keys", value = "r" },
+]
+
+[[page]]
+name = "Figma"
+app = ["com.figma.Desktop", "Figma"]
+button = [
+  { label = "Frame", glyph = "F", color = "#a259ff", action = "keys", value = "f" },
+  { label = "Text", glyph = "T", color = "#a259ff", action = "keys", value = "t" },
+  { label = "Rectangle", glyph = "R", color = "#a259ff", action = "keys", value = "r" },
+  { label = "Comment", glyph = "C", action = "keys", value = "c" },
+  { label = "Component", glyph = "◇", color = "#48de8e", action = "keys", value = "cmd+option+k" },
+  { label = "Auto layout", glyph = "⇧A", color = "#48de8e", action = "keys", value = "shift+a" },
+  { label = "Hide UI", glyph = "⌘\\", action = "keys", value = "cmd+backslash" },
+  { label = "Present", glyph = "▶", color = "#ffa838", action = "keys", value = "cmd+option+return" },
+]
+
+[[page]]
+name = "VS Code"
+app = ["com.microsoft.VSCode", "Code", "Cursor", "com.todesktop.230313mzl4w4u92", "Windsurf"]
+button = [
+  { label = "Commands", glyph = "⇧⌘P", color = "#5ac8fa", action = "keys", value = "cmd+shift+p" },
+  { label = "Open file", glyph = "⌘P", color = "#5ac8fa", action = "keys", value = "cmd+p" },
+  { label = "Terminal", glyph = ">_", action = "keys", value = "ctrl+backtick" },
+  { label = "Search", glyph = "⇧⌘F", action = "keys", value = "cmd+shift+f" },
+  { label = "Run / debug", glyph = "F5", color = "#48de8e", action = "keys", value = "f5" },
+  { label = "Comment", glyph = "//", action = "keys", value = "cmd+/" },
+  { label = "Source control", glyph = "GIT", color = "#ffa838", action = "keys", value = "ctrl+shift+g" },
+  { label = "Sidebar", glyph = "⌘B", action = "keys", value = "cmd+b" },
+]
+
+[[page]]
+name = "Xcode"
+app = ["com.apple.dt.Xcode", "Xcode"]
+button = [
+  { label = "Run", glyph = "▶", color = "#48de8e", action = "keys", value = "cmd+r" },
+  { label = "Stop", glyph = "■", color = "#ee5858", action = "keys", value = "cmd+." },
+  { label = "Build", glyph = "⌘B", action = "keys", value = "cmd+b" },
+  { label = "Test", glyph = "⌘U", action = "keys", value = "cmd+u" },
+  { label = "Clean", glyph = "⇧⌘K", action = "keys", value = "cmd+shift+k" },
+  { label = "Open quickly", glyph = "⇧⌘O", color = "#5ac8fa", action = "keys", value = "cmd+shift+o" },
+  { label = "Debug area", glyph = "⇧⌘Y", action = "keys", value = "cmd+shift+y" },
+  { label = "Navigator", glyph = "⌘0", action = "keys", value = "cmd+0" },
+]
+
+[[page]]
+name = "Zoom"
+app = ["us.zoom.xos", "zoom.us"]
+button = [
+  { label = "Mute", glyph = "MIC", color = "#ee5858", action = "keys", value = "cmd+shift+a" },
+  { label = "Camera", glyph = "CAM", color = "#ee5858", action = "keys", value = "cmd+shift+v" },
+  { label = "Share", glyph = "⇧⌘S", color = "#48de8e", action = "keys", value = "cmd+shift+s" },
+  { label = "Raise hand", glyph = "HAND", color = "#ffca48", action = "keys", value = "option+y" },
+  { label = "Chat", glyph = "⇧⌘H", action = "keys", value = "cmd+shift+h" },
+  { label = "Gallery", glyph = "⇧⌘W", action = "keys", value = "cmd+shift+w" },
+  { label = "Full screen", glyph = "⇧⌘F", action = "keys", value = "cmd+shift+f" },
+  { label = "Leave", glyph = "⌘W", color = "#ee5858", action = "keys", value = "cmd+w" },
+]
+
+[[page]]
+name = "Browser"
+app = ["com.google.Chrome", "company.thebrowser.Browser", "com.apple.Safari", "Chrome", "Arc", "Safari", "Brave", "Firefox"]
+button = [
+  { label = "New tab", glyph = "⌘T", color = "#5ac8fa", action = "keys", value = "cmd+t" },
+  { label = "Reopen tab", glyph = "⇧⌘T", action = "keys", value = "cmd+shift+t" },
+  { label = "Reload", glyph = "⌘R", action = "keys", value = "cmd+r" },
+  { label = "Address", glyph = "⌘L", color = "#5ac8fa", action = "keys", value = "cmd+l" },
+  { label = "Back", glyph = "◀", action = "keys", value = "cmd+[" },
+  { label = "Forward", glyph = "▶", action = "keys", value = "cmd+]" },
+  { label = "Dev tools", glyph = "⌥⌘I", color = "#ffa838", action = "keys", value = "cmd+option+i" },
+  { label = "Close tab", glyph = "⌘W", color = "#ee5858", action = "keys", value = "cmd+w" },
+]
+
+[[page]]
+name = "Logic Pro"
+app = ["com.apple.logic10", "Logic Pro"]
+button = [
+  { label = "Play / stop", glyph = "▶", color = "#48de8e", action = "keys", value = "space" },
+  { label = "Record", glyph = "R", color = "#ee5858", action = "keys", value = "r" },
+  { label = "Cycle", glyph = "C", color = "#ffca48", action = "keys", value = "c" },
+  { label = "Metronome", glyph = "K", action = "keys", value = "k" },
+  { label = "To start", glyph = "|◀", action = "keys", value = "return" },
+  { label = "Mixer", glyph = "X", color = "#5ac8fa", action = "keys", value = "x" },
+  { label = "Library", glyph = "Y", action = "keys", value = "y" },
+  { label = "Undo", glyph = "⌘Z", action = "keys", value = "cmd+z" },
+]
+
+[[page]]
+name = "Final Cut Pro"
+app = ["com.apple.FinalCut", "Final Cut"]
+button = [
+  { label = "Play", glyph = "▶", color = "#48de8e", action = "keys", value = "space" },
+  { label = "Select", glyph = "A", action = "keys", value = "a" },
+  { label = "Blade", glyph = "B", color = "#ffa838", action = "keys", value = "b" },
+  { label = "Cut here", glyph = "⌘B", color = "#ffa838", action = "keys", value = "cmd+b" },
+  { label = "In", glyph = "I", color = "#5ac8fa", action = "keys", value = "i" },
+  { label = "Out", glyph = "O", color = "#5ac8fa", action = "keys", value = "o" },
+  { label = "Marker", glyph = "M", action = "keys", value = "m" },
+  { label = "Undo", glyph = "⌘Z", action = "keys", value = "cmd+z" },
+]
+
+[[page]]
+name = "Blender"
+app = ["org.blenderfoundation.blender", "Blender"]
+button = [
+  { label = "Grab", glyph = "G", color = "#ffa838", action = "keys", value = "g" },
+  { label = "Rotate", glyph = "R", color = "#ffa838", action = "keys", value = "r" },
+  { label = "Scale", glyph = "S", color = "#ffa838", action = "keys", value = "s" },
+  { label = "Edit / object", glyph = "TAB", color = "#5ac8fa", action = "keys", value = "tab" },
+  { label = "X-ray", glyph = "⌥Z", action = "keys", value = "option+z" },
+  { label = "Render", glyph = "F12", color = "#48de8e", action = "keys", value = "f12" },
+  { label = "Save", glyph = "⌘S", action = "keys", value = "cmd+s" },
+  { label = "Undo", glyph = "⌘Z", action = "keys", value = "cmd+z" },
+]

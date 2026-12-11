@@ -5,6 +5,7 @@
 
 mod agents;
 mod builder;
+mod deck;
 mod config;
 mod connect;
 mod hubapi;
@@ -183,6 +184,23 @@ fn module_log(name: String) -> String {
     let all = system::hub_log_tail(600);
     let lines: Vec<&str> = all.lines().filter(|l| l.contains(&format!(" {name} ")) || l.contains(&format!("{name}:")) || l.contains(&format!("({name})"))).collect();
     lines[lines.len().saturating_sub(12)..].join("\n")
+}
+
+#[tauri::command(async)]
+fn deck_get() -> deck::Deck {
+    deck::get()
+}
+
+/// Save the deck; the module picks the file up by itself (switching it on if it was off).
+#[tauri::command(async)]
+fn deck_set(deck: deck::Deck) -> Result<(), String> {
+    deck::set(&deck)?;
+    let on = config::modules().into_iter().find(|m| m.manifest.name == "deck").is_some_and(|m| m.enabled);
+    if !on {
+        config::set_module("deck", true)?;
+        system::hub_restart()?;
+    }
+    Ok(())
 }
 
 #[derive(Serialize)]
@@ -616,6 +634,8 @@ pub fn run() {
             notes_settings,
             save_notes,
             standby_state,
+            deck_get,
+            deck_set,
             set_weather_city,
             photo_add,
             open_photos,

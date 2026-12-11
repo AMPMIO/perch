@@ -212,3 +212,12 @@ h3.section { margin: 26px 0 10px; font-size: 13px; color: var(--dim); text-trans
 .face { border: 1px solid var(--line); border-radius: 12px; padding: 8px; display: flex; flex-direction: column; gap: 6px; background: var(--bg); }
 .face.off { opacity: .55; }
 .face img { width: 100%; aspect-ratio: 5 / 3; border-radius: 6px; background: #000; object-fit: cover; }
+
+/* deck */
+.deck-grid { display: grid; gap: 10px; aspect-ratio: 760 / 400; max-width: 760px; }
+.deck-btn { --c: var(--accent); border-radius: 14px; background: color-mix(in srgb, var(--c) 18%, var(--surface)); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; cursor: pointer; border: 2px solid transparent; min-height: 80px; }
+.deck-btn .g { font-size: 26px; font-weight: 700; }
+.deck-btn .l { font-size: 12px; color: var(--dim); }
+.deck-btn.sel { border-color: var(--text); }
+.deck-btn.empty { background: none; border: 2px dashed var(--line); color: var(--faint); font-size: 26px; }
+.deck-btn.empty.sel { border-color: var(--accent); }

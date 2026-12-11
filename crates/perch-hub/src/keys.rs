@@ -28,6 +28,20 @@ fn parse(combo: &str) -> Result<Vec<(u16, bool, u64)>, String> {
             "return" | "enter" => (36, false, 0),
             "escape" | "esc" => (53, false, 0),
             "tab" => (48, false, 0),
+            "delete" | "backspace" | "del" => (51, false, 0),
+            "forwarddelete" | "fdel" => (117, false, 0),
+            "left" | "←" => (123, false, 0),
+            "right" | "→" => (124, false, 0),
+            "down" | "↓" => (125, false, 0),
+            "up" | "↑" => (126, false, 0),
+            "home" => (115, false, 0),
+            "end" => (119, false, 0),
+            "pageup" => (116, false, 0),
+            "pagedown" => (121, false, 0),
+            "backtick" | "`" | "grave" => (50, false, 0),
+            "minus" => (27, false, 0),
+            "equals" | "plus" => (24, false, 0),
+            "backslash" => (42, false, 0),
             p if p.len() == 1 => {
                 const MAP: &str = "asdfhgzxcv_bqweryt123465=97-80]ou[ip_lj'k;\\,/nm.";
                 let c = p.chars().next().unwrap_or(' ');

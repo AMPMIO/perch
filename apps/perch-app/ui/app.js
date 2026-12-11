@@ -930,6 +930,101 @@ pages.appearance = async () => {
   every(1500, refresh);
 };
 
+// ------------------------------------------------------------------ deck
+const DECK_ACTIONS = [
+  ['keys', 'Press a shortcut', 'cmd+shift+5'],
+  ['type', 'Type text', 'Kind regards,'],
+  ['open', 'Open an app, file or link', 'Figma, ~/Desktop, https://…'],
+  ['shell', 'Run a shell command', 'say hello'],
+  ['shortcut', 'Run a Shortcut', 'Shortcut name'],
+  ['applescript', 'Run AppleScript', 'tell application "Finder" to …'],
+  ['media', 'Media', 'playpause | next | previous | volup | voldown | mute'],
+  ['mic', 'Mute the Mac’s mic', '(lights up while muted)'],
+  ['page', 'Go to page', 'page name'],
+  ['screen', 'Show a Perch screen', 'bots/main'],
+  ['prompt', 'Ask a bot', 'What’s on my calendar today?'],
+];
+const DECK_COLORS = ['', '#ffa838', '#ee5858', '#48de8e', '#5ac8fa', '#7c9cff', '#bf5af2', '#ffca48', '#8e93a4'];
+
+pages.deck = async () => {
+  main.append(h('h1', {}, 'Deck'), h('p', { class: 'lede' },
+    'A screen of programmable buttons. Tap one on the Car Thing, or turn the knob to pick one and press. Pages for Photoshop, Lightroom, Figma, VS Code, Xcode, Zoom, browsers, Logic, Final Cut and Blender come up by themselves while that app is in front.'));
+  const body = h('div', { class: 'voice', style: { maxWidth: '980px' } });
+  main.append(body);
+  let deck = await invoke('deck_get');
+  let pi = 0, bi = null;
+  const save = (msg) => attempt(() => invoke('deck_set', { deck }), msg || 'Saved to the Car Thing').then(() => { deck.saved = true; draw(); });
+  const draw = () => {
+    const pg = deck.page[Math.min(pi, deck.page.length - 1)];
+    const next = h('div', {});
+    const num = (val, lo, hi, fn) => { const s = h('select', {}, Array.from({ length: hi - lo + 1 }, (_, i) => h('option', { value: lo + i }, String(lo + i)))); s.value = String(val); s.addEventListener('change', () => fn(+s.value)); return s; };
+    next.append(h('div', { class: 'card' },
+      h('div', { class: 'row' },
+        h('label', { class: 'row' }, h('span', { class: 'muted' }, 'Columns'), num(deck.cols, 1, 6, (v) => { deck.cols = v; save(); })),
+        h('label', { class: 'row' }, h('span', { class: 'muted' }, 'Rows'), num(deck.rows, 1, 4, (v) => { deck.rows = v; save(); })),
+        h('label', { class: 'row', style: { marginLeft: 'auto' } }, sw(deck.follow_apps, (on) => { deck.follow_apps = on; save(on ? 'App pages on' : 'App pages off'); }), h('span', {}, 'Pages for the app in front'))),
+      !deck.saved && h('p', { class: 'small muted', style: { marginTop: '8px' } }, 'This is the starter deck. Change anything and it’s saved as yours (~/.config/perch/deck.toml).')));
+
+    // pages
+    const tabs = h('div', { class: 'row', style: { margin: '14px 0 10px' } },
+      deck.page.map((p, i) => h('button', { class: i === pi ? 'primary' : '', onclick: () => { pi = i; bi = null; draw(); } }, p.name || `Page ${i + 1}`)),
+      h('button', { onclick: () => { deck.page.push({ name: `Page ${deck.page.length + 1}`, button: [] }); pi = deck.page.length - 1; bi = null; save('Page added'); } }, '+ Page'));
+    next.append(tabs);
+
+    // the grid, as the Car Thing lays it out
+    const n = deck.cols * deck.rows;
+    const grid = h('div', { class: 'deck-grid', style: { gridTemplateColumns: `repeat(${deck.cols}, 1fr)` } });
+    for (let i = 0; i < n; i++) {
+      const b = pg.button[i];
+      const col = (b && b.color) || 'var(--accent)';
+      grid.append(b
+        ? h('div', { class: 'deck-btn' + (bi === i ? ' sel' : ''), style: { background: `color-mix(in srgb, ${col} 22%, var(--surface))` }, onclick: () => { bi = i; draw(); } },
+          h('div', { class: 'g' }, b.glyph || (b.label || '').slice(0, 2).toUpperCase()), h('div', { class: 'l' }, b.label))
+        : h('div', { class: 'deck-btn empty' + (bi === i ? ' sel' : ''), onclick: () => { pg.button.push({ label: 'New', glyph: '', color: '', action: 'keys', value: '' }); bi = pg.button.length - 1; draw(); } }, '+'));
+    }
+    next.append(h('div', { class: 'card' }, grid,
+      h('div', { class: 'row', style: { marginTop: '10px' } },
+        h('span', { class: 'small muted' }, `${pg.button.length} of ${n} buttons`),
+        pg.button.length > n && h('span', { class: 'small', style: { color: 'var(--warn)' } }, `${pg.button.length - n} don’t fit: add a row or column`),
+        h('span', { style: { marginLeft: 'auto' } }),
+        deck.page.length > 1 && h('button', { class: 'danger', onclick: () => { deck.page.splice(pi, 1); pi = 0; bi = null; save('Page removed'); } }, 'Remove page'))));
+
+    // the editor for the chosen button
+    if (bi !== null && pg.button[bi]) {
+      const b = pg.button[bi];
+      const label = h('input', { type: 'text', value: b.label });
+      const glyph = h('input', { type: 'text', value: b.glyph, placeholder: 'e.g. ▶ or MIC', style: { width: '110px' } });
+      const action = h('select', {}, DECK_ACTIONS.map(([v, l]) => h('option', { value: v }, l)));
+      action.value = b.action;
+      const val = h('input', { type: 'text', value: b.value, style: { width: '320px' } });
+      const hint = () => { const a = DECK_ACTIONS.find((x) => x[0] === action.value); val.placeholder = a ? a[2] : ''; val.disabled = action.value === 'mic'; };
+      action.addEventListener('change', hint); hint();
+      const pageName = h('input', { type: 'text', value: pg.name, style: { width: '160px' } });
+      const colors = h('div', { class: 'swatches' }, DECK_COLORS.map((c) => h('div', { class: 'swatch' + ((b.color || '') === c ? ' on' : '') + (c ? '' : ' own'), style: c ? { background: c } : {}, onclick: () => { b.color = c; draw(); } }, c ? '' : 'Theme')));
+      next.append(h('div', { class: 'card' }, h('h2', {}, 'Button'),
+        h('div', { class: 'form-row' },
+          h('label', {}, h('span', { class: 'small muted' }, 'Name'), label),
+          h('label', {}, h('span', { class: 'small muted' }, 'On the button'), glyph),
+          h('label', {}, h('span', { class: 'small muted' }, 'Does'), action),
+          h('label', {}, h('span', { class: 'small muted' }, 'With'), val)),
+        h('div', { style: { marginTop: '12px' } }, h('span', { class: 'small muted' }, 'Colour'), colors),
+        h('div', { class: 'row', style: { marginTop: '14px' } },
+          h('button', { class: 'primary', onclick: () => { Object.assign(b, { label: label.value, glyph: glyph.value, action: action.value, value: val.value }); pg.name = pageName.value || pg.name; save(); } }, 'Save'),
+          h('button', { disabled: bi === 0, onclick: () => { [pg.button[bi - 1], pg.button[bi]] = [pg.button[bi], pg.button[bi - 1]]; bi -= 1; save('Moved'); } }, '← Earlier'),
+          h('button', { disabled: bi >= pg.button.length - 1, onclick: () => { [pg.button[bi + 1], pg.button[bi]] = [pg.button[bi], pg.button[bi + 1]]; bi += 1; save('Moved'); } }, 'Later →'),
+          h('button', { class: 'danger', onclick: () => { pg.button.splice(bi, 1); bi = null; save('Button removed'); } }, 'Remove'),
+          h('label', { class: 'row', style: { marginLeft: 'auto' } }, h('span', { class: 'small muted' }, 'Page name'), pageName)),
+        h('p', { class: 'small muted', style: { marginTop: '10px' } }, 'Shortcuts are pressed by perch-hub, which needs Accessibility (the same permission push-to-talk uses). Keys: cmd, option, ctrl, shift, letters, digits, f1–f12, space, return, tab, escape, delete, arrows (left, up…), backtick, backslash.')));
+    }
+
+    if (deck.presets.length) next.append(h('div', { class: 'card' }, h('h2', {}, 'App pages'),
+      h('p', { class: 'small muted' }, deck.follow_apps ? 'While the Deck is showing, these replace your page when their app comes to the front, and step aside when it leaves.' : 'Off: switch on “Pages for the app in front” above.'),
+      h('div', { class: 'chips' }, deck.presets.map(([name]) => h('span', { class: 'chip', style: { paddingRight: '12px' } }, name)))));
+    body.replaceChildren(...next.childNodes);
+  };
+  draw();
+};
+
 // ------------------------------------------------------------------ standby
 const FACES = [
   ['clock', 'Big clock', 'Hours and minutes on two cards, the date under them.'],

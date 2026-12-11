@@ -352,6 +352,23 @@ impl Hub {
         let name = source.name.clone();
         let kind = source.kind;
         match msg {
+            Msg::Keys { combo, text } => {
+                if !combo.is_empty() {
+                    let r = crate::keys::press(&combo).and_then(|_| {
+                        std::thread::sleep(std::time::Duration::from_millis(30));
+                        crate::keys::release(&combo)
+                    });
+                    if let Err(e) = r {
+                        eprintln!("perch-hub: {name}: keys {combo}: {e}");
+                    }
+                }
+                if !text.is_empty() {
+                    if let Err(e) = crate::keys::paste(&text) {
+                        eprintln!("perch-hub: {name}: typing: {e}");
+                    }
+                }
+                let _ = kind;
+            }
             Msg::Hello(h) => {
                 if kind == "client" && !h.name.is_empty() {
                     if let Some(s) = self.sources.get_mut(&src) {
