@@ -1,4 +1,4 @@
-//! User layout overrides: the user's arrangement, kept separate from what modules send.
+//! Loads and hot-reloads the user's layout overrides (format and logic: perch_proto::overrides).
 //!
 //! `~/.config/perch/layouts.json` (hot-reloaded):
 //! ```json
@@ -15,35 +15,8 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::SystemTime;
 
+use perch_proto::overrides::{self, ScreenOverride};
 use perch_proto::{Patch, Screen};
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
-
-#[derive(Deserialize, Serialize, Default, Clone, Debug)]
-pub struct ScreenOverride {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cols: Option<u8>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rows: Option<u8>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub title: Option<String>,
-    #[serde(default)]
-    pub widgets: HashMap<String, WidgetOverride>,
-}
-
-#[derive(Deserialize, Serialize, Default, Clone, Debug)]
-pub struct WidgetOverride {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub at: Option<[u8; 2]>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub span: Option<[u8; 2]>,
-    #[serde(default)]
-    pub hidden: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub style: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub label: Option<String>,
-}
 
 pub struct Layouts {
     path: PathBuf,
@@ -81,66 +54,16 @@ impl Layouts {
     }
 
     pub fn apply_screen(&self, s: &Screen) -> Screen {
-        let Some(o) = self.map.get(&s.id) else { return s.clone() };
-        let mut out = s.clone();
-        if let Some(c) = o.cols {
-            out.cols = c.clamp(1, 8);
+        match self.map.get(&s.id) {
+            Some(o) => overrides::apply_screen(o, s),
+            None => s.clone(),
         }
-        if let Some(r) = o.rows {
-            out.rows = r.clamp(1, 6);
-        }
-        if let Some(t) = &o.title {
-            out.title = t.clone();
-        }
-        out.widgets.retain(|w| !o.widgets.get(&w.id).is_some_and(|wo| wo.hidden));
-        for w in &mut out.widgets {
-            if let Some(wo) = o.widgets.get(&w.id) {
-                if wo.at.is_some() {
-                    w.at = wo.at;
-                }
-                if wo.span.is_some() {
-                    w.span = wo.span;
-                }
-                if let Some(st) = &wo.style {
-                    w.style = st.clone();
-                }
-                if let Some(l) = &wo.label {
-                    w.label = l.clone();
-                }
-            }
-        }
-        out
     }
 
-    /// Patches must not resurrect hidden widgets (the device appends unknown ids) or undo
-    /// placement/style the user chose.
     pub fn apply_patch(&self, p: &Patch) -> Patch {
-        let Some(o) = self.map.get(&p.screen) else { return p.clone() };
-        let mut out = p.clone();
-        out.widgets.retain(|w| {
-            let id = w.get("id").and_then(Value::as_str).unwrap_or("");
-            !o.widgets.get(id).is_some_and(|wo| wo.hidden)
-        });
-        for w in &mut out.widgets {
-            let id = w.get("id").and_then(Value::as_str).unwrap_or("").to_string();
-            if let Some(wo) = o.widgets.get(&id) {
-                if wo.at.is_some() {
-                    w.remove("at");
-                }
-                if wo.span.is_some() {
-                    w.remove("span");
-                }
-                if let Some(st) = &wo.style {
-                    w.insert("style".into(), Value::String(st.clone()));
-                }
-                if let Some(l) = &wo.label {
-                    w.insert("label".into(), Value::String(l.clone()));
-                }
-            }
+        match self.map.get(&p.screen) {
+            Some(o) => overrides::apply_patch(o, p),
+            None => p.clone(),
         }
-        if o.title.is_some() {
-            out.title = None;
-        }
-        out
     }
 }

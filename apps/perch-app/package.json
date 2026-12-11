@@ -1,0 +1,13 @@
+{
+  "name": "perch-app",
+  "private": true,
+  "version": "0.2.0",
+  "description": "Perch configurator for macOS (Tauri)",
+  "scripts": {
+    "dev": "tauri dev",
+    "build": "tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.0"
+  }
+}

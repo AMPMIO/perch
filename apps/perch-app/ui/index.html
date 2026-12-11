@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Perch</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="drag" data-tauri-drag-region></div>
+  <aside class="side">
+    <div class="brand" data-tauri-drag-region>
+      <svg viewBox="0 0 64 64" class="logo" aria-hidden="true">
+        <rect x="6" y="20" width="38" height="30" rx="5" fill="#EEEEF4"/>
+        <rect x="11" y="26" width="18" height="4" rx="2" fill="#FFA838"/>
+        <rect x="11" y="34" width="13" height="4" rx="2" fill="#545868"/>
+        <circle cx="46" cy="20" r="13" fill="#FFA838"/><circle cx="46" cy="20" r="5.5" fill="#0E0F14"/>
+      </svg>
+      <span>Perch</span>
+    </div>
+    <nav id="nav">
+      <a data-page="overview" class="on">Overview</a>
+      <a data-page="screens">Screens</a>
+      <a data-page="modules">Modules</a>
+      <a data-page="accounts">Accounts</a>
+      <a data-page="voice">Voice</a>
+      <a data-page="appearance">Appearance</a>
+      <a data-page="setup">Device setup</a>
+    </nav>
+    <div class="side-status" id="side-status">
+      <div><i class="dot" id="st-hub"></i><span id="st-hub-t">Hub</span></div>
+      <div><i class="dot" id="st-dev"></i><span id="st-dev-t">Car Thing</span></div>
+    </div>
+  </aside>
+  <main id="main"></main>
+  <div id="toast" class="toast"></div>
+  <script src="app.js"></script>
+</body>
+</html>

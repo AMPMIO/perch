@@ -1,0 +1,7 @@
+{
+  "name": "tiiny",
+  "title": "Tiiny Pocket",
+  "description": "NPU, SoC, memory and disk of a Tiiny Pocket, what's loaded, and a knob-driven model picker with confirmation on the device.",
+  "script": "tiiny.py",
+  "setup": "Needs the tiiny CLI (~/.local/bin/tiiny) paired with your Pocket."
+}

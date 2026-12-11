@@ -1,0 +1,38 @@
+[package]
+name = "perch-app"
+version = "0.2.0"
+description = "Perch: set up and customise your Car Thing"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/AMPMIO/perch"
+
+# Standalone: the Tauri/WebKit dependency tree stays out of the core workspace and its CI.
+[workspace]
+
+[lib]
+name = "perch_app_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml_edit = "0.22"
+base64 = "0.22"
+tiny-skia = "0.11"
+libc = "0.2"
+perch-proto = { path = "../../../crates/perch-proto" }
+perch-ui = { path = "../../../crates/perch-ui" }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = "debuginfo"
+
+# Stripping proc-macro dylibs with the deployment target Tauri sets corrupts them
+# ("mis-aligned LINKEDIT string pool"); leave build-time code alone.
+[profile.release.build-override]
+strip = false

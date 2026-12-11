@@ -12,7 +12,7 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use base64::Engine;
-use perch_proto::{Decision, Hello, ImagePut, Input, Msg, Order, Request, Screen, Voice, PROTOCOL_VERSION};
+use perch_proto::{Decision, Hello, ImagePut, Input, Msg, Order, Request, Screen, SourceInfo, Status, Voice, PROTOCOL_VERSION};
 use serde_json::Value;
 
 use crate::config::Config;
@@ -60,6 +60,8 @@ pub struct Hub {
     tx: Sender<Ev>,
     /// Push-to-talk streams being received: stream -> (pcm, rate, screen).
     audio: HashMap<String, (Vec<u8>, u32, String)>,
+    /// hub.toml and when we last read it: order, presets, theme and voice reload live.
+    cfg_file: Option<(PathBuf, Option<std::time::SystemTime>)>,
 }
 
 pub fn hello() -> Msg {
@@ -108,6 +110,10 @@ impl Hub {
             layouts,
             tx,
             audio: HashMap::new(),
+            cfg_file: crate::config::default_path().map(|p| {
+                let m = std::fs::metadata(&p).and_then(|m| m.modified()).ok();
+                (p, m)
+            }),
         }
     }
 
@@ -166,6 +172,7 @@ impl Hub {
             }
             Ev::DeviceDown => self.device = None,
             Ev::Tick => {
+                self.reload_config();
                 if self.layouts.reload_if_changed() {
                     for id in &self.arrival {
                         if let Some(s) = self.screens.get(id) {
@@ -176,6 +183,34 @@ impl Hub {
             }
             Ev::FromDevice(msg) => self.from_device(msg),
             Ev::Voice(v) => self.voice(v),
+        }
+    }
+
+    /// Pick up edits to hub.toml that don't need a restart (order, presets, theme, voice).
+    /// Module changes still need one; the configurator restarts the hub for those.
+    fn reload_config(&mut self) {
+        let Some((path, seen)) = &self.cfg_file else { return };
+        let m = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+        if &m == seen {
+            return;
+        }
+        let path = path.clone();
+        self.cfg_file = Some((path.clone(), m));
+        let Ok(text) = std::fs::read_to_string(&path) else { return };
+        match toml::from_str::<Config>(&text) {
+            Ok(c) => {
+                let theme_changed = format!("{:?}", c.theme) != format!("{:?}", self.cfg.theme);
+                self.cfg.order = c.order;
+                self.cfg.presets = c.presets;
+                self.cfg.theme = c.theme;
+                self.cfg.voice = c.voice;
+                eprintln!("perch-hub: reloaded {}", path.display());
+                if theme_changed {
+                    self.to_device(Msg::Theme(self.cfg.theme.clone()));
+                }
+                self.to_device(self.order_msg());
+            }
+            Err(e) => eprintln!("perch-hub: {}: {e} (keeping previous settings)", path.display()),
         }
     }
 
@@ -214,6 +249,25 @@ impl Hub {
                         s.name = sanitize(&h.name);
                     }
                 }
+            }
+            Msg::Status(q) => {
+                if q.images {
+                    for (id, png) in &self.images {
+                        self.reply(src, Msg::ImagePut(ImagePut { id: id.clone(), png: png.clone(), ..Default::default() }));
+                    }
+                }
+                let st = Status {
+                    images: false,
+                    version: env!("CARGO_PKG_VERSION").into(),
+                    device: self.device.is_some(),
+                    visible: self.visible.clone(),
+                    sources: self.sources.values().map(|s| SourceInfo { name: s.name.clone(), kind: s.kind.into() }).collect(),
+                    screens: self.arrival.iter().filter_map(|id| self.screens.get(id).cloned()).collect(),
+                    order: self.cfg.order.clone(),
+                    presets: self.cfg.presets.clone(),
+                    theme: Some(self.cfg.theme.clone()),
+                };
+                self.reply(src, Msg::Status(st));
             }
             Msg::ScreenSet(mut s) => {
                 s.id = ns(&name, &s.id);

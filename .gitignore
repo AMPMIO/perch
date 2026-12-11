@@ -4,3 +4,9 @@
 .DS_Store
 /out/
 *.portrait.png
+apps/perch-app/node_modules/
+apps/perch-app/src-tauri/target/
+apps/perch-app/src-tauri/gen/
+apps/perch-app/src-tauri/bundle/perch-hub
+apps/perch-app/src-tauri/bundle/perchd
+apps/perch-app/icon-1024.png

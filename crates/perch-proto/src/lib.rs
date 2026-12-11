@@ -14,6 +14,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+pub mod overrides;
+
 pub const PROTOCOL_VERSION: u32 = 1;
 /// perchd listens here (on the device).
 pub const DEVICE_PORT: u16 = 7777;
@@ -79,6 +81,10 @@ pub enum Msg {
     /// Hub -> device and hub -> module: what was said in a push-to-talk stream.
     #[serde(rename = "voice")]
     Voice(Voice),
+    /// Client -> hub: ask for a snapshot (the configurator app uses this). The hub answers with
+    /// a filled-in `status`, preceded by `image.put` for every image when `images` is set.
+    #[serde(rename = "status")]
+    Status(Status),
     #[serde(rename = "log")]
     Log {
         #[serde(default)]
@@ -401,6 +407,35 @@ pub struct Audio {
 
 fn d_rate() -> u32 {
     16000
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+pub struct SourceInfo {
+    pub name: String,
+    pub kind: String,
+}
+
+/// Hub snapshot for configurators. Screens are as modules sent them (before layout overrides).
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+pub struct Status {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub images: bool,
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub version: String,
+    #[serde(default)]
+    pub device: bool,
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub visible: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<SourceInfo>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub screens: Vec<Screen>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub order: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub presets: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme: Option<Theme>,
 }
 
 /// A transcript. `text` empty + `error` set when recognition failed.

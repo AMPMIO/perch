@@ -1,0 +1,8 @@
+{
+  "name": "media",
+  "title": "Now Playing",
+  "description": "Spotify and Apple Music on this Mac: artwork, big transport buttons, shuffle, repeat, your library and voice search. Modern or retro player.",
+  "script": "nowplaying.py",
+  "platform": "macOS",
+  "setup": "Connect Spotify under Accounts for the library, repeat-one and voice search."
+}

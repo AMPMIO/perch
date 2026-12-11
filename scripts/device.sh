@@ -9,17 +9,18 @@
 #   scripts/device.sh bench          full-frame benchmark on the device
 #   scripts/device.sh install        make perchd the boot UI (stock OS; keeps copies of what it changes)
 #   scripts/device.sh uninstall      restore the stock boot UI (Weston + Chromium / DeskThing client)
+#   scripts/device-backup.sh         full verified backup (do this before install)
 set -e
 cd "$(dirname "$0")/.."
 
 find_adb() {
-  for c in "$ADB" "$(command -v adb 2>/dev/null)" /Applications/DeskThing.app/Contents/Resources/mac/adb; do
+  for c in "$ADB" "$(command -v adb 2>/dev/null)" /opt/homebrew/bin/adb /usr/local/bin/adb /Applications/DeskThing.app/Contents/Resources/mac/adb; do
     [ -n "$c" ] && [ -x "$c" ] && { echo "$c"; return; }
   done
   echo "adb not found: install android-platform-tools or set ADB=/path/to/adb" >&2; exit 1
 }
 ADB=$(find_adb)
-BIN=target/aarch64-unknown-linux-musl/release/perchd
+BIN="${PERCHD_BIN:-target/aarch64-unknown-linux-musl/release/perchd}"
 
 stop_stock='supervisorctl stop chromium superbird >/dev/null 2>&1; /etc/init.d/S51Weston stop >/dev/null 2>&1;
   killall perchd perch 2>/dev/null; i=0; while pgrep -x weston >/dev/null && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done'

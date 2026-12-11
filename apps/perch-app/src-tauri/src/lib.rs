@@ -1,0 +1,366 @@
+//! Perch for macOS: a window (and menu-bar icon) for setting up the Car Thing, choosing modules,
+//! arranging screens with pixel-exact previews, and connecting accounts. Everything it changes
+//! lives in ordinary files (~/.config/perch/hub.toml, layouts.json) that perch-hub hot-reloads,
+//! so the hub keeps working with or without the app.
+
+mod builder;
+mod config;
+mod hubapi;
+mod jobs;
+mod paths;
+mod system;
+
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::TrayIconBuilder;
+use tauri::{AppHandle, Manager, RunEvent, State, WindowEvent};
+
+struct AppState {
+    renderer: Mutex<perch_ui::Renderer>,
+    snap: Mutex<Option<(Instant, hubapi::Snapshot)>>,
+}
+
+/// A fresh-enough hub snapshot (with images), shared by the builder calls.
+fn snapshot(state: &AppState, max_age: Duration) -> Result<hubapi::Snapshot, String> {
+    let mut g = state.snap.lock().map_err(|e| e.to_string())?;
+    if let Some((at, s)) = g.as_ref() {
+        if at.elapsed() < max_age {
+            return Ok(s.clone());
+        }
+    }
+    let s = hubapi::snapshot(true)?;
+    *g = Some((Instant::now(), s.clone()));
+    Ok(s)
+}
+
+#[derive(Serialize)]
+struct Overview {
+    hub: system::HubState,
+    connected: bool,
+    device: bool,
+    version: String,
+    visible: String,
+    sources: Vec<String>,
+    screens: usize,
+    error: String,
+    root: String,
+}
+
+#[tauri::command(async)]
+fn overview() -> Overview {
+    let hub = system::hub_state();
+    let (snap, error) = match hubapi::snapshot(false) {
+        Ok(s) => (Some(s), String::new()),
+        Err(e) => (None, e),
+    };
+    let st = snap.map(|s| s.status).unwrap_or_default();
+    Overview {
+        hub,
+        connected: error.is_empty(),
+        device: st.device,
+        version: st.version,
+        visible: st.visible,
+        sources: st.sources.iter().filter(|s| s.kind != "client").map(|s| s.name.clone()).collect(),
+        screens: st.screens.len(),
+        error,
+        root: paths::root().display().to_string(),
+    }
+}
+
+#[derive(Serialize)]
+struct ScreenRow {
+    id: String,
+    title: String,
+    owner: String,
+    hidden: bool,
+    customised: bool,
+}
+
+#[tauri::command(async)]
+fn screens(state: State<'_, AppState>) -> Result<Vec<ScreenRow>, String> {
+    let snap = snapshot(&state, Duration::ZERO)?;
+    let ov = builder::load_overrides();
+    let mut rows: Vec<ScreenRow> = snap
+        .status
+        .screens
+        .iter()
+        .map(|s| ScreenRow {
+            id: s.id.clone(),
+            title: if s.title.is_empty() { s.id.clone() } else { s.title.clone() },
+            owner: s.id.split('/').next().unwrap_or("").to_string(),
+            hidden: s.hidden,
+            customised: ov.contains_key(&s.id),
+        })
+        .collect();
+    let order = &snap.status.order;
+    rows.sort_by_key(|r| (r.hidden, order.iter().position(|o| *o == r.id).unwrap_or(usize::MAX)));
+    Ok(rows)
+}
+
+#[tauri::command(async)]
+fn preview(state: State<'_, AppState>, id: String, outline: bool) -> Result<builder::Preview, String> {
+    let snap = snapshot(&state, Duration::from_millis(1500))?;
+    let ov = builder::load_overrides();
+    let mut r = state.renderer.lock().map_err(|e| e.to_string())?;
+    builder::preview(&mut r, &snap, &ov, &id, outline)
+}
+
+#[tauri::command(async)]
+fn edit_layout(state: State<'_, AppState>, id: String, edit: builder::Edit, outline: bool) -> Result<builder::Preview, String> {
+    let snap = snapshot(&state, Duration::from_secs(5))?;
+    let mut ov = builder::load_overrides();
+    builder::edit(&snap, &mut ov, &id, edit)?;
+    builder::save_overrides(&ov)?;
+    let mut r = state.renderer.lock().map_err(|e| e.to_string())?;
+    builder::preview(&mut r, &snap, &ov, &id, outline)
+}
+
+/// What the Car Thing is showing right now.
+#[tauri::command(async)]
+fn live(state: State<'_, AppState>, outline: bool) -> Result<String, String> {
+    let snap = snapshot(&state, Duration::from_millis(900))?;
+    let ov = builder::load_overrides();
+    let id = if snap.status.visible.is_empty() {
+        snap.status.screens.first().map(|s| s.id.clone()).unwrap_or_default()
+    } else {
+        snap.status.visible.clone()
+    };
+    let mut r = state.renderer.lock().map_err(|e| e.to_string())?;
+    builder::render_png(&mut r, &snap, &ov, &id, outline)
+}
+
+#[tauri::command]
+fn settings() -> config::Settings {
+    config::settings()
+}
+
+#[tauri::command]
+fn set_order(order: Vec<String>, presets: Vec<String>) -> Result<(), String> {
+    config::set_order(order, presets)
+}
+
+#[tauri::command]
+fn set_accent(hex: String) -> Result<(), String> {
+    config::set_accent(&hex)
+}
+
+#[derive(Serialize)]
+struct ModuleRow {
+    #[serde(flatten)]
+    state: config::ModuleState,
+    running: bool,
+}
+
+#[tauri::command(async)]
+fn modules() -> Vec<ModuleRow> {
+    let running: Vec<String> = hubapi::snapshot(false).map(|s| s.status.sources.into_iter().map(|x| x.name).collect()).unwrap_or_default();
+    config::modules().into_iter().map(|m| ModuleRow { running: running.contains(&m.manifest.name), state: m }).collect()
+}
+
+#[tauri::command(async)]
+fn set_module(name: String, on: bool) -> Result<(), String> {
+    if name == "sysmon" {
+        config::set_flag("sysmon", on)?;
+    } else {
+        config::set_module(&name, on)?;
+    }
+    system::hub_restart()
+}
+
+#[tauri::command(async)]
+fn set_voice(on: bool) -> Result<(), String> {
+    config::set_flag("voice", on)
+}
+
+#[tauri::command(async)]
+fn hub(action: String) -> Result<system::HubState, String> {
+    match action.as_str() {
+        "install" => system::hub_install()?,
+        "restart" => system::hub_restart()?,
+        "uninstall" => system::hub_uninstall()?,
+        _ => {}
+    }
+    std::thread::sleep(Duration::from_millis(600));
+    Ok(system::hub_state())
+}
+
+#[tauri::command(async)]
+fn hub_log() -> String {
+    system::hub_log_tail(80)
+}
+
+#[tauri::command(async)]
+fn device() -> system::DeviceState {
+    system::device_state()
+}
+
+fn sh(p: std::path::PathBuf) -> (String, Vec<String>) {
+    ("/bin/sh".into(), vec![p.display().to_string()])
+}
+
+/// Start a background job; output arrives as `job` events.
+#[tauri::command]
+fn job(app: AppHandle, id: String, arg: Option<String>) -> Result<(), String> {
+    let root = paths::root();
+    let adb = system::adb().map(|p| p.display().to_string()).unwrap_or_default();
+    let mut env = vec![("ADB".to_string(), adb)];
+    let (prog, args) = match id.as_str() {
+        "backup" => sh(root.join("scripts/device-backup.sh")),
+        "install" => {
+            env.push(("PERCHD_BIN".into(), paths::perchd_bin().display().to_string()));
+            let (p, mut a) = sh(root.join("scripts/device.sh"));
+            a.push("install".into());
+            (p, a)
+        }
+        "uninstall" => {
+            let (p, mut a) = sh(root.join("scripts/device.sh"));
+            a.push("uninstall".into());
+            (p, a)
+        }
+        "brew-adb" => ("brew".into(), vec!["install".into(), "--cask".into(), "android-platform-tools".into()]),
+        "brew-whisper" => ("brew".into(), vec!["install".into(), "whisper-cpp".into()]),
+        "model" => {
+            let m = system::model_path();
+            std::fs::create_dir_all(m.parent().unwrap_or(&paths::home())).map_err(|e| e.to_string())?;
+            let part = format!("{}.part", m.display());
+            let script = format!(
+                "curl -fL --retry 3 -o '{part}' '{}' 2>&1 | tr '\\r' '\\n' | awk 'NR%40==1' && mv '{part}' '{}' && echo saved {}",
+                system::MODEL_URL,
+                m.display(),
+                m.display()
+            );
+            ("/bin/sh".into(), vec!["-c".into(), script])
+        }
+        "voice-test" => {
+            let script = format!(
+                "say -o /tmp/perch-voice-test.aiff 'Play Strobe by deadmau5' && afconvert -f WAVE -d LEI16@16000 -c 1 /tmp/perch-voice-test.aiff /tmp/perch-voice-test.wav && whisper-cli -m '{}' -f /tmp/perch-voice-test.wav -nt -np -l en 2>/dev/null",
+                system::model_path().display()
+            );
+            ("/bin/sh".into(), vec!["-c".into(), script])
+        }
+        "spotify-login" => {
+            let cid = arg.unwrap_or_default();
+            if cid.trim().len() < 16 || !cid.trim().chars().all(|c| c.is_ascii_alphanumeric()) {
+                return Err("That doesn't look like a Spotify Client ID (32 letters and digits)".into());
+            }
+            (paths::python().display().to_string(), vec![system::spotify_script().display().to_string(), "login".into(), cid.trim().into()])
+        }
+        "spotify-status" => (paths::python().display().to_string(), vec![system::spotify_script().display().to_string(), "status".into()]),
+        "spotify-logout" => (paths::python().display().to_string(), vec![system::spotify_script().display().to_string(), "logout".into()]),
+        other => return Err(format!("unknown job {other}")),
+    };
+    jobs::spawn(app, id, prog, args, env);
+    Ok(())
+}
+
+/// Page to open first (PERCH_APP_PAGE, for screenshots and deep links).
+#[tauri::command]
+fn start_page() -> String {
+    std::env::var("PERCH_APP_PAGE").unwrap_or_else(|_| "overview".into())
+}
+
+#[tauri::command]
+fn spotify() -> system::SpotifyState {
+    system::spotify_state()
+}
+
+#[tauri::command]
+fn voice() -> system::VoiceState {
+    system::voice_state()
+}
+
+#[tauri::command(async)]
+fn test_notify() -> Result<(), String> {
+    hubapi::post(&[perch_proto::Msg::Notify(perch_proto::Notify {
+        title: "Hello from Perch for Mac".into(),
+        detail: "Your settings reach the Car Thing.".into(),
+        tone: "ok".into(),
+        ttl_s: Some(4.0),
+    })])
+}
+
+/// Open a folder, file or https URL with the default handler.
+#[tauri::command]
+fn open(target: String) -> Result<(), String> {
+    if !(target.starts_with("https://") || target.starts_with('/')) {
+        return Err("refusing to open that".into());
+    }
+    jobs::run("open", &[&target]).map(|_| ())
+}
+
+fn show_main(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+pub fn run() {
+    let app = tauri::Builder::default()
+        .manage(AppState { renderer: Mutex::new(perch_ui::Renderer::new()), snap: Mutex::new(None) })
+        .setup(|app| {
+            let open_i = MenuItem::with_id(app, "open", "Open Perch", true, None::<&str>)?;
+            let restart_i = MenuItem::with_id(app, "restart", "Restart hub", true, None::<&str>)?;
+            let quit_i = MenuItem::with_id(app, "quit", "Quit Perch", true, None::<&str>)?;
+            let sep = PredefinedMenuItem::separator(app)?;
+            let menu = Menu::with_items(app, &[&open_i, &restart_i, &sep, &quit_i])?;
+            let mut tray = TrayIconBuilder::with_id("perch").tooltip("Perch").menu(&menu).show_menu_on_left_click(true);
+            if let Some(icon) = app.default_window_icon() {
+                tray = tray.icon(icon.clone());
+            }
+            tray.on_menu_event(|app, ev| match ev.id.as_ref() {
+                "open" => show_main(app),
+                "restart" => {
+                    let _ = system::hub_restart();
+                }
+                "quit" => app.exit(0),
+                _ => {}
+            })
+            .build(app)?;
+            if let (Ok(pos), Some(w)) = (std::env::var("PERCH_APP_POS"), app.get_webview_window("main")) {
+                if let Some((x, y)) = pos.split_once(',') {
+                    let _ = w.set_position(tauri::LogicalPosition::new(x.parse::<f64>().unwrap_or(80.0), y.parse::<f64>().unwrap_or(80.0)));
+                }
+            }
+            Ok(())
+        })
+        .on_window_event(|w, ev| {
+            // closing the window keeps Perch in the menu bar; the hub runs regardless
+            if let WindowEvent::CloseRequested { api, .. } = ev {
+                api.prevent_close();
+                let _ = w.hide();
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            overview,
+            screens,
+            preview,
+            edit_layout,
+            live,
+            settings,
+            set_order,
+            set_accent,
+            modules,
+            set_module,
+            set_voice,
+            hub,
+            hub_log,
+            device,
+            job,
+            spotify,
+            voice,
+            test_notify,
+            open,
+            start_page
+        ])
+        .build(tauri::generate_context!())
+        .expect("error while building Perch");
+    app.run(|app, ev| {
+        if let RunEvent::Reopen { .. } = ev {
+            show_main(app);
+        }
+    });
+}
