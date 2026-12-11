@@ -232,7 +232,27 @@ Switches, from most to least drastic:
 | `[notifications] enabled = false` | hub.toml / Mac app | the hub drops notifications |
 | `[notifications] requests = false` | hub.toml / Mac app | agent questions are answered `off` at once, so agents ask on the computer |
 | Notification Center off | Car Thing Settings / Mac app | no Notifications screen or badge; banners still show |
-| Do not disturb | Car Thing Settings / Mac app / `perch settings --dnd on` | no banners; questions wait in the center (moon in the header) |
+| Important only | quick menu / Car Thing Settings / Mac app / `perch settings --level important` | banners only for agent questions, warnings and errors |
+| Do not disturb | quick menu / Car Thing Settings / Mac app / `perch settings --dnd on` | no banners; questions wait in the center (moon in the header); "Quiet for 1 hour" turns itself off |
+
+## Quick menu
+
+Hold the top-right button (preset 4, above the knob) for half a second: a ring of actions
+opens. Turn the knob to move around it and press the knob to choose. A short press of 4 is
+still preset 4, and 4 or Back closes the menu.
+
+| | | |
+|---|---|---|
+| ![Quick menu](docs/img/radial.png) | ![Notification level](docs/img/radial-notify.png) | ![Brightness dial](docs/img/radial-brightness.png) |
+
+* **Brightness** opens a dial: turn to change it live, turn past 100% for automatic, press to
+  keep, Back to undo
+* **Notifications** opens a smaller ring: All, Important only (banners just for agent
+  questions, warnings and errors), Quiet for 1 hour, Do not disturb
+* **Quiet 1 h**, **Inbox**, **Dictate** (mic on until you press Back), **Now Playing**,
+  **Screen off** (any touch wakes it) and **Settings** act at once
+
+`perch show menu` opens it from a script, which is handy for testing.
 
 ## Settings on the Car Thing
 
@@ -242,7 +262,7 @@ The last screen in the pager (turn the knob left from the first one) is **Settin
   **Automatic brightness**, the stock light-sensor behaviour, until you switch it back on
 * **Dim when idle** (to 10%) and **Screen off when idle**: any button or touch wakes it, and
   the touch that wakes it doesn't count as a tap
-* **Do not disturb**, **Notification Center**, **Knob direction**
+* **Notifications** (All, Important only, Do not disturb), **Notification Center**, **Knob direction**
 * **About** (temperature, uptime, light level, hub) and **Restart Perch**
 
 Settings live on the device (`/var/lib/perch/settings.json`), so they hold without the hub. The
@@ -250,6 +270,7 @@ Mac app's Appearance and Notifications pages and `perch settings` change them re
 
 ```sh
 perch settings --brightness 40 --dim-after 5 --off-after 60
+perch settings --level important           # all | important | off
 perch settings --auto-brightness on
 perch show settings
 ```

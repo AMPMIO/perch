@@ -6,6 +6,12 @@ commits that shipped them.
 ## Unreleased
 
 ### Added
+- **Quick menu**: hold preset 4 (above the knob) for a radial menu; the knob moves, a press
+  chooses. Brightness opens a dial (past 100% = automatic, Back undoes), Notifications a smaller
+  ring (All / Important only / Quiet for 1 hour / Do not disturb); Inbox, Dictate, Now Playing,
+  Screen off and Settings act at once. `perch show menu` opens it.
+- **Important only** notification level (`important_only` setting, `perch settings --level`):
+  banners just for agent questions, warnings and errors.
 - **Notification Center** on the Car Thing: notifications plus questions put off with Later or
   held by do not disturb, a badge in the header (tap it to open), read / clear / open on the Mac.
   The hub keeps the last 50 and refills it after a perchd restart.
