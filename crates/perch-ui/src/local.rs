@@ -135,7 +135,8 @@ impl Ui {
             self.inbox.push_front(Note { id: n.id.clone(), n: n.clone(), at, read });
             self.inbox.truncate(INBOX_MAX);
         }
-        if !n.quiet && !self.prefs.dnd {
+        let important = matches!(n.tone.as_str(), "warn" | "err");
+        if !n.quiet && !self.prefs.dnd && (important || !self.prefs.important_only) {
             self.toast = Some((n, now));
             self.last_active = now;
         }
@@ -275,7 +276,7 @@ impl Ui {
         }
     }
 
-    fn prefs_changed(&mut self, before: &Prefs, now: Instant) {
+    pub(crate) fn prefs_changed(&mut self, before: &Prefs, now: Instant) {
         self.prefs_dirty = true;
         // questions held back by do-not-disturb come up once it's off (or there's no center)
         if (before.dnd && !self.prefs.dnd) || (before.center && !self.prefs.center) {
@@ -291,6 +292,15 @@ impl Ui {
         }
         self.refresh_inbox(now);
         self.refresh_settings();
+    }
+
+    fn level_name(&self) -> String {
+        match self.notify_level() {
+            0 => "All".into(),
+            1 => "Important".into(),
+            2 => self.dnd_until.and_then(|t| self.clock_hm(t)).map(|t| format!("Quiet to {t}")).unwrap_or_else(|| "Quiet".into()),
+            _ => "Off".into(),
+        }
     }
 
     pub fn refresh_settings(&mut self) {
@@ -315,7 +325,7 @@ impl Ui {
             row("Automatic brightness", "Uses the Car Thing's light sensor", on_off(p.auto_brightness), ""),
             row("Dim when idle", "Drops to 10% until you touch it", mins(p.dim_after_min), ""),
             row("Screen off when idle", "Any button or touch wakes it", mins(p.off_after_min), ""),
-            row("Do not disturb", "No banners; questions wait in Notifications", on_off(p.dnd), if p.dnd { "accent" } else { "" }),
+            row("Notifications", "All · Important only (questions, warnings, errors) · Do not disturb", self.level_name(), if p.dnd { "accent" } else { "" }),
             row("Notification Center", "The Notifications screen and the badge up top", on_off(p.center), ""),
             row("Knob direction", "Which way scrolls forward", if p.knob_reverse { "Reversed".into() } else { "Normal".into() }, ""),
             row("About", &about, format!("v{}", env!("CARGO_PKG_VERSION")), ""),
@@ -339,7 +349,16 @@ impl Ui {
             1 => p.auto_brightness = !p.auto_brightness,
             2 => p.dim_after_min = next_step(&DIM_STEPS, p.dim_after_min),
             3 => p.off_after_min = next_step(&OFF_STEPS, p.off_after_min),
-            4 => p.dnd = !p.dnd,
+            4 => {
+                // All -> Important only -> Do not disturb -> All
+                let next = match self.notify_level() {
+                    0 => 1,
+                    1 => 3,
+                    _ => 0,
+                };
+                self.set_notify_level(next, now);
+                return Vec::new();
+            }
             5 => p.center = !p.center,
             6 => p.knob_reverse = !p.knob_reverse,
             8 => {

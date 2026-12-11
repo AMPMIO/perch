@@ -5,7 +5,8 @@
   perch ask "What should I name it?" --voice-only          # answer by holding Back and talking
   perch notify "Build finished" -d "perch 0.3.0" --tone ok
   perch settings --dnd on                                  # quiet hours from cron
-  perch show inbox                                         # inbox | settings | <module>/<screen>
+  perch settings --level important                         # banners only for what matters
+  perch show inbox                                         # inbox | settings | menu | <module>/<screen>
 
 ask prints the answer (the option, or the transcribed spoken reply) and exits
   0  answered            (--json prints {"choice", "index", "via", "text"})
@@ -45,13 +46,14 @@ def main(argv=None):
     st = sub.add_parser("settings", help="change Car Thing settings")
     onoff = {"on": True, "off": False}
     st.add_argument("--dnd", choices=onoff, help="do not disturb")
+    st.add_argument("--level", choices=["all", "important", "off"], help="which notifications get a banner")
     st.add_argument("--brightness", type=int, help="5-100 (turns automatic brightness off)")
     st.add_argument("--auto-brightness", choices=onoff)
     st.add_argument("--dim-after", type=int, metavar="MIN", help="dim after MIN idle minutes (0 = never)")
     st.add_argument("--off-after", type=int, metavar="MIN", help="screen off after MIN idle minutes (0 = never)")
     st.add_argument("--center", choices=onoff, help="Notification Center screen")
     sh = sub.add_parser("show", help="bring a screen to the front")
-    sh.add_argument("screen", help="inbox, settings, or module/screen")
+    sh.add_argument("screen", help="inbox, settings, menu, or module/screen")
     args = ap.parse_args(argv)
 
     try:
@@ -68,6 +70,8 @@ def main(argv=None):
         prefs = {}
         if args.dnd:
             prefs["dnd"] = onoff[args.dnd]
+        if args.level:
+            prefs.update(dnd=args.level == "off", important_only=args.level == "important")
         if args.brightness is not None:
             prefs.update(brightness=max(5, min(100, args.brightness)), auto_brightness=False)
         if args.auto_brightness:
@@ -85,7 +89,7 @@ def main(argv=None):
         p.close()
         return 0
     if args.cmd == "show":
-        p.show({"inbox": "device/inbox", "settings": "device/settings"}.get(args.screen, args.screen))
+        p.show({"inbox": "device/inbox", "settings": "device/settings", "menu": "device/menu"}.get(args.screen, args.screen))
         p.close()
         return 0
     options = ["OK"] if args.voice_only else (args.option[:4] or ["Yes", "No"])

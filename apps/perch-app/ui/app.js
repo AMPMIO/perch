@@ -579,6 +579,7 @@ pages.notifications = async () => {
     box.append(h('div', { class: 'card' }, h('h2', {}, 'On the Car Thing'),
       d ? [
         line('Do not disturb', 'No banners; agent questions wait in the Notification Center (moon in the header).', !!d.dnd, (on) => setDevice({ dnd: on }, on ? 'Do not disturb on' : 'Do not disturb off').then(() => setTimeout(draw, 400))),
+        line('Important only', 'Banners only for agent questions, warnings and errors; the rest waits quietly.', !!d.important_only, (on) => setDevice({ important_only: on }, on ? 'Important only' : 'All banners').then(() => setTimeout(draw, 400))),
         line('Notification Center', 'The Notifications screen and the badge in the header. Tap the badge to open it.', d.center !== false, (on) => setDevice({ center: on }, on ? 'Notification Center on' : 'Notification Center off').then(() => setTimeout(draw, 400))),
         h('p', { class: 'small' }, 'Also on the device: Settings is the last screen (turn the knob left from the first one).'),
       ] : h('p', { class: 'small' }, 'Connect the Car Thing (and update Perch on it from Device setup) to change these.')));

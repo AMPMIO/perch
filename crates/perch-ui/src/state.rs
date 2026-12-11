@@ -65,6 +65,7 @@ pub struct Prefs {
     pub dim_after_min: u32,
     pub off_after_min: u32,
     pub dnd: bool,
+    pub important_only: bool,
     pub center: bool,
     pub knob_reverse: bool,
 }
@@ -72,7 +73,7 @@ pub struct Prefs {
 impl Default for Prefs {
     fn default() -> Self {
         // the stock behaviour: light sensor on, nothing dims or sleeps
-        Prefs { brightness: 80, auto_brightness: true, dim_after_min: 0, off_after_min: 0, dnd: false, center: true, knob_reverse: false }
+        Prefs { brightness: 80, auto_brightness: true, dim_after_min: 0, off_after_min: 0, dnd: false, important_only: false, center: true, knob_reverse: false }
     }
 }
 
@@ -95,6 +96,9 @@ impl Prefs {
         if let Some(v) = s.dnd {
             self.dnd = v;
         }
+        if let Some(v) = s.important_only {
+            self.important_only = v;
+        }
         if let Some(v) = s.center {
             self.center = v;
         }
@@ -111,6 +115,7 @@ impl Prefs {
             dim_after_min: Some(self.dim_after_min),
             off_after_min: Some(self.off_after_min),
             dnd: Some(self.dnd),
+            important_only: Some(self.important_only),
             center: Some(self.center),
             knob_reverse: Some(self.knob_reverse),
         }
@@ -206,6 +211,14 @@ pub struct Ui {
     pub want_restart: bool,
     pub(crate) inbox_at: Instant,
     pub(crate) note_seq: u64,
+    /// The quick menu (hold preset 4), when open.
+    pub radial: Option<crate::radial::Radial>,
+    pub(crate) radial_last: usize,
+    /// "Quiet for 1 hour": do not disturb ends by itself at this time.
+    pub dnd_until: Option<Instant>,
+    /// Quick menu asked the device to start dictation / turn the screen off.
+    pub want_dictate: bool,
+    pub want_sleep: bool,
     seq: u64,
 }
 
@@ -275,6 +288,11 @@ impl Ui {
             want_restart: false,
             inbox_at: Instant::now(),
             note_seq: 0,
+            radial: None,
+            radial_last: 0,
+            dnd_until: None,
+            want_dictate: false,
+            want_sleep: false,
             seq: 0,
         }
     }
@@ -379,6 +397,9 @@ impl Ui {
     pub fn anim(&self, now: Instant) -> Anim {
         let recent = |t: &Instant, secs: f32| now.saturating_duration_since(*t).as_secs_f32() < secs;
         if !self.requests.is_empty() || self.toast.is_some() || self.touch.is_some() {
+            return Anim::Active;
+        }
+        if self.radial.as_ref().is_some_and(|r| recent(&r.at, 0.3)) {
             return Anim::Active;
         }
         match &self.voice {
@@ -598,6 +619,12 @@ impl Ui {
     /// Call once per loop; send what it returns.
     pub fn tick(&mut self, now: Instant) -> Vec<Out> {
         let mut out = Vec::new();
+        if self.dnd_until.is_some_and(|t| now >= t) {
+            let before = self.prefs.clone();
+            self.dnd_until = None;
+            self.prefs.dnd = false;
+            self.prefs_changed(&before, now);
+        }
         if let Some((_, at)) = &self.reply {
             if now.saturating_duration_since(*at).as_secs_f32() >= REPLY_SECS {
                 out.extend(self.send_reply(now));
@@ -648,6 +675,10 @@ impl Ui {
     // ------------------------------------------------------------ navigation
 
     pub fn show(&mut self, id: &str, dir: i32, now: Instant) -> Vec<Out> {
+        if id == crate::radial::MENU {
+            self.open_radial(now);
+            return Vec::new();
+        }
         if !self.screens.contains_key(id) || self.current.as_deref() == Some(id) {
             return Vec::new();
         }
@@ -686,6 +717,9 @@ impl Ui {
             Key::Knob(d) if self.prefs.knob_reverse => Key::Knob(-d),
             k => k,
         };
+        if self.radial.is_some() {
+            return self.radial_key(k, now);
+        }
         if !self.requests.is_empty() {
             return self.request_key(k, now);
         }

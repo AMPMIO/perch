@@ -13,6 +13,7 @@
 pub mod draw;
 pub mod images;
 pub mod local;
+pub mod radial;
 pub mod render;
 pub mod retro;
 pub mod skin;

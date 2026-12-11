@@ -441,6 +441,9 @@ pub struct Settings {
     /// Do not disturb: no banners, and agent questions wait in the Notification Center.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dnd: Option<bool>,
+    /// Banners only for agent questions, warnings and errors; the rest waits quietly.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub important_only: Option<bool>,
     /// Show the Notification Center screen (and the badge in the header).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub center: Option<bool>,

@@ -31,6 +31,8 @@ pub enum Ev {
     Key(Key),
     /// Back button down (true) / up (false): short press = Back, hold = push-to-talk.
     Back(bool),
+    /// Preset 4 down / up: short press = preset 4, hold = quick menu.
+    Menu(bool),
     /// 100 ms of mono mic audio from the push-to-talk recorder.
     Audio { stream: String, pcm: Vec<u8>, level: f32 },
     Touch(Option<(f32, f32)>),
@@ -181,6 +183,10 @@ fn run(rot: u32, port: u16) -> R<()> {
     let mut save_due: Option<Instant> = None;
     // after waking the screen, swallow the touch / press that woke it
     let mut wake_guard: Option<Instant> = None;
+    // preset 4 held: when it went down, and whether the hold already opened the menu
+    let mut menu_down: Option<(Instant, bool)> = None;
+    // "Screen off" from the quick menu: dark until the next touch or button
+    let mut force_off = false;
     let mut hubs: HashSet<u64> = HashSet::new();
     let mut last_stats = Instant::now().checked_sub(Duration::from_secs(5)).unwrap_or_else(Instant::now);
     let mut last_draw = Instant::now().checked_sub(Duration::from_secs(5)).unwrap_or_else(Instant::now);
@@ -197,14 +203,15 @@ fn run(rot: u32, port: u16) -> R<()> {
         };
         let since = now.saturating_duration_since(last_draw);
         let mut wait = interval.saturating_sub(since).min(Duration::from_millis(250));
-        if ptt.pending() {
+        if ptt.pending() || menu_down.is_some_and(|(_, opened)| !opened) {
             wait = wait.min(Duration::from_millis(25));
         }
         let mut dirty = false;
         let screen_off = bl.level == backlight::Level::Off;
         let mut handle = |ev: Ev, ui: &mut Ui, dirty: &mut bool| {
             let now = Instant::now();
-            if matches!(ev, Ev::Key(_) | Ev::Touch(_) | Ev::Back(_)) {
+            if matches!(ev, Ev::Key(_) | Ev::Touch(_) | Ev::Back(_) | Ev::Menu(_)) {
+                force_off = false;
                 if screen_off && wake_guard.is_none() {
                     wake_guard = Some(now + Duration::from_millis(600));
                 }
@@ -229,6 +236,18 @@ fn run(rot: u32, port: u16) -> R<()> {
                     let a = if down { ptt.down(now) } else { ptt.up(now) };
                     run_act(a, &mut ptt, ui, &hubs, &peers, &tx, now)
                 }
+                Ev::Menu(true) => {
+                    menu_down = Some((now, false));
+                    Vec::new()
+                }
+                Ev::Menu(false) => match menu_down.take() {
+                    // a hold already opened the menu: letting go leaves it open
+                    Some((_, true)) => Vec::new(),
+                    _ => {
+                        eprintln!("perchd: input Preset(4) on {}", ui.current.as_deref().unwrap_or("-"));
+                        ui.key(perch_ui::Key::Preset(4), now)
+                    }
+                },
                 Ev::Audio { stream, pcm, level } => {
                     if let Some(t) = ptt.talk.as_mut().filter(|t| t.stream == stream) {
                         t.seq += 1;
@@ -287,6 +306,27 @@ fn run(rot: u32, port: u16) -> R<()> {
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         }
         let now = Instant::now();
+        if let Some((at, false)) = menu_down {
+            if now.saturating_duration_since(at) >= Duration::from_millis(450) {
+                menu_down = Some((at, true));
+                if ui.radial.is_some() {
+                    ui.close_radial();
+                } else {
+                    eprintln!("perchd: quick menu");
+                    ui.open_radial(now);
+                }
+                dirty = true;
+            }
+        }
+        if std::mem::take(&mut ui.want_dictate) {
+            for o in run_act(talk::Act::Start { latch: true }, &mut ptt, &mut ui, &hubs, &peers, &tx, now) {
+                peers.send(o.to, &o.msg);
+            }
+            dirty = true;
+        }
+        if std::mem::take(&mut ui.want_sleep) {
+            force_off = true;
+        }
         let a = ptt.poll(now);
         if !matches!(a, talk::Act::Nothing) {
             for o in run_act(a, &mut ptt, &mut ui, &hubs, &peers, &tx, now) {
@@ -326,7 +366,8 @@ fn run(rot: u32, port: u16) -> R<()> {
             backlight::save(&ui.prefs.to_settings());
         }
         let was_off = bl.level == backlight::Level::Off;
-        bl.apply(&ui.prefs, backlight::level_for(&ui.prefs, now.saturating_duration_since(ui.last_active)), now);
+        let level = if force_off { backlight::Level::Off } else { backlight::level_for(&ui.prefs, now.saturating_duration_since(ui.last_active)) };
+        bl.apply(&ui.prefs, level, now);
         if was_off && bl.level != backlight::Level::Off {
             dirty = true;
         }

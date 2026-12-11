@@ -234,7 +234,7 @@ class Perch:
 
     def settings(self, **prefs):
         """Change device preferences: brightness (5-100), auto_brightness, dim_after_min,
-        off_after_min, dnd, center, knob_reverse. e.g. p.settings(dnd=True)"""
+        off_after_min, dnd, important_only, center, knob_reverse. e.g. p.settings(dnd=True)"""
         self.send(dict(type="settings", **prefs))
 
     def show(self, screen):

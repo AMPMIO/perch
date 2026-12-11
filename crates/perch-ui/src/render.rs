@@ -127,6 +127,7 @@ impl Renderer {
             request_modal(&mut self.fonts, ui, pm, now);
         }
         toast(&mut self.fonts, ui, pm, now);
+        crate::radial::draw(&mut self.fonts, ui, pm, now);
         flash(&mut self.fonts, ui, pm, now);
         voice(&mut self.fonts, ui, pm, now);
         if let Some((x, y)) = ui.touch {
