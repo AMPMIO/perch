@@ -600,7 +600,21 @@ pages.modules = async () => {
       return [b, pre];
     };
     const toggle = (name, title) => (on) => attempt(() => invoke('set_module', { name, on }), on ? `Starting ${title}…` : `Stopping ${title}…`).then(() => setTimeout(draw, 2500));
-    const card = (name, title, enabled, running, desc, setup, platform, isModule) => {
+    // a module's options (its environment), e.g. a city, an API key, a list of repos
+    const optionsOf = (name, options) => {
+      const keys = Object.keys(options || {});
+      if (!keys.length) return null;
+      const human = (k) => { const s = k.replace(/^PERCH_/, '').replace(/_/g, ' ').toLowerCase(); return s.charAt(0).toUpperCase() + s.slice(1); };
+      const inputs = keys.map((k) => {
+        const secret = /KEY|TOKEN|SECRET|PASSWORD/.test(k);
+        return [k, h('input', { type: secret ? 'password' : 'text', value: options[k] || '', placeholder: secret ? 'paste it here' : '', style: { width: '100%' } })];
+      });
+      return h('div', { class: 'setup' }, h('b', {}, 'Options'),
+        inputs.map(([k, el]) => h('label', { style: { display: 'block', marginTop: '8px' } }, h('div', { class: 'small muted' }, human(k)), el)),
+        h('div', { class: 'row', style: { marginTop: '10px' } },
+          h('button', { class: 'primary', onclick: () => attempt(() => invoke('set_module_options', { name, options: Object.fromEntries(inputs.map(([k, el]) => [k, el.value])) }), 'Saved; the hub restarts').then(() => setTimeout(draw, 3000)) }, 'Save options')));
+    };
+    const card = (name, title, enabled, running, desc, setup, platform, isModule, options) => {
       const status = !isModule ? pill('built in', 'ok') : !enabled ? pill('off') : running ? pill('running', 'ok') : pill('not running', 'warn');
       const [lb, lp] = logOf(name);
       return h('div', { class: 'card module' },
@@ -608,6 +622,7 @@ pages.modules = async () => {
         h('div', { class: 'row', style: { margin: '2px 0 8px' } }, status, platform && pill(platform)),
         h('p', {}, desc),
         setup && h('div', { class: 'setup' }, h('b', {}, 'Setup'), h('p', {}, setup)),
+        enabled && optionsOf(name, options),
         chips(name),
         isModule && enabled && !running && h('p', { class: 'small', style: { color: 'var(--warn)' } }, 'It isn’t running. The log usually says why (a missing tool, a permission).'),
         isModule && h('div', { class: 'row', style: { marginTop: '10px' } }, lb), lp);
@@ -615,7 +630,7 @@ pages.modules = async () => {
     next.append(card('sysmon', 'System monitor', st.sysmon, true, 'CPU, cores, memory, network, disk and top processes for this Mac.', '', '', false));
     for (const m of list) {
       if (m.kind !== 'module') continue;
-      next.append(card(m.name, m.title, m.enabled, m.running, m.description, m.setup, m.platform, true));
+      next.append(card(m.name, m.title, m.enabled, m.running, m.description, m.setup, m.platform, true, m.options));
     }
     const old = grid;
     grid = next;

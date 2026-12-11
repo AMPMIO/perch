@@ -186,6 +186,15 @@ fn module_log(name: String) -> String {
     lines[lines.len().saturating_sub(12)..].join("\n")
 }
 
+/// Save a module's options; the hub restarts so it reads them.
+#[tauri::command(async)]
+fn set_module_options(name: String, options: std::collections::BTreeMap<String, String>) -> Result<(), String> {
+    for (k, v) in &options {
+        config::set_module_env(&name, k, v)?;
+    }
+    system::hub_restart()
+}
+
 #[tauri::command(async)]
 fn deck_get() -> deck::Deck {
     deck::get()
@@ -329,12 +338,17 @@ struct ModuleRow {
     #[serde(flatten)]
     state: config::ModuleState,
     running: bool,
+    /// Its options as hub.toml has them (module.json's defaults otherwise).
+    options: std::collections::BTreeMap<String, String>,
 }
 
 #[tauri::command(async)]
 fn modules() -> Vec<ModuleRow> {
     let running: Vec<String> = hubapi::snapshot(false).map(|s| s.status.sources.into_iter().map(|x| x.name).collect()).unwrap_or_default();
-    config::modules().into_iter().map(|m| ModuleRow { running: running.contains(&m.manifest.name), state: m }).collect()
+    config::modules()
+        .into_iter()
+        .map(|m| ModuleRow { running: running.contains(&m.manifest.name), options: if m.manifest.env.is_empty() { Default::default() } else { config::module_env(&m.manifest.name) }, state: m })
+        .collect()
 }
 
 #[tauri::command(async)]
@@ -636,6 +650,7 @@ pub fn run() {
             standby_state,
             deck_get,
             deck_set,
+            set_module_options,
             set_weather_city,
             photo_add,
             open_photos,

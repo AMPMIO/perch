@@ -6,6 +6,10 @@ commits that shipped them.
 ## Unreleased
 
 ### Added
+- **Work** module: focus timer with breaks and quiet notifications, your Linear issue (Start /
+  Done / open), GitHub Actions runs and review requests via `gh`.
+- Perch for Mac: modules with options (a city, an API key, repos) can be set on the Modules page.
+- `stat` tiles wrap a sentence over a few lines instead of shrinking it to nothing.
 - **Deck**: a `button` widget and a `deck` module. Pages of buttons from `deck.toml` (shortcuts,
   text, apps, links, shell, Shortcuts, AppleScript, media, mic mute, pages, screens, bot
   prompts), and pages for ten popular apps that follow the app in front. The knob picks a button

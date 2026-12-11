@@ -724,8 +724,26 @@ fn stat(f: &mut Fonts, ui: &Ui, w: &Widget, r: [f32; 4], pm: &mut Pixmap) {
     let avail = wd - 32.0;
     let big = (ht * 0.34).min(56.0) * if t.display == BOLD { 1.0 } else { 1.2 };
     let size = f.shrink_to_fit(t.display, big, 14.0, &w.text, avail);
-    let base = y + 30.0 + (ht - 30.0 - if w.sub.is_empty() { 0.0 } else { 22.0 }) / 2.0 + size * 0.36;
-    f.draw(pm, t.display, size, &w.text, x + 16.0, base, t.tone_or(&w.tone, t.text));
+    let col = t.tone_or(&w.tone, t.text);
+    if size < 24.0 && w.text.contains(' ') {
+        // a sentence (an issue title, a headline): wrap it rather than shrink it to nothing
+        let ws = 22.0f32.min(big);
+        let room = ((ht - 30.0 - if w.sub.is_empty() { 10.0 } else { 34.0 }) / (ws * 1.3)).floor().max(1.0) as usize;
+        let mut lines = f.wrap(BOLD, ws, &w.text, avail);
+        if lines.len() > room {
+            lines.truncate(room);
+            if let Some(last) = lines.last_mut() {
+                *last = f.fit(BOLD, ws, &format!("{last}…"), avail);
+            }
+        }
+        let top = y + 30.0 + (ht - 30.0 - if w.sub.is_empty() { 0.0 } else { 22.0 } - lines.len() as f32 * ws * 1.3) / 2.0 + ws;
+        for (i, l) in lines.iter().enumerate() {
+            f.draw(pm, BOLD, ws, l, x + 16.0, top + i as f32 * ws * 1.3, col);
+        }
+    } else {
+        let base = y + 30.0 + (ht - 30.0 - if w.sub.is_empty() { 0.0 } else { 22.0 }) / 2.0 + size * 0.36;
+        f.draw(pm, t.display, size, &w.text, x + 16.0, base, col);
+    }
     if !w.sub.is_empty() {
         let s = f.fit(SANS, 14.0, &w.sub, avail);
         f.draw(pm, SANS, 14.0, &s, x + 16.0, y + ht - 16.0, t.dim);

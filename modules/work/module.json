@@ -1,0 +1,8 @@
+{
+  "name": "work",
+  "title": "Work",
+  "description": "One screen for doing one thing: a focus timer (knob sets it, press starts; notifications go quiet during a block, then a break), your Linear issue with Start / Done, the latest GitHub Actions run per repo, and pull requests waiting for your review.",
+  "script": "work.py",
+  "env": { "PERCH_LINEAR_KEY": "", "PERCH_WORK_REPOS": "", "PERCH_WORK_QUIET": "1" },
+  "setup": "Linear: a personal API key (Linear › Settings › Security & access). Builds and reviews use the gh CLI you're signed in to; list repos as owner/repo, comma separated."
+}

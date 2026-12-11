@@ -296,6 +296,18 @@ heading = "Captures"           # optional
 Back on the "saved" card (6 seconds) takes the note out again. Quick notes always use the Car
 Thing's mics and Whisper on the Mac, whatever push-to-talk is set to.
 
+## Work
+
+![Work: a focus timer, a Linear issue, builds and reviews](docs/img/work.png)
+
+One screen for doing one thing (`modules/work`). A focus timer: turn the knob to set it, press to
+start or pause, tap the ring to reset; notifications drop to Important only during a block, then
+a break starts (5 minutes, every fourth 15). Your Linear issue next to it (in progress first):
+tap it for the list, to mark one In Progress or Done, or to open it on the Mac. Under them the
+latest GitHub Actions run of each repo you list (a banner when one breaks) and the pull requests
+waiting for your review, both through the `gh` CLI. Its options (a Linear API key, the repos) are
+on the Modules page of Perch for Mac.
+
 ## Deck
 
 ![The Deck: buttons for mic, media, a screenshot, the bots](docs/img/deck.png)
@@ -585,8 +597,6 @@ Next, in this order:
   (today's bars are animated, not measured)
 * **Overhaul mode** (later): one fully designed, not editable command-centre look for every
   screen, with heavy animation, inspired by 90s anime mecha interfaces (original art and names)
-* **Work mode**: a focus timer next to the one Linear issue you picked, an agent board,
-  meeting countdowns, voice capture into a daily note
 * **Gaming mode**: FPS and frame times, temperatures, ping and packet loss, Discord, and live
   data from games that publish it locally (CS2, Dota 2, League of Legends)
 * **An Easter egg game** for the knob: Breakout first, then a tube shooter
