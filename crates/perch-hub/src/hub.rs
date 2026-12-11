@@ -468,6 +468,14 @@ impl Hub {
             // "Open" on a notification from the device's Notification Center
             Msg::Decision(d) if d.id.starts_with("note:") => {
                 let id = &d.id["note:".len()..];
+                if d.via == "clear" {
+                    if id == "*" {
+                        self.recent.clear();
+                    } else {
+                        self.recent.retain(|n| n.id != id);
+                    }
+                    return;
+                }
                 let target = self.recent.iter().find(|n| n.id == id).map(|n| n.open.clone()).unwrap_or_default();
                 if d.via == "open" && !target.is_empty() {
                     if let Err(e) = crate::keys::open(&target) {

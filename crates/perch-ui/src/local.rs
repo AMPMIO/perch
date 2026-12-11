@@ -51,6 +51,11 @@ fn row(label: &str, sub: &str, value: String, tone: &str) -> Item {
     Item { label: label.into(), sub: sub.into(), value, tone: tone.into() }
 }
 
+/// Tell the hub a notification was cleared (`*` = all), so it isn't replayed later.
+fn cleared(id: &str) -> Out {
+    Out { to: None, msg: Msg::Decision(Decision { id: format!("note:{id}"), via: "clear".into(), ..Default::default() }) }
+}
+
 fn menu_screen(id: &str, title: &str, empty: &str) -> Screen {
     Screen {
         id: id.into(),
@@ -230,6 +235,7 @@ impl Ui {
                 self.inbox.clear();
                 self.flash = Some(("Cleared".into(), false, now));
                 self.refresh_inbox(now);
+                return vec![cleared("*")];
             }
         }
         Vec::new()
@@ -254,6 +260,7 @@ impl Ui {
             self.inbox.retain(|n| n.id != id);
             self.flash = Some(("Cleared".into(), false, now));
             self.refresh_inbox(now);
+            return vec![cleared(&id)];
         }
         Vec::new()
     }
@@ -389,5 +396,74 @@ impl Ui {
             Key::Tap(x, y) if y >= crate::render::HEADER_H => Some(tapped_row(self, x, y).map(|r| self.settings_select(r, now)).unwrap_or_default()),
             _ => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use perch_proto::Request;
+
+    fn note(id: &str, title: &str) -> Msg {
+        Msg::Notify(Notify { id: id.into(), title: title.into(), source: "homelab".into(), ..Default::default() })
+    }
+
+    #[test]
+    fn inbox_dnd_and_clear() {
+        let now = Instant::now();
+        let mut ui = Ui::new();
+        ui.apply(Msg::ScreenSet(Screen { id: "sysmon/main".into(), ..Default::default() }), 1, now);
+        ui.install_local(now);
+        ui.apply(note("a", "Backup done"), 1, now);
+        ui.apply(note("a", "Backup done"), 1, now); // replay: ignored
+        ui.apply(Msg::Notify(Notify { title: "Playing".into(), transient: true, ..Default::default() }), 1, now);
+        assert_eq!(ui.inbox.len(), 1);
+        assert!(ui.toast.is_some());
+        assert_eq!(ui.badge(), (0, 1));
+
+        // do not disturb: the question waits in the center, no popup, no banner
+        ui.set_prefs(&Settings { dnd: Some(true), ..Default::default() }, now);
+        ui.toast = None;
+        ui.apply(Msg::Request(Request { id: "q".into(), title: "Ship it?".into(), ..Default::default() }), 1, now);
+        ui.apply(note("b", "Disk warm"), 1, now);
+        assert!(ui.requests.is_empty() && ui.held.len() == 1 && ui.toast.is_none());
+        let rows = &ui.screens[INBOX].widgets[0].items;
+        assert_eq!(rows.len(), 4); // question, two notes, clear all
+        assert_eq!(rows[0].label, "Ship it?");
+
+        // opening the center marks everything read; the question still counts as waiting
+        ui.show(INBOX, 1, now);
+        assert_eq!(ui.badge(), (1, 0));
+
+        // dnd off: the held question pops up
+        ui.set_prefs(&Settings { dnd: Some(false), ..Default::default() }, now);
+        assert_eq!(ui.requests.len(), 1);
+        ui.key(Key::Back, now); // dismiss it
+
+        // clear all tells the hub
+        let last = ui.screens[INBOX].widgets[0].items.len() - 1;
+        for _ in 0..last {
+            ui.key(Key::Knob(1), now);
+        }
+        let out = ui.key(Key::Press, now);
+        assert!(ui.inbox.is_empty());
+        assert!(matches!(&out[..], [Out { msg: Msg::Decision(d), .. }] if d.id == "note:*" && d.via == "clear"));
+    }
+
+    #[test]
+    fn settings_screen_brightness() {
+        let now = Instant::now();
+        let mut ui = Ui::new();
+        ui.install_local(now);
+        ui.show(SETTINGS, 1, now);
+        assert!(ui.prefs.auto_brightness);
+        ui.key(Key::Press, now); // brightness row: switch to manual + edit
+        assert!(!ui.prefs.auto_brightness && ui.editing);
+        let b = ui.prefs.brightness;
+        ui.key(Key::Knob(-1), now);
+        assert_eq!(ui.prefs.brightness, b - 5);
+        ui.key(Key::Back, now); // done editing, still on Settings
+        assert!(!ui.editing && ui.current.as_deref() == Some(SETTINGS));
+        assert!(ui.prefs_dirty);
     }
 }

@@ -34,7 +34,7 @@ case "$1" in
     echo "perchd up (adb forward tcp:7777 -> device:7777)"
     ;;
   down)
-    "$ADB" shell 'killall perchd 2>/dev/null; sleep 0.5; /etc/init.d/S51Weston start; sleep 2; supervisorctl start chromium superbird'
+    "$ADB" shell 'killall perchd 2>/dev/null; sleep 0.5; /etc/init.d/S51Weston start; sleep 2; supervisorctl start chromium superbird backlight'
     echo "stock UI restored"
     ;;
   shot)
@@ -71,7 +71,7 @@ case "$1" in
       [ -f /etc/init.d/off.S51Weston ] && mv /etc/init.d/off.S51Weston /etc/init.d/S51Weston || true
       rm -f /etc/supervisor.d/perchd.conf /usr/bin/perchd
       sync'
-    "$ADB" shell 'supervisorctl stop perchd >/dev/null 2>&1; supervisorctl reread >/dev/null; supervisorctl update >/dev/null; /etc/init.d/S51Weston start; sleep 2; supervisorctl start chromium superbird'
+    "$ADB" shell 'supervisorctl stop perchd >/dev/null 2>&1; supervisorctl reread >/dev/null; supervisorctl update >/dev/null; /etc/init.d/S51Weston start; sleep 2; supervisorctl start chromium superbird backlight'
     echo "stock boot UI restored"
     ;;
   log) "$ADB" shell 'tail -n 50 -f /tmp/perchd.log /var/log/perchd.log 2>/dev/null' ;;
