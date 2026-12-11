@@ -1,0 +1,27 @@
+// perch-sim script: the Notification Center and Settings screens (docs/img/inbox.png, settings.png)
+{"type":"hello","v":1,"role":"hub","name":"perch-hub","epoch":1797010000,"tz_offset_min":60}
+{"type":"screen.set","id":"sysmon/main","title":"studio mac","cols":3,"rows":2,"widgets":[{"id":"cpu","kind":"gauge","label":"CPU","value":0.31,"text":"31%"}]}
+{"type":"sim.local"}
+{"type":"notify","id":"n1","source":"backups","title":"Offsite sync finished","detail":"412 GB, 3h 12m","tone":"ok","at":1797002800,"quiet":true}
+{"type":"notify","id":"n2","source":"homelab","title":"Disk 4 is getting warm","detail":"52°C on the NAS, fans at 80%","tone":"warn","at":1797008200,"quiet":true}
+{"type":"notify","id":"n3","source":"claude-code","title":"Claude finished · perch","detail":"Notification Center and device settings are in","tone":"ok","at":1797009700}
+{"type":"sim.wait","secs":6}
+{"type":"request","id":"q1","source":"Herdr · front desk","title":"Ship the hotfix to production?","detail":"Tests pass on staging.","options":["Ship it","Wait"]}
+{"type":"sim.key","key":"preset","value":3}
+{"type":"sim.wait","secs":120}
+{"type":"sim.render","out":"out/header-badge.png"}
+{"type":"sim.show","id":"device/inbox"}
+{"type":"sim.render","out":"out/inbox.png"}
+{"type":"sim.key","key":"knob","value":1}
+{"type":"sim.key","key":"knob","value":1}
+{"type":"sim.key","key":"press"}
+{"type":"sim.wait","secs":0.5}
+{"type":"sim.render","out":"out/inbox-detail.png"}
+{"type":"sim.key","key":"back"}
+{"type":"sim.wait","secs":1}
+{"type":"sim.show","id":"device/settings"}
+{"type":"sim.key","key":"press"}
+{"type":"sim.key","key":"knob","value":-1}
+{"type":"sim.key","key":"knob","value":-1}
+{"type":"sim.key","key":"knob","value":-1}
+{"type":"sim.render","out":"out/settings.png"}

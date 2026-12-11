@@ -5,7 +5,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};
 
-use perch_proto::{Decision, Input, Msg, Notify, Request, Screen};
+use perch_proto::{Decision, Input, Msg, Notify, Request, Screen, Settings};
 
 use crate::images::Images;
 use crate::render::{layout, menu_geom, menu_top, np_zones, request_buttons};
@@ -40,6 +40,81 @@ pub struct Pending {
     pub req: Request,
     pub origin: u64,
     pub at: Instant,
+}
+
+/// `origin` of popups the device opens itself (a notification opened from the center).
+pub const LOCAL: u64 = u64::MAX;
+/// The device's own screens.
+pub const INBOX: &str = "device/inbox";
+pub const SETTINGS: &str = "device/settings";
+
+/// A notification kept in the Notification Center.
+#[derive(Clone, Debug)]
+pub struct Note {
+    pub id: String,
+    pub n: Notify,
+    pub at: Instant,
+    pub read: bool,
+}
+
+/// Device preferences: the concrete form of `perch_proto::Settings`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Prefs {
+    pub brightness: u8,
+    pub auto_brightness: bool,
+    pub dim_after_min: u32,
+    pub off_after_min: u32,
+    pub dnd: bool,
+    pub center: bool,
+    pub knob_reverse: bool,
+}
+
+impl Default for Prefs {
+    fn default() -> Self {
+        // the stock behaviour: light sensor on, nothing dims or sleeps
+        Prefs { brightness: 80, auto_brightness: true, dim_after_min: 0, off_after_min: 0, dnd: false, center: true, knob_reverse: false }
+    }
+}
+
+impl Prefs {
+    /// Take whatever `s` sets. Returns true when something changed.
+    pub fn merge(&mut self, s: &Settings) -> bool {
+        let before = self.clone();
+        if let Some(v) = s.brightness {
+            self.brightness = v.clamp(5, 100);
+        }
+        if let Some(v) = s.auto_brightness {
+            self.auto_brightness = v;
+        }
+        if let Some(v) = s.dim_after_min {
+            self.dim_after_min = v.min(24 * 60);
+        }
+        if let Some(v) = s.off_after_min {
+            self.off_after_min = v.min(24 * 60);
+        }
+        if let Some(v) = s.dnd {
+            self.dnd = v;
+        }
+        if let Some(v) = s.center {
+            self.center = v;
+        }
+        if let Some(v) = s.knob_reverse {
+            self.knob_reverse = v;
+        }
+        *self != before
+    }
+
+    pub fn to_settings(&self) -> Settings {
+        Settings {
+            brightness: Some(self.brightness),
+            auto_brightness: Some(self.auto_brightness),
+            dim_after_min: Some(self.dim_after_min),
+            off_after_min: Some(self.off_after_min),
+            dnd: Some(self.dnd),
+            center: Some(self.center),
+            knob_reverse: Some(self.knob_reverse),
+        }
+    }
 }
 
 /// Animation clock for a widget's `value` (and `level`).
@@ -83,7 +158,7 @@ pub struct Ui {
     pub theme: Theme,
     pub screens: HashMap<String, Screen>,
     pub tweens: HashMap<(String, String), Tween>,
-    arrival: Vec<String>,
+    pub(crate) arrival: Vec<String>,
     pub order: Vec<String>,
     pub presets: Vec<String>,
     pub current: Option<String>,
@@ -114,6 +189,23 @@ pub struct Ui {
     pub reply: Option<(String, Instant)>,
     /// Popups put off with "Later", and when they come back.
     pub snoozed: Vec<(Pending, Instant)>,
+    /// Notification Center: newest first.
+    pub inbox: VecDeque<Note>,
+    /// Questions that arrived during do-not-disturb; they wait in the center.
+    pub held: Vec<Pending>,
+    pub prefs: Prefs,
+    /// Preferences changed since the device last saved / reported them.
+    pub prefs_dirty: bool,
+    /// Last touch, button or popup: drives dim / screen off when idle.
+    pub last_active: Instant,
+    /// Settings: the knob is adjusting brightness.
+    pub editing: bool,
+    /// Settings: the About row (the device fills it in: temperature, uptime...).
+    pub about: String,
+    /// Settings: "Restart Perch" was chosen.
+    pub want_restart: bool,
+    pub(crate) inbox_at: Instant,
+    pub(crate) note_seq: u64,
     seq: u64,
 }
 
@@ -173,6 +265,16 @@ impl Ui {
             rmax: std::cell::Cell::new(0.0),
             reply: None,
             snoozed: Vec::new(),
+            inbox: VecDeque::new(),
+            held: Vec::new(),
+            prefs: Prefs::default(),
+            prefs_dirty: false,
+            last_active: Instant::now(),
+            editing: false,
+            about: String::new(),
+            want_restart: false,
+            inbox_at: Instant::now(),
+            note_seq: 0,
             seq: 0,
         }
     }
@@ -422,26 +524,29 @@ impl Ui {
                     self.seq += 1;
                     r.id = format!("r{}", self.seq);
                 }
-                if self.requests.is_empty() {
-                    self.reset_popup();
+                if self.prefs.dnd && self.prefs.center {
+                    self.held.push(Pending { req: r, origin, at: now });
+                    self.refresh_inbox(now);
+                } else {
+                    if self.requests.is_empty() {
+                        self.reset_popup();
+                    }
+                    self.requests.push_back(Pending { req: r, origin, at: now });
+                    self.last_active = now;
                 }
-                self.requests.push_back(Pending { req: r, origin, at: now });
             }
             Msg::Cancel { id } => {
                 let was_front = self.requests.front().is_some_and(|p| p.req.id == id);
                 self.requests.retain(|p| p.req.id != id);
                 self.snoozed.retain(|(p, _)| p.req.id != id);
+                self.held.retain(|p| p.req.id != id);
                 if was_front {
                     self.reset_popup();
                 }
+                self.refresh_inbox(now);
             }
-            Msg::Notify(n) => {
-                // a module's answer to something said replaces the transcript bubble
-                if matches!(self.voice, Some(VoiceUi::Heard { .. })) {
-                    self.voice = None;
-                }
-                self.toast = Some((n, now));
-            }
+            Msg::Notify(n) => self.add_note(n, now),
+            Msg::Settings(st) => self.set_prefs(&st, now),
             Msg::Voice(v) if !v.request.is_empty() && v.error.is_empty() => {
                 if self.requests.front().is_some_and(|p| p.req.id == v.request) && !v.text.is_empty() {
                     self.reply = Some((v.text, now));
@@ -467,7 +572,8 @@ impl Ui {
         self.tweens.retain(|(s, _), _| s.starts_with("device/"));
         self.menus.retain(|(s, _), _| s.starts_with("device/"));
         self.back_to = None;
-        self.requests.clear();
+        self.requests.retain(|p| p.origin == LOCAL);
+        self.held.clear();
         self.sel = 0;
         self.order.clear();
         self.presets.clear();
@@ -481,9 +587,11 @@ impl Ui {
         let was_front = self.requests.front().is_some_and(|p| p.origin == origin);
         self.requests.retain(|p| p.origin != origin);
         self.snoozed.retain(|(p, _)| p.origin != origin);
+        self.held.retain(|p| p.origin != origin);
         if was_front {
             self.reset_popup();
         }
+        self.refresh_inbox(Instant::now());
     }
 
     /// Expire toasts, bring back snoozed popups, send replies whose preview ran out.
@@ -496,12 +604,22 @@ impl Ui {
             }
         }
         let due: Vec<usize> = self.snoozed.iter().enumerate().filter(|(_, (_, t))| now >= *t).map(|(i, _)| i).collect();
+        let any_due = !due.is_empty();
         for i in due.into_iter().rev() {
             let (p, _) = self.snoozed.remove(i);
+            if self.prefs.dnd && self.prefs.center {
+                self.held.push(Pending { at: now, ..p });
+                continue;
+            }
             if self.requests.is_empty() {
                 self.reset_popup();
             }
             self.requests.push_back(Pending { at: now, ..p });
+            self.last_active = now;
+        }
+        // ages ("3m") and snooze countdowns on the Notification Center
+        if any_due || (self.current.as_deref() == Some(INBOX) && now.saturating_duration_since(self.inbox_at) >= Duration::from_secs(20)) {
+            self.refresh_inbox(now);
         }
         if let Some((n, at)) = &self.toast {
             let ttl = n.ttl_s.unwrap_or(5.0).clamp(1.0, 60.0);
@@ -520,7 +638,7 @@ impl Ui {
         out
     }
 
-    fn reset_popup(&mut self) {
+    pub(crate) fn reset_popup(&mut self) {
         self.sel = 0;
         self.sel_on = false;
         self.rscroll = 0.0;
@@ -536,7 +654,14 @@ impl Ui {
         if self.is_hidden(id) && !self.current.as_deref().is_some_and(|c| self.is_hidden(c)) {
             self.back_to = self.current.clone();
         }
+        if self.editing {
+            self.editing = false;
+            self.refresh_settings();
+        }
         self.current = Some(id.to_string());
+        if id == INBOX {
+            self.mark_read(now);
+        }
         self.nav_at = Some(now);
         self.nav_dir = dir;
         vec![Out { to: None, msg: Msg::Visible { screen: id.to_string() } }]
@@ -556,10 +681,24 @@ impl Ui {
     // ------------------------------------------------------------ keys
 
     pub fn key(&mut self, k: Key, now: Instant) -> Vec<Out> {
+        self.last_active = now;
+        let k = match k {
+            Key::Knob(d) if self.prefs.knob_reverse => Key::Knob(-d),
+            k => k,
+        };
         if !self.requests.is_empty() {
             return self.request_key(k, now);
         }
         let cur = self.current.clone().unwrap_or_default();
+        if let Some(out) = self.local_key(&cur, k, now) {
+            return out;
+        }
+        // the badge corner of the header opens the Notification Center
+        if let Key::Tap(x, y) = k {
+            if y < crate::render::HEADER_H && x > 360.0 && self.prefs.center && cur != INBOX {
+                return self.show(INBOX, 1, now);
+            }
+        }
         let (capture, knob_nav, menu) = match self.screens.get(&cur) {
             Some(s) => (
                 s.knob == "capture",
@@ -636,7 +775,7 @@ impl Ui {
         self.menus.insert((screen.to_string(), menu.to_string()), Menu { sel, top });
     }
 
-    fn tap(&mut self, cur: &str, x: f32, y: f32) -> Vec<Out> {
+    pub(crate) fn tap(&mut self, cur: &str, x: f32, y: f32) -> Vec<Out> {
         let inside = |r: &[f32; 4]| x >= r[0] && x <= r[0] + r[2] && y >= r[1] && y <= r[1] + r[3];
         let Some(s) = self.screens.get(cur) else { return Vec::new() };
         let Some((i, r)) = layout(s, &self.theme).into_iter().find(|(_, r)| inside(r)) else { return Vec::new() };
@@ -727,6 +866,7 @@ impl Ui {
             }
             Key::Back | Key::Preset(1) => self.close_popup("dismiss", "", now),
             Key::Preset(2) => self.close_popup("open", "", now),
+            Key::Preset(3) if self.requests.front().is_some_and(|p| p.origin == LOCAL) => Vec::new(),
             Key::Preset(3) => {
                 if let Some(p) = self.requests.pop_front() {
                     self.snoozed.push((p, now + Duration::from_secs(SNOOZE_SECS)));
@@ -775,6 +915,10 @@ impl Ui {
         let opts = p.req.options_or_default();
         let idx = idx.min(opts.len() - 1);
         let choice = opts[idx].clone();
+        if p.origin == LOCAL {
+            self.reset_popup();
+            return self.local_decision(p, &choice, via, now);
+        }
         self.flash = Some((choice.clone(), is_negative(&choice), now));
         self.reset_popup();
         vec![Out { to: Some(p.origin), msg: Msg::Decision(Decision { id: p.req.id, choice, index: idx, via: via.into(), text: String::new() }) }]
@@ -784,6 +928,10 @@ impl Ui {
     /// (bring the asking app forward). The requester hears about it either way.
     fn close_popup(&mut self, via: &str, text: &str, now: Instant) -> Vec<Out> {
         let Some(p) = self.requests.pop_front() else { return Vec::new() };
+        if p.origin == LOCAL {
+            self.reset_popup();
+            return self.local_decision(p, "", via, now);
+        }
         self.flash = Some((if via == "open" { "Opening".into() } else { "Dismissed".into() }, false, now));
         self.reset_popup();
         vec![Out { to: Some(p.origin), msg: Msg::Decision(Decision { id: p.req.id, choice: String::new(), index: 0, via: via.into(), text: text.into() }) }]

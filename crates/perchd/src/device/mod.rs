@@ -1,5 +1,6 @@
 //! perchd on the device: display + input + protocol server around a perch_ui::Ui.
 
+mod backlight;
 mod display;
 mod input;
 mod net;
@@ -13,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use base64::Engine;
 use perch_proto::{Audio, Msg, Patch, Screen, Widget, DEVICE_PORT};
-use perch_ui::state::VoiceUi;
+use perch_ui::state::{VoiceUi, SETTINGS};
 use perch_ui::{Anim, Key, Renderer, Ui, H, W};
 use serde_json::json;
 use tiny_skia::Pixmap;
@@ -141,6 +142,14 @@ impl Stats {
     }
 }
 
+/// The Settings screen's About line.
+fn about(hub: bool) -> String {
+    let temp = read_num("/sys/class/thermal/thermal_zone0/temp").map(|v| v / 1000.0).unwrap_or(0.0);
+    let up = std::fs::read_to_string("/proc/uptime").ok().and_then(|s| s.split_whitespace().next()?.parse::<f64>().ok()).unwrap_or(0.0) as u64;
+    let lux = read_num("/sys/bus/iio/devices/iio:device0/in_illuminance0_input").unwrap_or(0.0);
+    format!("SoC {temp:.0}°C · up {}h {:02}m · {lux:.0} lux · hub {}", up / 3600, (up / 60) % 60, if hub { "connected" } else { "not connected" })
+}
+
 // ---------------------------------------------------------------- main loop
 
 fn run(rot: u32, port: u16) -> R<()> {
@@ -155,6 +164,23 @@ fn run(rot: u32, port: u16) -> R<()> {
 
     let mut stats = Stats { cpu_prev: (0, 0), frames: Vec::new() };
     ui.apply(Msg::ScreenSet(Stats::screen()), 0, Instant::now());
+    ui.install_local(Instant::now());
+    // saved preferences; the first time, start from what the panel shows now
+    match backlight::load() {
+        Some(s) => ui.set_prefs(&s, Instant::now()),
+        None => {
+            if let Some(r) = backlight::read_raw() {
+                ui.prefs.brightness = backlight::pct_from_raw(r);
+                ui.refresh_settings();
+            }
+        }
+    }
+    ui.prefs_dirty = false;
+    ui.last_active = Instant::now();
+    let mut bl = backlight::Backlight::new();
+    let mut save_due: Option<Instant> = None;
+    // after waking the screen, swallow the touch / press that woke it
+    let mut wake_guard: Option<Instant> = None;
     let mut hubs: HashSet<u64> = HashSet::new();
     let mut last_stats = Instant::now().checked_sub(Duration::from_secs(5)).unwrap_or_else(Instant::now);
     let mut last_draw = Instant::now().checked_sub(Duration::from_secs(5)).unwrap_or_else(Instant::now);
@@ -175,8 +201,21 @@ fn run(rot: u32, port: u16) -> R<()> {
             wait = wait.min(Duration::from_millis(25));
         }
         let mut dirty = false;
+        let screen_off = bl.level == backlight::Level::Off;
         let mut handle = |ev: Ev, ui: &mut Ui, dirty: &mut bool| {
             let now = Instant::now();
+            if matches!(ev, Ev::Key(_) | Ev::Touch(_) | Ev::Back(_)) {
+                if screen_off && wake_guard.is_none() {
+                    wake_guard = Some(now + Duration::from_millis(600));
+                }
+                ui.last_active = now;
+                if wake_guard.is_some_and(|g| now < g) {
+                    ui.touch = None;
+                    *dirty = true;
+                    return;
+                }
+                wake_guard = None;
+            }
             let outs = match ev {
                 Ev::Key(k) => {
                     eprintln!("perchd: input {k:?} on {}", ui.current.as_deref().unwrap_or("-"));
@@ -213,12 +252,16 @@ fn run(rot: u32, port: u16) -> R<()> {
                     Vec::new()
                 }
                 Ev::Msg { conn, msg } => {
-                    if let Msg::Hello(h) = &msg {
-                        if h.role == "hub" {
-                            hubs.insert(conn);
-                        }
+                    let hub_hello = matches!(&msg, Msg::Hello(h) if h.role == "hub");
+                    if hub_hello {
+                        hubs.insert(conn);
                     }
-                    ui.apply(msg, conn, now)
+                    let mut outs = ui.apply(msg, conn, now);
+                    if hub_hello {
+                        // the hub keeps the device's preferences for the Mac app
+                        outs.push(perch_ui::Out { to: Some(conn), msg: Msg::Settings(ui.prefs.to_settings()) });
+                    }
+                    outs
                 }
                 Ev::Closed { conn } => {
                     ui.peer_closed(conn);
@@ -258,9 +301,38 @@ fn run(rot: u32, port: u16) -> R<()> {
             if ui.current.as_deref() == Some(DEV) {
                 dirty = true;
             }
+            ui.about = about(ui.hub);
+            if ui.current.as_deref() == Some(SETTINGS) {
+                ui.refresh_settings();
+                dirty = true;
+            }
         }
         for o in ui.tick(now) {
             peers.send(o.to, &o.msg);
+        }
+
+        // preferences: report to the hub now, save a moment later (the knob makes many changes)
+        if ui.prefs_dirty {
+            ui.prefs_dirty = false;
+            save_due = Some(now + Duration::from_millis(1500));
+            let m = Msg::Settings(ui.prefs.to_settings());
+            for h in hubs.iter() {
+                peers.send(Some(*h), &m);
+            }
+            dirty = true;
+        }
+        if save_due.is_some_and(|t| now >= t) {
+            save_due = None;
+            backlight::save(&ui.prefs.to_settings());
+        }
+        let was_off = bl.level == backlight::Level::Off;
+        bl.apply(&ui.prefs, backlight::level_for(&ui.prefs, now.saturating_duration_since(ui.last_active)), now);
+        if was_off && bl.level != backlight::Level::Off {
+            dirty = true;
+        }
+        if bl.level == backlight::Level::Off && !ui.want_restart {
+            // nothing to look at: skip drawing until something wakes the screen
+            continue;
         }
         if dirty || anim || now.saturating_duration_since(last_draw) >= interval {
             last_draw = now;
@@ -271,6 +343,16 @@ fn run(rot: u32, port: u16) -> R<()> {
             stats.frames.push(cost);
             if stats.frames.len() > 40 {
                 stats.frames.remove(0);
+            }
+            if ui.want_restart {
+                // the "Restarting" frame is up; supervisord starts us again
+                if let Some(t) = save_due {
+                    let _ = t;
+                    backlight::save(&ui.prefs.to_settings());
+                }
+                thread::sleep(Duration::from_millis(400));
+                eprintln!("perchd: restart requested from Settings");
+                std::process::exit(0);
             }
             if ui.want_screenshot {
                 ui.want_screenshot = false;

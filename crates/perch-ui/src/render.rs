@@ -169,13 +169,41 @@ fn header(f: &mut Fonts, ui: &Ui, pm: &mut Pixmap, now: Instant) {
         }
         right -= n as f32 * 14.0 + 14.0;
     }
-    if !ui.requests.is_empty() {
-        let s = format!("{}", ui.requests.len());
-        let w = f.width(BOLD, 14.0, &s) + 18.0;
-        fill_rrect(pm, right - w, 13.0, w, 24.0, 12.0, t.accent, 255);
-        f.centered(pm, BOLD, 14.0, &s, right - w / 2.0, 30.0, t.bg);
+    // Notification Center badge: accent when questions are waiting, quiet for unread news
+    let (waiting, unread) = ui.badge();
+    if ui.prefs.center && waiting + unread > 0 {
+        let s = format!("{}", waiting + unread);
+        let w = f.width(BOLD, 14.0, &s) + 34.0;
+        let (bg, fg) = if waiting > 0 { (t.accent, t.bg) } else { (t.raised, t.text) };
+        fill_rrect(pm, right - w, 13.0, w, 24.0, 12.0, bg, 255);
+        bell(pm, right - w + 13.0, 25.0, fg);
+        f.draw(pm, BOLD, 14.0, &s, right - w + 22.0, 30.0, fg);
+        right -= w + 12.0;
+    }
+    if ui.prefs.dnd {
+        // crescent moon
+        circle(pm, right - 10.0, 25.0, 8.0, t.dim, 255);
+        circle(pm, right - 6.0, 21.5, 7.0, t.bg, 255);
     }
     rect(pm, 0.0, HEADER_H - 1.0, W as f32, 1.0, t.line, 255);
+}
+
+/// A small bell for the notification badge.
+fn bell(pm: &mut Pixmap, cx: f32, cy: f32, c: Rgb) {
+    let mut pb = tiny_skia::PathBuilder::new();
+    pb.move_to(cx - 5.0, cy + 3.0);
+    pb.line_to(cx - 4.0, cy - 2.0);
+    pb.quad_to(cx - 4.0, cy - 6.5, cx, cy - 6.5);
+    pb.quad_to(cx + 4.0, cy - 6.5, cx + 4.0, cy - 2.0);
+    pb.line_to(cx + 5.0, cy + 3.0);
+    pb.close();
+    if let Some(path) = pb.finish() {
+        let mut paint = tiny_skia::Paint::default();
+        paint.set_color_rgba8(c[0], c[1], c[2], 255);
+        paint.anti_alias = true;
+        pm.fill_path(&path, &paint, tiny_skia::FillRule::Winding, Transform::identity(), None);
+    }
+    circle(pm, cx, cy + 5.0, 1.8, c, 255);
 }
 
 fn empty_state(f: &mut Fonts, ui: &Ui, pm: &mut Pixmap, now: Instant) {
@@ -209,10 +237,13 @@ fn request_modal(f: &mut Fonts, ui: &Ui, pm: &mut Pixmap, now: Instant) {
 
     // the four top buttons, labelled right under them
     rect(pm, 0.0, 0.0, W as f32, HEADER_H, t.bg, 255);
-    let labels = ["Dismiss", "Open", "Later", if ui.requests.len() > 1 { "Next" } else { "—" }];
+    // a notification opened from the center has no "Later": it's already waiting there
+    let local = p.origin == crate::state::LOCAL;
+    let labels = [if local { "Back" } else { "Dismiss" }, "Open", if local { "—" } else { "Later" }, if ui.requests.len() > 1 { "Next" } else { "—" }];
     for (i, (r, l)) in preset_chips().iter().zip(labels).enumerate() {
         let enabled = match i {
             1 => !p.req.open.is_empty(),
+            2 => !local,
             3 => ui.requests.len() > 1,
             _ => true,
         };

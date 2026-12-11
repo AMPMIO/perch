@@ -43,6 +43,12 @@ fn main() {
         let ty = v.get("type").and_then(Value::as_str).unwrap_or("");
         match ty {
             "sim.wait" => now += Duration::from_secs_f64(v.get("secs").and_then(Value::as_f64).unwrap_or(1.0)),
+            // the device's own Notification Center and Settings screens
+            "sim.local" => ui.install_local(now),
+            "sim.show" => {
+                let _ = ui.show(v.get("id").and_then(Value::as_str).unwrap_or(""), 1, now);
+                ui.nav_at = None;
+            }
             "sim.key" => {
                 let val = v.get("value").and_then(Value::as_f64).unwrap_or(0.0);
                 let key = match v.get("key").and_then(Value::as_str).unwrap_or("") {
