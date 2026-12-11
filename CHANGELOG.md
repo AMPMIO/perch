@@ -74,9 +74,9 @@ commits that shipped them.
   fill the Notification Center.
 
 ### Fixed
-- Brightness ran backwards: the Car Thing's panel takes 0 as full brightness and 255 as dark,
-  so 95% looked dark, 5% brightest, and dim-when-idle and screen-off made it brighter. The
-  scale is flipped.
+- Brightness ran backwards: the Car Thing's panel takes 1 as full brightness and 255 as nearly
+  dark (0 switches the backlight off), so 95% looked dark, 5% brightest, and dim-when-idle and
+  screen-off made it brighter. The scale is flipped, 100% is 1, and Off is 0.
 - Automatic brightness turned the screen almost off in a dim room (the stock light-sensor
   service on this panel). Automatic is now Perch's own, from the same sensor: 30% in the dark,
   full brightness in daylight, gliding between readings. perchd keeps the stock service stopped.
