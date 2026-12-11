@@ -490,8 +490,43 @@ pages.voice = async () => {
 };
 
 // ------------------------------------------------------------------ appearance
+// Brightness, idle dimming and knob direction on the Car Thing.
+function displaySettings(d) {
+  const card = h('div', { class: 'card', style: { maxWidth: '700px', marginTop: '16px' } }, h('h2', {}, 'Car Thing display'));
+  if (!d) {
+    card.append(h('p', { class: 'small' }, 'Connect the Car Thing (and update Perch on it from Device setup) to change brightness and idle behaviour.'));
+    return card;
+  }
+  const pct = h('span', { class: 'muted' }, d.auto_brightness ? 'Auto' : `${d.brightness}%`);
+  const slider = h('input', { type: 'range', min: 5, max: 100, step: 5, value: d.brightness || 80, style: { flex: '1', accentColor: 'var(--accent)' } });
+  let t = null;
+  slider.addEventListener('input', () => {
+    pct.textContent = `${slider.value}%`;
+    autoSw.querySelector('input') && (autoSw.querySelector('input').checked = false);
+    clearTimeout(t);
+    t = setTimeout(() => setDevice({ brightness: +slider.value, auto_brightness: false }), 120);
+  });
+  const autoSw = sw(!!d.auto_brightness, (on) => { pct.textContent = on ? 'Auto' : `${slider.value}%`; setDevice({ auto_brightness: on }, on ? 'Light sensor on' : 'Light sensor off'); });
+  const pick = (key, opts, cur) => {
+    const s = h('select', {}, opts.map(([v, l]) => h('option', { value: v }, l)));
+    s.value = String(cur || 0);
+    s.addEventListener('change', () => setDevice({ [key]: +s.value }, 'Saved'));
+    return s;
+  };
+  card.append(
+    h('div', { class: 'row' }, h('b', { style: { width: '170px' } }, 'Brightness'), slider, h('span', { style: { width: '48px', textAlign: 'right' } }, pct)),
+    h('label', { class: 'row muted', style: { marginTop: '8px' } }, autoSw, 'Automatic (the Car Thing’s light sensor)'),
+    h('div', { class: 'spread', style: { marginTop: '10px' } }, h('span', {}, 'Dim when idle'),
+      pick('dim_after_min', [[0, 'Never'], [1, 'After 1 min'], [5, 'After 5 min'], [15, 'After 15 min'], [30, 'After 30 min']], d.dim_after_min)),
+    h('div', { class: 'spread', style: { marginTop: '8px' } }, h('span', {}, 'Screen off when idle'),
+      pick('off_after_min', [[0, 'Never'], [15, 'After 15 min'], [30, 'After 30 min'], [60, 'After 1 hour'], [120, 'After 2 hours']], d.off_after_min)),
+    h('label', { class: 'row muted', style: { marginTop: '10px' } }, sw(!!d.knob_reverse, (on) => setDevice({ knob_reverse: on }, 'Saved')), 'Reverse the knob'));
+  return card;
+}
+
 pages.appearance = async () => {
   const st = await invoke('settings');
+  const displayCard = displaySettings(await deviceSettings());
   const { wrap, img } = deviceFrame(0.6);
   const colours = ['#FFA838', '#1ED760', '#5AC8FA', '#BF5AF2', '#FF5A6E', '#FFD60A', '#64D2FF', '#EEEEF4'];
   const sw_ = h('div', { class: 'swatches' });
@@ -511,10 +546,46 @@ pages.appearance = async () => {
         h('div', { class: 'card' }, h('h2', {}, 'Knob zone'),
           h('p', {}, 'The knob covers part of the screen’s top-right corner. Perch keeps everything readable out of it. Show the zone in previews:'),
           sw(outline(), (on) => localStorage.setItem('perch.outline', on ? '1' : '0'))),
-        h('div', { class: 'card' }, h('h2', {}, 'Retro skins'), h('p', {}, 'Use a classic .wsz skin for the retro player.'), h('button', { onclick: () => go('skins') }, 'Skins…')))));
+        h('div', { class: 'card' }, h('h2', {}, 'Retro skins'), h('p', {}, 'Use a classic .wsz skin for the retro player.'), h('button', { onclick: () => go('skins') }, 'Skins…')))),
+    displayCard);
   const refresh = async () => { try { img.src = await invoke('live', { outline: outline() }); } catch (e) {} };
   refresh();
   every(1500, refresh);
+};
+
+// ------------------------------------------------------------------ notifications
+// Settings on the Car Thing itself (brightness, idle, do not disturb...), relayed by the hub.
+async function deviceSettings() {
+  try { return await invoke('device_settings'); } catch (e) { return null; }
+}
+const setDevice = (patch, msg) => attempt(() => invoke('set_device_settings', { settings: patch }), msg);
+
+pages.notifications = async () => {
+  main.append(h('h1', {}, 'Notifications'), h('p', { class: 'lede' },
+    'Notifications from modules, scripts and agents show as a banner on the Car Thing and wait in its Notification Center. Questions you put off with “Later” wait there too.'));
+  const box = h('div', { class: 'grid2' });
+  main.append(box);
+  const draw = async () => {
+    const [n, d] = await Promise.all([invoke('notifications'), deviceSettings()]);
+    box.innerHTML = '';
+    const line = (label, note, on, onchange) => h('div', { class: 'spread', style: { margin: '10px 0' } },
+      h('div', {}, h('b', {}, label), h('div', { class: 'small muted' }, note)), sw(on, onchange));
+    const saveHub = (patch, msg) => attempt(() => invoke('set_notifications', { settings: Object.assign({}, n, patch) }), msg).then(draw);
+    box.append(h('div', { class: 'card' }, h('h2', {}, 'On this Mac'),
+      line('Notifications', 'From modules, scripts and perch notify. Off: the hub drops them.', n.enabled, (on) => saveHub({ enabled: on }, on ? 'Notifications on' : 'Notifications off')),
+      line('Agent questions', 'Popups from Claude, Herdr and other agents. Off: they ask on the computer as usual.', n.requests, (on) => saveHub({ requests: on }, on ? 'Agent questions on' : 'Agent questions off')),
+      h('div', { class: 'row', style: { marginTop: '12px' } }, h('button', { onclick: () => attempt(() => invoke('test_note'), 'Sent') }, 'Send a test notification'))));
+    box.append(h('div', { class: 'card' }, h('h2', {}, 'On the Car Thing'),
+      d ? [
+        line('Do not disturb', 'No banners; agent questions wait in the Notification Center (moon in the header).', !!d.dnd, (on) => setDevice({ dnd: on }, on ? 'Do not disturb on' : 'Do not disturb off').then(() => setTimeout(draw, 400))),
+        line('Notification Center', 'The Notifications screen and the badge in the header. Tap the badge to open it.', d.center !== false, (on) => setDevice({ center: on }, on ? 'Notification Center on' : 'Notification Center off').then(() => setTimeout(draw, 400))),
+        h('p', { class: 'small' }, 'Also on the device: Settings is the last screen (turn the knob left from the first one).'),
+      ] : h('p', { class: 'small' }, 'Connect the Car Thing (and update Perch on it from Device setup) to change these.')));
+    box.append(h('div', { class: 'card' }, h('h2', {}, 'From scripts'),
+      h('pre', { class: 'log' }, 'perch notify "Backup finished" -d "412 GB" --tone ok\nperch notify "Disk 4 is warm" --tone warn --open https://nas.local\nperch settings --dnd on      # quiet hours from cron\nperch show inbox'),
+      h('p', { class: 'small' }, 'perch is sdk/python/perch_cli.py in the Perch folder; alias it in your shell.')));
+  };
+  await draw();
 };
 
 // ------------------------------------------------------------------ skins

@@ -111,6 +111,27 @@ pub fn set_voice(v: &VoiceSettings) -> Result<(), String> {
     write(&doc)
 }
 
+/// `[notifications]` in hub.toml: the hub-wide switches.
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+pub struct NotifSettings {
+    pub enabled: bool,
+    pub requests: bool,
+}
+
+pub fn notifications() -> NotifSettings {
+    let doc = read();
+    let b = |k: &str| doc.get("notifications").and_then(|t| t.get(k)).and_then(Item::as_bool).unwrap_or(true);
+    NotifSettings { enabled: b("enabled"), requests: b("requests") }
+}
+
+pub fn set_notifications(n: &NotifSettings) -> Result<(), String> {
+    let mut doc = read();
+    let t = table(&mut doc, "notifications");
+    t["enabled"] = value(n.enabled);
+    t["requests"] = value(n.requests);
+    write(&doc)
+}
+
 /// Dictation apps installed on this Mac, and whether they're running.
 pub fn dictation_apps() -> Vec<(String, bool)> {
     let mut out = Vec::new();

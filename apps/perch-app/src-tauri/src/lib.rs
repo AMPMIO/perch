@@ -185,6 +185,39 @@ struct VoiceSetup {
 }
 
 #[tauri::command(async)]
+fn notifications() -> config::NotifSettings {
+    config::notifications()
+}
+
+#[tauri::command(async)]
+fn set_notifications(settings: config::NotifSettings) -> Result<(), String> {
+    config::set_notifications(&settings)
+}
+
+/// The Car Thing's own preferences (brightness, idle, do not disturb...), via the hub.
+#[tauri::command(async)]
+fn device_settings() -> Option<perch_proto::Settings> {
+    hubapi::snapshot(false).ok().and_then(|s| s.status.settings)
+}
+
+#[tauri::command(async)]
+fn set_device_settings(settings: perch_proto::Settings) -> Result<(), String> {
+    hubapi::post(&[perch_proto::Msg::Settings(settings)])
+}
+
+/// A notification that stays in the Car Thing's Notification Center.
+#[tauri::command(async)]
+fn test_note() -> Result<(), String> {
+    hubapi::post(&[perch_proto::Msg::Notify(perch_proto::Notify {
+        title: "Test from Perch for Mac".into(),
+        detail: "Notifications from your modules and scripts land in the Notification Center.".into(),
+        tone: "ok".into(),
+        source: "Perch for Mac".into(),
+        ..Default::default()
+    })])
+}
+
+#[tauri::command(async)]
 fn voice_setup() -> VoiceSetup {
     VoiceSetup {
         settings: config::voice(),
@@ -424,6 +457,11 @@ pub fn run() {
             modules,
             set_module,
             set_voice,
+            notifications,
+            set_notifications,
+            device_settings,
+            set_device_settings,
+            test_note,
             voice_setup,
             save_voice,
             claude_state,
