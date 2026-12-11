@@ -1,0 +1,32 @@
+// perch-sim showcase: renders the README screenshots into docs/img/
+{"type":"hello","role":"hub","name":"demo","epoch":1765458000,"tz_offset_min":60}
+{"type":"screen.order","order":["sysmon/main","media/now","homelab/main","clock/main"],"presets":["sysmon/main","media/now","homelab/main","clock/main"]}
+{"type":"screen.set","id":"sysmon/main","title":"Mac mini","cols":4,"rows":2,"widgets":[{"id":"cpu","kind":"gauge","label":"CPU","value":0.37,"text":"37%","sub":"load 2.4 · 52°C"},{"id":"cores","kind":"bars","label":"Cores","text":"10 cores","values":[0.82,0.64,0.91,0.45,0.22,0.18,0.31,0.12,0.09,0.27],"span":[2,1]},{"id":"mem","kind":"gauge","label":"Memory","value":0.71,"text":"11.4","sub":"of 16 GB"},{"id":"net","kind":"spark","label":"Network","text":"↓ 4.2 MB/s","sub":"↑ 310 KB/s","values":[0.4,0.6,0.5,1.2,2.4,1.9,3.1,2.2,2.8,4.6,3.9,4.2,3.3,4.0,4.2],"span":[2,1]},{"id":"disk","kind":"bar","label":"Disk","value":0.58,"text":"412 GB free","sub":"of 994 GB"},{"id":"top","kind":"list","label":"Top","items":[{"label":"claude","value":"38%"},{"label":"cargo","value":"21%"},{"label":"Obsidian","value":"6%"},{"label":"WindowServer","value":"4%"}]}]}
+{"type":"screen.set","id":"media/now","title":"Now Playing","cols":1,"rows":1,"knob":"capture","widgets":[{"id":"np","kind":"nowplaying","label":"Spotify · Desk","text":"Midnight Rail (Extended Mix)","sub":"The Night Drivers","items":[{"label":"Afterglow Transit"}],"image":"art","value":83,"max":247,"playing":true,"level":0.42}]}
+{"type":"image.put","id":"art","path":"examples/art.png"}
+{"type":"screen.set","id":"homelab/main","title":"Homelab","cols":3,"rows":2,"widgets":[{"id":"svc","kind":"list","label":"Services","span":[1,2],"items":[{"label":"Paperless","value":"up 6d","tone":"ok"},{"label":"Immich","value":"up 6d","tone":"ok"},{"label":"Home Assistant","value":"up 2d","tone":"ok"},{"label":"Backups","value":"3h ago","tone":"ok"},{"label":"Hermes agent","value":"restarting","tone":"warn"},{"label":"Offsite sync","value":"failed","tone":"err"},{"label":"Tailscale","value":"6 peers","tone":"ok"}]},{"id":"srv","kind":"gauge","label":"Server CPU","value":0.12,"text":"12%","sub":"homelab-01"},{"id":"vps","kind":"gauge","label":"VPS CPU","value":0.64,"text":"64%","sub":"8 vCPU","tone":"warn"},{"id":"lat","kind":"spark","label":"Latency","text":"18 ms","values":[22,19,24,18,30,21,17,18,19,26,18],"tone":"ok"},{"id":"stor","kind":"stat","label":"Storage","text":"6.1 TB","sub":"free of 27 TB","tone":"ok"}]}
+{"type":"screen.set","id":"clock/main","title":"Clock","cols":1,"rows":1,"widgets":[{"id":"c","kind":"clock"}]}
+{"type":"sim.render","out":"docs/img/sysmon.png"}
+{"type":"sim.key","key":"knob","value":1}
+{"type":"sim.wait","secs":1.0}
+{"type":"sim.render","out":"docs/img/nowplaying.png"}
+{"type":"screen.patch","screen":"media/now","widgets":[{"id":"np","level":0.55}]}
+{"type":"sim.wait","secs":0.4}
+{"type":"sim.render","out":"docs/img/volume.png"}
+{"type":"screen.patch","screen":"media/now","widgets":[{"id":"np","style":"retro"}]}
+{"type":"sim.wait","secs":2.0}
+{"type":"sim.render","out":"docs/img/retro.png"}
+{"type":"screen.patch","screen":"media/now","widgets":[{"id":"np","style":""}]}
+{"type":"sim.key","key":"preset","value":3}
+{"type":"sim.wait","secs":1.0}
+{"type":"sim.render","out":"docs/img/homelab.png"}
+{"type":"request","id":"cc1","source":"Claude Code · perch","title":"Run Bash command?","detail":"cargo build --release -p perchd --target aarch64-unknown-linux-musl","options":["Approve","Deny","Always"]}
+{"type":"sim.wait","secs":0.6}
+{"type":"sim.render","out":"docs/img/request.png"}
+{"type":"sim.key","key":"press"}
+{"type":"sim.wait","secs":0.15}
+{"type":"sim.render","out":"docs/img/decision.png"}
+{"type":"sim.wait","secs":1.0}
+{"type":"notify","title":"Backup finished","detail":"homelab-01 · 214 GB · 41 min","tone":"ok"}
+{"type":"sim.wait","secs":0.5}
+{"type":"sim.render","out":"docs/img/toast.png"}

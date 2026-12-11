@@ -1,0 +1,64 @@
+//! perch-hub — runs on your computer (or homelab box), next to the Car Thing.
+//!
+//!   perch-hub [--config hub.toml]
+//!
+//! Links to perchd (via adb forward by default), runs modules, exposes a local API on
+//! 127.0.0.1:7780 for scripts and hooks, and includes a built-in system monitor.
+
+mod config;
+mod device;
+mod hub;
+mod images;
+mod sources;
+mod sysmon;
+
+use std::sync::atomic::AtomicU64;
+use std::sync::mpsc::channel;
+use std::sync::Arc;
+use std::time::Duration;
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let mut cfg_path: Option<String> = None;
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--config" | "-c" => {
+                cfg_path = args.get(i + 1).cloned();
+                i += 1;
+            }
+            "--version" | "-V" => {
+                println!("perch-hub {}", env!("CARGO_PKG_VERSION"));
+                return;
+            }
+            "--help" | "-h" => {
+                println!("perch-hub [--config PATH]   (default: $PERCH_CONFIG or ~/.config/perch/hub.toml)");
+                return;
+            }
+            other => {
+                eprintln!("perch-hub: unknown argument {other}");
+                std::process::exit(2);
+            }
+        }
+        i += 1;
+    }
+    let (cfg, base) = match config::load(cfg_path.as_deref()) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("perch-hub: {e}");
+            std::process::exit(1);
+        }
+    };
+
+    let (tx, rx) = channel();
+    let ids: sources::Ids = Arc::new(AtomicU64::new(1));
+    device::spawn(cfg.device.clone(), tx.clone());
+    sources::spawn_api(cfg.api.bind.clone(), tx.clone(), ids.clone());
+    if cfg.sysmon.enabled {
+        sysmon::spawn(sources::next(&ids), Duration::from_millis(cfg.sysmon.interval_ms.max(250)), tx.clone());
+    }
+    for m in cfg.modules.iter().filter(|m| m.enabled && !m.command.is_empty()) {
+        sources::spawn_module(m.clone(), base.clone(), sources::next(&ids), tx.clone());
+    }
+    hub::Hub::new(cfg, base).run(rx);
+}

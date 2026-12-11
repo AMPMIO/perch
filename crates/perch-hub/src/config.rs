@@ -1,0 +1,121 @@
+//! hub.toml — everything optional; sensible defaults with no file at all.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+use serde::Deserialize;
+
+#[derive(Deserialize, Clone, Debug)]
+#[serde(default)]
+pub struct Config {
+    pub device: DeviceCfg,
+    pub api: ApiCfg,
+    pub sysmon: SysmonCfg,
+    /// Colour tokens sent to the device (see perch_proto::Theme).
+    pub theme: perch_proto::Theme,
+    /// Navigation order (full screen ids, e.g. "sysmon/main").
+    pub order: Vec<String>,
+    /// Screen ids for preset buttons 1..4.
+    pub presets: Vec<String>,
+    #[serde(rename = "module")]
+    pub modules: Vec<ModuleCfg>,
+}
+
+#[derive(Deserialize, Clone, Debug)]
+#[serde(default)]
+pub struct DeviceCfg {
+    /// Where perchd is reachable from this machine.
+    pub addr: String,
+    /// "auto" finds adb and runs `adb forward`; a path uses that adb; "" disables adb.
+    pub adb: String,
+    pub port: u16,
+}
+
+#[derive(Deserialize, Clone, Debug)]
+#[serde(default)]
+pub struct ApiCfg {
+    pub bind: String,
+}
+
+#[derive(Deserialize, Clone, Debug)]
+#[serde(default)]
+pub struct SysmonCfg {
+    pub enabled: bool,
+    pub interval_ms: u64,
+}
+
+#[derive(Deserialize, Clone, Debug)]
+pub struct ModuleCfg {
+    pub name: String,
+    pub command: Vec<String>,
+    #[serde(default)]
+    pub env: HashMap<String, String>,
+    #[serde(default)]
+    pub cwd: Option<String>,
+    #[serde(default = "yes")]
+    pub enabled: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config {
+            device: DeviceCfg::default(),
+            api: ApiCfg::default(),
+            sysmon: SysmonCfg::default(),
+            theme: perch_proto::Theme::default(),
+            order: Vec::new(),
+            presets: Vec::new(),
+            modules: Vec::new(),
+        }
+    }
+}
+
+impl Default for DeviceCfg {
+    fn default() -> Self {
+        DeviceCfg { addr: format!("127.0.0.1:{}", perch_proto::DEVICE_PORT), adb: "auto".into(), port: perch_proto::DEVICE_PORT }
+    }
+}
+
+impl Default for ApiCfg {
+    fn default() -> Self {
+        ApiCfg { bind: format!("127.0.0.1:{}", perch_proto::HUB_PORT) }
+    }
+}
+
+impl Default for SysmonCfg {
+    fn default() -> Self {
+        SysmonCfg { enabled: true, interval_ms: 1000 }
+    }
+}
+
+pub fn default_path() -> Option<PathBuf> {
+    if let Ok(p) = std::env::var("PERCH_CONFIG") {
+        return Some(PathBuf::from(p));
+    }
+    let home = std::env::var("HOME").ok()?;
+    Some(Path::new(&home).join(".config/perch/hub.toml"))
+}
+
+/// Load config. Returns the config and the directory relative paths resolve against.
+pub fn load(explicit: Option<&str>) -> Result<(Config, PathBuf), String> {
+    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let path = explicit.map(PathBuf::from).or_else(default_path);
+    match path {
+        Some(p) if p.exists() => {
+            let text = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+            let cfg: Config = toml::from_str(&text).map_err(|e| format!("{}: {e}", p.display()))?;
+            let base = p.parent().map(Path::to_path_buf).unwrap_or(cwd);
+            eprintln!("perch-hub: config {}", p.display());
+            Ok((cfg, base))
+        }
+        Some(p) if explicit.is_some() => Err(format!("{}: not found", p.display())),
+        _ => {
+            eprintln!("perch-hub: no config file, using defaults");
+            Ok((Config::default(), cwd))
+        }
+    }
+}

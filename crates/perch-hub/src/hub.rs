@@ -1,0 +1,294 @@
+//! The router. Single-threaded: every source, the device link and the API feed one channel.
+//!
+//! * Screens and images are namespaced by source name (`sysmon/main`), so modules can't collide.
+//! * The hub keeps the full picture (screens, images, pending requests) and replays it whenever
+//!   the device (re)connects, so perchd can stay stateless and reboot freely.
+//! * Requests get device-unique ids; decisions are routed back to the asking source with its
+//!   original id. A source that disconnects has its open requests cancelled on the device.
+
+use std::collections::{HashMap, VecDeque};
+use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, Sender};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use perch_proto::{Decision, Hello, ImagePut, Input, Msg, Order, Request, Screen, PROTOCOL_VERSION};
+use serde_json::Value;
+
+use crate::config::Config;
+use crate::images;
+
+pub enum Ev {
+    SourceUp { src: u64, name: String, kind: &'static str, tx: Sender<Msg> },
+    FromSource { src: u64, msg: Msg },
+    SourceDown { src: u64 },
+    DeviceUp(Sender<Msg>),
+    FromDevice(Msg),
+    DeviceDown,
+}
+
+struct Source {
+    name: String,
+    kind: &'static str,
+    tx: Sender<Msg>,
+}
+
+struct Pending {
+    src: u64,
+    orig: String,
+    req: Request,
+}
+
+pub struct Hub {
+    cfg: Config,
+    base: PathBuf,
+    device: Option<Sender<Msg>>,
+    sources: HashMap<u64, Source>,
+    screens: HashMap<String, Screen>,
+    arrival: Vec<String>,
+    images: HashMap<String, String>,
+    image_lru: VecDeque<String>,
+    pending: HashMap<String, Pending>,
+    visible: String,
+    seq: u64,
+}
+
+pub fn hello() -> Msg {
+    let epoch = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
+    Msg::Hello(Hello { v: PROTOCOL_VERSION, role: "hub".into(), name: "perch-hub".into(), epoch, tz_offset_min: tz_offset_min() })
+}
+
+fn tz_offset_min() -> i32 {
+    unsafe {
+        let t = libc::time(std::ptr::null_mut());
+        let mut tm: libc::tm = std::mem::zeroed();
+        libc::localtime_r(&t, &mut tm);
+        (tm.tm_gmtoff / 60) as i32
+    }
+}
+
+fn sanitize(name: &str) -> String {
+    let s: String = name.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').take(32).collect();
+    if s.is_empty() { "client".into() } else { s }
+}
+
+/// Namespace an id under `name/` unless it already is.
+fn ns(name: &str, id: &str) -> String {
+    if id.starts_with(&format!("{name}/")) { id.to_string() } else { format!("{name}/{id}") }
+}
+
+/// Image references may point into other namespaces explicitly ("other/art").
+fn ns_image(name: &str, id: &str) -> String {
+    if id.is_empty() || id.contains('/') { id.to_string() } else { format!("{name}/{id}") }
+}
+
+impl Hub {
+    pub fn new(cfg: Config, base: PathBuf) -> Self {
+        Hub {
+            cfg,
+            base,
+            device: None,
+            sources: HashMap::new(),
+            screens: HashMap::new(),
+            arrival: Vec::new(),
+            images: HashMap::new(),
+            image_lru: VecDeque::new(),
+            pending: HashMap::new(),
+            visible: String::new(),
+            seq: 0,
+        }
+    }
+
+    pub fn run(mut self, rx: Receiver<Ev>) {
+        for ev in rx {
+            self.handle(ev);
+        }
+    }
+
+    fn to_device(&self, m: Msg) {
+        if let Some(d) = &self.device {
+            let _ = d.send(m);
+        }
+    }
+
+    fn reply(&self, src: u64, m: Msg) {
+        if let Some(s) = self.sources.get(&src) {
+            let _ = s.tx.send(m);
+        }
+    }
+
+    /// Translate a full screen id into what `src` should see (local id inside its namespace).
+    fn local_for(&self, src: &Source, full: &str) -> String {
+        full.strip_prefix(&format!("{}/", src.name)).unwrap_or(full).to_string()
+    }
+
+    fn handle(&mut self, ev: Ev) {
+        match ev {
+            Ev::SourceUp { src, name, kind, tx } => {
+                if kind != "client" {
+                    eprintln!("perch-hub: source {name} ({kind}) up");
+                }
+                let _ = tx.send(hello());
+                let source = Source { name, kind, tx };
+                if !self.visible.is_empty() {
+                    let _ = source.tx.send(Msg::Visible { screen: self.local_for(&source, &self.visible) });
+                }
+                self.sources.insert(src, source);
+            }
+            Ev::SourceDown { src } => {
+                let gone: Vec<String> = self.pending.iter().filter(|(_, p)| p.src == src).map(|(k, _)| k.clone()).collect();
+                for id in gone {
+                    self.pending.remove(&id);
+                    self.to_device(Msg::Cancel { id });
+                }
+                if let Some(s) = self.sources.remove(&src) {
+                    if s.kind != "client" {
+                        eprintln!("perch-hub: source {} down", s.name);
+                    }
+                }
+            }
+            Ev::FromSource { src, msg } => self.from_source(src, msg),
+            Ev::DeviceUp(tx) => {
+                self.device = Some(tx);
+                self.sync_device();
+            }
+            Ev::DeviceDown => self.device = None,
+            Ev::FromDevice(msg) => self.from_device(msg),
+        }
+    }
+
+    fn order_msg(&self) -> Msg {
+        Msg::ScreenOrder(Order { order: self.cfg.order.clone(), presets: self.cfg.presets.clone() })
+    }
+
+    /// Replay the whole world to a freshly connected device.
+    fn sync_device(&self) {
+        self.to_device(hello());
+        self.to_device(Msg::Theme(self.cfg.theme.clone()));
+        self.to_device(self.order_msg());
+        for (id, png) in &self.images {
+            self.to_device(Msg::ImagePut(ImagePut { id: id.clone(), png: png.clone(), ..Default::default() }));
+        }
+        for id in &self.arrival {
+            if let Some(s) = self.screens.get(id) {
+                self.to_device(Msg::ScreenSet(s.clone()));
+            }
+        }
+        for (id, p) in &self.pending {
+            let mut r = p.req.clone();
+            r.id = id.clone();
+            self.to_device(Msg::Request(r));
+        }
+    }
+
+    fn from_source(&mut self, src: u64, msg: Msg) {
+        let Some(source) = self.sources.get(&src) else { return };
+        let name = source.name.clone();
+        let kind = source.kind;
+        match msg {
+            Msg::Hello(h) => {
+                if kind == "client" && !h.name.is_empty() {
+                    if let Some(s) = self.sources.get_mut(&src) {
+                        s.name = sanitize(&h.name);
+                    }
+                }
+            }
+            Msg::ScreenSet(mut s) => {
+                s.id = ns(&name, &s.id);
+                for w in &mut s.widgets {
+                    w.image = ns_image(&name, &w.image);
+                }
+                if !self.arrival.contains(&s.id) {
+                    self.arrival.push(s.id.clone());
+                }
+                self.screens.insert(s.id.clone(), s.clone());
+                self.to_device(Msg::ScreenSet(s));
+            }
+            Msg::ScreenPatch(mut p) => {
+                p.screen = ns(&name, &p.screen);
+                for w in &mut p.widgets {
+                    if let Some(Value::String(img)) = w.get_mut("image") {
+                        *img = ns_image(&name, img);
+                    }
+                }
+                if let Some(s) = self.screens.get_mut(&p.screen) {
+                    s.apply(&p);
+                }
+                self.to_device(Msg::ScreenPatch(p));
+            }
+            Msg::ScreenRemove { id } => {
+                let id = ns(&name, &id);
+                self.screens.remove(&id);
+                self.arrival.retain(|x| x != &id);
+                self.to_device(Msg::ScreenRemove { id });
+            }
+            Msg::ScreenShow { id } => self.to_device(Msg::ScreenShow { id: ns(&name, &id) }),
+            Msg::ImagePut(ip) => match images::normalize(&ip, &self.base) {
+                Ok(png) => {
+                    let id = ns_image(&name, &ip.id);
+                    self.image_lru.retain(|x| x != &id);
+                    self.image_lru.push_back(id.clone());
+                    self.images.insert(id.clone(), png.clone());
+                    while self.image_lru.len() > 16 {
+                        if let Some(old) = self.image_lru.pop_front() {
+                            self.images.remove(&old);
+                        }
+                    }
+                    self.to_device(Msg::ImagePut(ImagePut { id, png, ..Default::default() }));
+                }
+                Err(e) => self.reply(src, Msg::Log { level: "warn".into(), msg: format!("image.put {}: {e}", ip.id) }),
+            },
+            Msg::Request(mut r) => {
+                self.seq += 1;
+                let orig = if r.id.is_empty() { format!("r{}", self.seq) } else { r.id.clone() };
+                let dev_id = format!("{name}:{}:{orig}", self.seq);
+                if r.source.is_empty() {
+                    r.source = name.clone();
+                }
+                r.id = dev_id.clone();
+                self.pending.insert(dev_id, Pending { src, orig, req: r.clone() });
+                self.to_device(Msg::Request(r));
+            }
+            Msg::Cancel { id } => {
+                let found = self.pending.iter().find(|(_, p)| p.src == src && p.orig == id).map(|(k, _)| k.clone());
+                if let Some(dev_id) = found {
+                    self.pending.remove(&dev_id);
+                    self.to_device(Msg::Cancel { id: dev_id });
+                }
+            }
+            Msg::Notify(n) => self.to_device(Msg::Notify(n)),
+            Msg::Theme(t) => self.to_device(Msg::Theme(t)),
+            Msg::Screenshot {} => self.to_device(Msg::Screenshot {}),
+            Msg::Ping {} => {
+                let pending = self.pending.values().filter(|p| p.src == src).count();
+                self.reply(src, Msg::Pong { pending });
+            }
+            Msg::Log { level, msg } => eprintln!("[{name}] {level} {msg}"),
+            other => eprintln!("perch-hub: {name} sent {:?}; ignored", std::mem::discriminant(&other)),
+        }
+    }
+
+    fn from_device(&mut self, msg: Msg) {
+        match msg {
+            Msg::Decision(d) => {
+                if let Some(p) = self.pending.remove(&d.id) {
+                    self.reply(p.src, Msg::Decision(Decision { id: p.orig, ..d }));
+                }
+            }
+            Msg::Input(i) => {
+                let Some((owner, _)) = i.screen.split_once('/') else { return };
+                for s in self.sources.values().filter(|s| s.name == owner) {
+                    let local = Input { screen: self.local_for(s, &i.screen), ..i.clone() };
+                    let _ = s.tx.send(Msg::Input(local));
+                }
+            }
+            Msg::Visible { screen } => {
+                self.visible = screen.clone();
+                for s in self.sources.values() {
+                    let _ = s.tx.send(Msg::Visible { screen: self.local_for(s, &screen) });
+                }
+            }
+            Msg::Log { level, msg } => eprintln!("perch-hub: device {level}: {msg}"),
+            _ => {}
+        }
+    }
+}

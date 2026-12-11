@@ -1,0 +1,369 @@
+//! # perch-proto
+//!
+//! The Perch wire format, shared by `perchd` (the device), `perch-hub` (the host) and
+//! modules written in any language.
+//!
+//! Every message is one JSON object on one line, tagged by `"type"`. Unknown fields are
+//! ignored. Unknown `type`s fail to parse; receivers log and skip them, so the protocol can
+//! grow without breaking older peers.
+//!
+//! Topology: `module(s) <-> perch-hub <-> perchd`. Modules talk to the hub over stdio (when
+//! the hub spawns them) or TCP (`HUB_PORT`, for scripts and hooks). The hub talks to the device
+//! over TCP (`DEVICE_PORT`, usually tunnelled through `adb forward`).
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+pub const PROTOCOL_VERSION: u32 = 1;
+/// perchd listens here (on the device).
+pub const DEVICE_PORT: u16 = 7777;
+/// perch-hub's local API for scripts, hooks and ad-hoc clients.
+pub const HUB_PORT: u16 = 7780;
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(tag = "type")]
+pub enum Msg {
+    /// First message on any link. Hub -> device carries the clock.
+    #[serde(rename = "hello")]
+    Hello(Hello),
+    /// Colour tokens. Any subset; missing tokens keep their current value.
+    #[serde(rename = "theme")]
+    Theme(Theme),
+    /// Create or replace a screen.
+    #[serde(rename = "screen.set")]
+    ScreenSet(Screen),
+    /// Merge fields into widgets of an existing screen (by widget id).
+    #[serde(rename = "screen.patch")]
+    ScreenPatch(Patch),
+    #[serde(rename = "screen.remove")]
+    ScreenRemove { id: String },
+    /// Navigation order and the four preset buttons.
+    #[serde(rename = "screen.order")]
+    ScreenOrder(Order),
+    /// Bring a screen to the front.
+    #[serde(rename = "screen.show")]
+    ScreenShow { id: String },
+    /// Upload an image (album art, icons...). Widgets reference it by id.
+    #[serde(rename = "image.put")]
+    ImagePut(ImagePut),
+    /// Ask the human. Modal; answered with a `decision`.
+    #[serde(rename = "request")]
+    Request(Request),
+    #[serde(rename = "cancel")]
+    Cancel { id: String },
+    /// Transient toast.
+    #[serde(rename = "notify")]
+    Notify(Notify),
+    /// Device -> requester: the human chose.
+    #[serde(rename = "decision")]
+    Decision(Decision),
+    /// Device -> screen owner: knob / press / tap / preset on a screen.
+    #[serde(rename = "input")]
+    Input(Input),
+    /// Device -> everyone: this screen is now on the display.
+    #[serde(rename = "visible")]
+    Visible { screen: String },
+    #[serde(rename = "ping")]
+    Ping {},
+    #[serde(rename = "pong")]
+    Pong {
+        #[serde(default)]
+        pending: usize,
+    },
+    /// Ask the device to save a PNG of the current frame.
+    #[serde(rename = "screenshot")]
+    Screenshot {},
+    #[serde(rename = "log")]
+    Log {
+        #[serde(default)]
+        level: String,
+        msg: String,
+    },
+}
+
+impl Msg {
+    /// Encode as one JSON line (with trailing newline).
+    pub fn to_line(&self) -> String {
+        let mut s = serde_json::to_string(self).expect("Msg always serialises");
+        s.push('\n');
+        s
+    }
+
+    pub fn parse(line: &str) -> Result<Msg, serde_json::Error> {
+        serde_json::from_str(line.trim())
+    }
+}
+
+fn is_empty(s: &str) -> bool {
+    s.is_empty()
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+pub struct Hello {
+    #[serde(default)]
+    pub v: u32,
+    /// "hub" | "device" | "module" | "client"
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub role: String,
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub name: String,
+    /// Unix time in seconds (hub -> device sets the device clock).
+    #[serde(default)]
+    pub epoch: f64,
+    #[serde(default)]
+    pub tz_offset_min: i32,
+}
+
+/// Colour tokens as `#rrggbb`. All optional.
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+pub struct Theme {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bg: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surface: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raised: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dim: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub faint: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accent: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ok: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warn: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub err: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub radius: Option<f32>,
+}
+
+fn d_cols() -> u8 {
+    3
+}
+fn d_rows() -> u8 {
+    2
+}
+
+/// A screen is a grid of widgets. Modules describe it; the device lays it out and draws it.
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+pub struct Screen {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub title: String,
+    #[serde(default = "d_cols")]
+    pub cols: u8,
+    #[serde(default = "d_rows")]
+    pub rows: u8,
+    /// "nav" (default): the knob pages between screens.
+    /// "capture": knob turns/presses go to the screen's owner (e.g. volume).
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub knob: String,
+    #[serde(default)]
+    pub widgets: Vec<Widget>,
+}
+
+/// One widget. Which fields matter depends on `kind`; see docs/PROTOCOL.md.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct Widget {
+    pub id: String,
+    /// stat | gauge | bar | spark | bars | list | text | clock | image | nowplaying
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub label: String,
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub text: String,
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub sub: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub values: Vec<f32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<Item>,
+    /// "" | ok | warn | err | accent | dim
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub tone: String,
+    /// Image id (from `image.put`).
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub image: String,
+    /// Visual variant, e.g. "retro" for `nowplaying`. Unknown styles fall back to the default.
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub style: String,
+    /// Media: is it playing? (the device interpolates `value` = position while true)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub playing: Option<bool>,
+    /// 0..1 level shown as an overlay when it changes (volume).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<f32>,
+    /// Grid cell [col, row]; auto-placed when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<[u8; 2]>,
+    /// Cell span [cols, rows]; default [1, 1].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub span: Option<[u8; 2]>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct Item {
+    pub label: String,
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub value: String,
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub tone: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+pub struct Patch {
+    pub screen: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// Partial widget objects; each must carry `id`. Unknown ids are appended.
+    #[serde(default)]
+    pub widgets: Vec<Map<String, Value>>,
+}
+
+impl Screen {
+    /// Merge a patch. Returns the ids of widgets whose `value`, `playing` or `level` changed.
+    pub fn apply(&mut self, p: &Patch) -> Vec<String> {
+        if let Some(t) = &p.title {
+            self.title = t.clone();
+        }
+        let mut touched = Vec::new();
+        for w in &p.widgets {
+            let Some(id) = w.get("id").and_then(Value::as_str) else { continue };
+            let animated = ["value", "playing", "level"].iter().any(|k| w.contains_key(*k));
+            if let Some(existing) = self.widgets.iter_mut().find(|x| x.id == id) {
+                let mut v = serde_json::to_value(&*existing).unwrap_or(Value::Null);
+                if let Value::Object(m) = &mut v {
+                    for (k, val) in w {
+                        m.insert(k.clone(), val.clone());
+                    }
+                }
+                if let Ok(nw) = serde_json::from_value::<Widget>(v) {
+                    *existing = nw;
+                }
+            } else if let Ok(nw) = serde_json::from_value::<Widget>(Value::Object(w.clone())) {
+                self.widgets.push(nw);
+            }
+            if animated {
+                touched.push(id.to_string());
+            }
+        }
+        touched
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+pub struct Order {
+    #[serde(default)]
+    pub order: Vec<String>,
+    /// Screen ids for preset buttons 1..4.
+    #[serde(default)]
+    pub presets: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+pub struct ImagePut {
+    pub id: String,
+    /// Base64 PNG. This is what the device accepts.
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub png: String,
+    /// Hub only: base64 bytes of any common format (jpeg, png, webp...), normalised to `png`.
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub data: String,
+    /// Hub only: a file path on the hub machine, normalised to `png`.
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub path: String,
+    /// Hub only: max edge in pixels when normalising (default 320).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<u32>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+pub struct Request {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub source: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub detail: String,
+    /// Up to four; default ["Approve", "Deny"].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<String>,
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub tone: String,
+}
+
+impl Request {
+    pub fn options_or_default(&self) -> Vec<String> {
+        if self.options.is_empty() {
+            vec!["Approve".into(), "Deny".into()]
+        } else {
+            self.options.iter().take(4).cloned().collect()
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+pub struct Decision {
+    pub id: String,
+    pub choice: String,
+    pub index: usize,
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub via: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+pub struct Notify {
+    #[serde(default)]
+    pub title: String,
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub detail: String,
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub tone: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ttl_s: Option<f32>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+pub struct Input {
+    #[serde(default)]
+    pub screen: String,
+    /// knob | press | tap | preset | back
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub widget: String,
+    #[serde(default)]
+    pub value: i32,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn roundtrip_and_patch() {
+        let line = r#"{"type":"screen.set","id":"s","widgets":[{"id":"cpu","kind":"gauge","value":0.2,"text":"20%"}]}"#;
+        let Msg::ScreenSet(mut s) = Msg::parse(line).unwrap() else { panic!() };
+        assert_eq!(s.cols, 3);
+        let p: Patch = serde_json::from_str(r#"{"screen":"s","widgets":[{"id":"cpu","value":0.5},{"id":"new","kind":"stat"}]}"#).unwrap();
+        let touched = s.apply(&p);
+        assert_eq!(touched, vec!["cpu".to_string()]);
+        assert_eq!(s.widgets[0].value, Some(0.5));
+        assert_eq!(s.widgets[0].text, "20%");
+        assert_eq!(s.widgets.len(), 2);
+        assert!(Msg::parse(r#"{"type":"ping"}"#).is_ok());
+        assert!(Msg::parse(r#"{"type":"nope"}"#).is_err());
+    }
+}

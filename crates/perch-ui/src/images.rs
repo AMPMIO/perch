@@ -1,0 +1,81 @@
+//! Decoded images (album art, icons), keyed by id, with a small LRU and a dominant colour
+//! per image so screens can tint themselves to the artwork.
+
+use std::collections::{HashMap, VecDeque};
+
+use base64::Engine;
+use tiny_skia::Pixmap;
+
+use crate::theme::Rgb;
+
+pub struct Img {
+    pub pm: Pixmap,
+    pub dominant: Rgb,
+}
+
+pub struct Images {
+    map: HashMap<String, Img>,
+    lru: VecDeque<String>,
+    cap: usize,
+}
+
+impl Default for Images {
+    fn default() -> Self {
+        Images { map: HashMap::new(), lru: VecDeque::new(), cap: 12 }
+    }
+}
+
+impl Images {
+    pub fn put_png_b64(&mut self, id: &str, b64: &str) -> Result<(), String> {
+        let bytes = base64::engine::general_purpose::STANDARD.decode(b64.trim()).map_err(|e| e.to_string())?;
+        self.put_png(id, &bytes)
+    }
+
+    pub fn put_png(&mut self, id: &str, bytes: &[u8]) -> Result<(), String> {
+        let pm = Pixmap::decode_png(bytes).map_err(|e| e.to_string())?;
+        let dominant = dominant(&pm);
+        self.lru.retain(|x| x != id);
+        self.lru.push_back(id.to_string());
+        self.map.insert(id.to_string(), Img { pm, dominant });
+        while self.lru.len() > self.cap {
+            if let Some(old) = self.lru.pop_front() {
+                self.map.remove(&old);
+            }
+        }
+        Ok(())
+    }
+
+    pub fn get(&self, id: &str) -> Option<&Img> {
+        self.map.get(id)
+    }
+}
+
+/// Saturation-weighted average colour, lifted so it reads on a dark background.
+fn dominant(pm: &Pixmap) -> Rgb {
+    let d = pm.data();
+    let (mut r, mut g, mut b, mut wsum) = (0f32, 0f32, 0f32, 0f32);
+    let step = ((d.len() / 4) / 4096).max(1) * 4;
+    let mut i = 0;
+    while i + 3 < d.len() {
+        let (pr, pg, pb) = (d[i] as f32, d[i + 1] as f32, d[i + 2] as f32);
+        let mx = pr.max(pg).max(pb);
+        let mn = pr.min(pg).min(pb);
+        let sat = if mx > 0.0 { (mx - mn) / mx } else { 0.0 };
+        let w = 0.05 + sat * sat * (mx / 255.0);
+        r += pr * w;
+        g += pg * w;
+        b += pb * w;
+        wsum += w;
+        i += step;
+    }
+    if wsum <= 0.0 {
+        return [200, 200, 210];
+    }
+    let mut c = [r / wsum, g / wsum, b / wsum];
+    let mx = c[0].max(c[1]).max(c[2]).max(1.0);
+    if mx < 170.0 {
+        let k = 170.0 / mx;
+        c = c.map(|v| (v * k).min(255.0));
+    }
+    c.map(|v| v as u8)
+}

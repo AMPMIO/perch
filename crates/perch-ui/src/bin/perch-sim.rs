@@ -1,0 +1,97 @@
+//! perch-sim — render Perch frames on any desktop.
+//!
+//! Reads a JSON-lines script: ordinary protocol messages plus simulator directives:
+//!   {"type":"sim.key","key":"knob","value":1}      knob | press | back | preset | tap | swipe
+//!   {"type":"sim.wait","secs":0.5}                 advance the simulated clock
+//!   {"type":"sim.render","out":"docs/img/x.png"}   write the current frame
+//! `image.put` may use `"path"` to a local PNG.
+//!
+//!   perch-sim examples/showcase.jsonl
+
+use std::time::{Duration, Instant};
+
+use perch_proto::Msg;
+use perch_ui::{Key, Renderer, Ui, H, W};
+use serde_json::Value;
+use tiny_skia::Pixmap;
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let Some(script) = args.get(1) else {
+        eprintln!("usage: perch-sim <script.jsonl>");
+        std::process::exit(2);
+    };
+    let src = std::fs::read_to_string(script).expect("read script");
+    let mut ui = Ui::new();
+    let mut r = Renderer::new();
+    let mut pm = Pixmap::new(W, H).unwrap();
+    let mut now = Instant::now();
+    ui.started = now;
+
+    for (n, line) in src.lines().enumerate() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with("//") {
+            continue;
+        }
+        let v: Value = match serde_json::from_str(line) {
+            Ok(v) => v,
+            Err(e) => {
+                eprintln!("line {}: {e}", n + 1);
+                continue;
+            }
+        };
+        let ty = v.get("type").and_then(Value::as_str).unwrap_or("");
+        match ty {
+            "sim.wait" => now += Duration::from_secs_f64(v.get("secs").and_then(Value::as_f64).unwrap_or(1.0)),
+            "sim.key" => {
+                let val = v.get("value").and_then(Value::as_f64).unwrap_or(0.0);
+                let key = match v.get("key").and_then(Value::as_str).unwrap_or("") {
+                    "knob" => Key::Knob(val as i32),
+                    "press" => Key::Press,
+                    "back" => Key::Back,
+                    "preset" => Key::Preset(val as u8),
+                    "swipe" => Key::Swipe(val as i32),
+                    "tap" => Key::Tap(
+                        v.get("x").and_then(Value::as_f64).unwrap_or(0.0) as f32,
+                        v.get("y").and_then(Value::as_f64).unwrap_or(0.0) as f32,
+                    ),
+                    other => {
+                        eprintln!("line {}: unknown key {other}", n + 1);
+                        continue;
+                    }
+                };
+                for o in ui.key(key, now) {
+                    println!("-> {}", o.msg.to_line().trim());
+                }
+            }
+            "sim.render" => {
+                let out = v.get("out").and_then(Value::as_str).unwrap_or("perch-sim.png");
+                let t0 = Instant::now();
+                r.render(&ui, &mut pm, now);
+                let ms = t0.elapsed().as_secs_f32() * 1000.0;
+                pm.save_png(out).expect("save png");
+                println!("rendered {out} ({ms:.1} ms)");
+            }
+            _ => match Msg::parse(line) {
+                Ok(Msg::ImagePut(mut ip)) if ip.png.is_empty() && !ip.path.is_empty() => {
+                    match std::fs::read(&ip.path) {
+                        Ok(bytes) => {
+                            if let Err(e) = ui.images.put_png(&ip.id, &bytes) {
+                                eprintln!("line {}: image {}: {e}", n + 1, ip.path);
+                            }
+                        }
+                        Err(e) => eprintln!("line {}: {}: {e}", n + 1, ip.path),
+                    }
+                    ip.path.clear();
+                }
+                Ok(msg) => {
+                    for o in ui.apply(msg, 1, now) {
+                        println!("-> {}", o.msg.to_line().trim());
+                    }
+                }
+                Err(e) => eprintln!("line {}: {e}", n + 1),
+            },
+        }
+        ui.tick(now);
+    }
+}

@@ -1,0 +1,66 @@
+# Perch protocol (v1)
+
+Newline-delimited JSON. One object per line, tagged by `"type"`. Unknown fields are ignored;
+unknown types are logged and skipped. The Rust definitions in
+[`crates/perch-proto`](../crates/perch-proto/src/lib.rs) are the reference.
+
+```
+module (stdio) ─┐
+client (TCP)  ──┼──> perch-hub ──(TCP 7777, usually via adb forward)──> perchd
+module (stdio) ─┘      ^ 127.0.0.1:7780
+```
+
+Modules and clients speak the same messages to the hub. The hub namespaces every screen and
+image under the source's name (`screen.set {"id":"main"}` from module `sysmon` becomes
+`sysmon/main`), and translates ids back when routing input and visibility to the owner.
+
+## Messages
+
+| type | direction | fields |
+|---|---|---|
+| `hello` | any | `v`, `role` (hub/device/module/client), `name`, `epoch` (s), `tz_offset_min` |
+| `theme` | → device | any of `bg surface raised line text dim faint accent ok warn err` (`#rrggbb`), `radius` |
+| `screen.set` | → device | `id`, `title`, `cols` (3), `rows` (2), `knob` (`nav`/`capture`), `widgets[]` |
+| `screen.patch` | → device | `screen`, optional `title`, `widgets[]` (partial objects, matched by `id`) |
+| `screen.remove` | → device | `id` |
+| `screen.order` | hub → device | `order[]`, `presets[]` (4 screen ids for the preset buttons) |
+| `screen.show` | → device | `id` |
+| `image.put` | → hub → device | `id`, and one of `png` (base64, what the device accepts), `data` (base64 any format, hub converts), `path` (file on the hub machine); `max` edge px (320) |
+| `request` | → device | `id`, `source`, `title`, `detail`, `options[]` (≤4, default Approve/Deny), `tone` |
+| `cancel` | → device | `id` |
+| `notify` | → device | `title`, `detail`, `tone`, `ttl_s` (5) |
+| `decision` | device → requester | `id`, `choice`, `index`, `via` (knob/button N/back/touch) |
+| `input` | device → screen owner | `screen`, `kind` (knob/press/back/preset/tap), `widget`, `value` |
+| `visible` | device → all | `screen` |
+| `ping` / `pong` | any | `pong.pending` |
+| `screenshot` | → device | saves `/tmp/perch-shot.png` on the device |
+| `log` | any | `level`, `msg` |
+
+## Widgets
+
+Common: `id` (required), `kind`, `label` (small caps heading), `tone`
+(`ok`/`warn`/`err`/`accent`/`dim`), `at` `[col,row]`, `span` `[cols,rows]`, `style`.
+
+| kind | uses |
+|---|---|
+| `stat` (default) | `text` big value, `sub` |
+| `gauge` | `value` / `max` (1.0) as a 270° ring, `text` in the middle, `sub` |
+| `bar` | `value` / `max`, `text`, `sub` |
+| `spark` | `values[]` sparkline (scaled to `max` or the series max), `text`, `sub` |
+| `bars` | `values[]` vertical bars 0..`max` (per-core CPU etc.), `text`, `sub` |
+| `list` | `items[]` of `{label, value, tone}`; a tone draws a status dot |
+| `text` | `text` wrapped paragraph |
+| `clock` | local time from the hub's clock; `sub` overrides the date |
+| `image` | `image` id, cover-fit with rounded corners |
+| `nowplaying` | `text` title, `sub` artist, `items[0].label` album, `label` source, `image` art, `value` position s, `max` duration s, `playing`, `level` volume 0..1; `style`: `""` modern or `"retro"` |
+
+Animation is the device's job: gauge/bar values ease to new targets, media position advances on
+its own while `playing`, and a changed `level` shows a volume ring. Send state, not frames.
+
+## Input
+
+The knob pages between screens unless the visible screen has `"knob": "capture"`, in which case
+turns and presses go to its owner as `input`. Back returns to the first screen; presets 1-4 jump
+to `screen.order.presets` (or arrive as `input kind=preset` when unassigned). Taps report the
+widget id; `nowplaying` reports `<id>#prev`, `<id>#toggle`, `<id>#next` for its transport.
+While a `request` is open it owns every control.

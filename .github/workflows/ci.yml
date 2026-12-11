@@ -1,0 +1,31 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@v2
+      - name: Test
+        run: cargo test -p perch-proto -p perch-ui
+      - name: Hub (host)
+        run: cargo build --release -p perch-hub
+      - name: perchd (Car Thing, aarch64 musl, static)
+        run: cargo build --release -p perchd --target aarch64-unknown-linux-musl
+      - name: Simulator smoke test
+        run: |
+          python3 examples/make-art.py
+          cargo run --release -p perch-ui --bin perch-sim -- examples/showcase.jsonl
+      - name: Python modules compile
+        run: python3 -m py_compile sdk/python/perch_sdk.py modules/*/*.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: perchd-aarch64-musl
+          path: target/aarch64-unknown-linux-musl/release/perchd

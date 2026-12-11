@@ -1,0 +1,31 @@
+# perch-hub configuration. Copy to ~/.config/perch/hub.toml (or pass --config).
+# Every key is optional; with no file at all you get the device link, the local API
+# and the built-in system monitor. Relative paths resolve against this file's folder.
+
+# Navigation order for the knob, and the four preset buttons (full screen ids).
+order = ["sysmon/main", "media/now", "hello/main"]
+presets = ["sysmon/main", "media/now", "hello/main", "device/stats"]
+
+[device]
+addr = "127.0.0.1:7777"   # where perchd is reachable
+adb = "auto"              # "auto" | "/path/to/adb" | "" (no adb: perchd reachable over the network)
+
+[api]
+bind = "127.0.0.1:7780"   # local API for scripts and hooks; keep it on localhost
+
+[sysmon]
+enabled = true
+interval_ms = 1000
+
+[theme]                   # any subset of: bg surface raised line text dim faint accent ok warn err radius
+accent = "#ffa838"
+
+[[module]]
+name = "media"
+command = ["python3", "../modules/nowplaying-mac/nowplaying.py"]
+env = { PERCH_MEDIA_STYLE = "modern" }   # or "retro"
+
+[[module]]
+name = "hello"
+command = ["python3", "../modules/examples/hello.py"]
+enabled = false

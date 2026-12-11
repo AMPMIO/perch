@@ -1,0 +1,245 @@
+"""perch_sdk — write Perch modules in Python. Stdlib only, Python 3.8+.
+
+Run by perch-hub (listed under [[module]] in hub.toml) the module speaks over stdin/stdout.
+Run by hand (a cron job, a hook, another agent) it connects to the hub's local API
+(127.0.0.1:7780). Same code either way:
+
+    from perch_sdk import Perch, w
+    p = Perch("hello")
+    p.screen("main", [w.stat("n", "Count", "0")], title="Hello", cols=1, rows=1)
+    count = 0
+    @p.on("input")
+    def _(ev):
+        global count
+        if ev["kind"] == "press":
+            count += 1
+            p.patch("main", {"id": "n", "text": str(count)})
+    p.run_forever()
+
+In stdio mode, print() goes to stderr so it can't corrupt the protocol.
+"""
+import base64
+import json
+import os
+import socket
+import sys
+import threading
+import time
+import uuid
+
+__all__ = ["Perch", "w", "HubUnavailable"]
+
+HUB_HOST = os.environ.get("PERCH_HUB_HOST", "127.0.0.1")
+HUB_PORT = int(os.environ.get("PERCH_HUB_PORT", "7780"))
+
+
+class HubUnavailable(ConnectionError):
+    pass
+
+
+class w:
+    """Widget constructors. Every field of the protocol can also be passed as a keyword."""
+
+    @staticmethod
+    def _mk(kind, id, label="", **kw):
+        d = {"id": id, "kind": kind}
+        if label:
+            d["label"] = label
+        d.update({k: v for k, v in kw.items() if v is not None})
+        return d
+
+    @staticmethod
+    def stat(id, label="", text="", sub=None, tone=None, **kw):
+        return w._mk("stat", id, label, text=text, sub=sub, tone=tone, **kw)
+
+    @staticmethod
+    def gauge(id, label="", value=0.0, text=None, sub=None, max=None, tone=None, **kw):
+        return w._mk("gauge", id, label, value=value, text=text, sub=sub, max=max, tone=tone, **kw)
+
+    @staticmethod
+    def bar(id, label="", value=0.0, text=None, sub=None, max=None, tone=None, **kw):
+        return w._mk("bar", id, label, value=value, text=text, sub=sub, max=max, tone=tone, **kw)
+
+    @staticmethod
+    def spark(id, label="", values=(), text=None, sub=None, max=None, tone=None, **kw):
+        return w._mk("spark", id, label, values=list(values), text=text, sub=sub, max=max, tone=tone, **kw)
+
+    @staticmethod
+    def bars(id, label="", values=(), text=None, sub=None, max=None, tone=None, **kw):
+        return w._mk("bars", id, label, values=list(values), text=text, sub=sub, max=max, tone=tone, **kw)
+
+    @staticmethod
+    def list(id, label="", items=(), **kw):
+        rows = [it if isinstance(it, dict) else {"label": it[0], "value": it[1] if len(it) > 1 else "",
+                                                  "tone": it[2] if len(it) > 2 else ""} for it in items]
+        return w._mk("list", id, label, items=rows, **kw)
+
+    @staticmethod
+    def text(id, label="", text="", tone=None, **kw):
+        return w._mk("text", id, label, text=text, tone=tone, **kw)
+
+    @staticmethod
+    def clock(id, label="", **kw):
+        return w._mk("clock", id, label, **kw)
+
+    @staticmethod
+    def image(id, image, **kw):
+        return w._mk("image", id, "", image=image, **kw)
+
+    @staticmethod
+    def nowplaying(id, title="", artist="", album=None, source="", image=None, position=None,
+                   duration=None, playing=None, level=None, **kw):
+        items = [{"label": album}] if album else None
+        return w._mk("nowplaying", id, source, text=title, sub=artist, items=items, image=image,
+                     value=position, max=duration, playing=playing, level=level, **kw)
+
+
+class Perch:
+    def __init__(self, name=None, timeout=2.0):
+        self.name = name or os.environ.get("PERCH_MODULE") or "script"
+        self.stdio = os.environ.get("PERCH_STDIO") == "1"
+        self.visible = None
+        self._lock = threading.Lock()
+        self._handlers = {}
+        self._waiters = {}
+        self._closed = threading.Event()
+        if self.stdio:
+            self._out, self._in = sys.stdout, sys.stdin
+            sys.stdout = sys.stderr
+        else:
+            try:
+                s = socket.create_connection((HUB_HOST, HUB_PORT), timeout=timeout)
+            except OSError as e:
+                raise HubUnavailable(f"perch-hub not reachable on {HUB_HOST}:{HUB_PORT}: {e}") from e
+            s.settimeout(None)
+            self._sock = s
+            self._out = s.makefile("w", encoding="utf-8")
+            self._in = s.makefile("r", encoding="utf-8")
+        self.send({"type": "hello", "v": 1, "role": "module" if self.stdio else "client", "name": self.name})
+        threading.Thread(target=self._reader, daemon=True).start()
+
+    # ------------------------------------------------------------- plumbing
+    def send(self, msg):
+        line = json.dumps(msg, separators=(",", ":"), ensure_ascii=False) + "\n"
+        with self._lock:
+            self._out.write(line)
+            self._out.flush()
+
+    def _reader(self):
+        try:
+            for line in self._in:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    msg = json.loads(line)
+                except ValueError:
+                    continue
+                t = msg.get("type")
+                if t == "visible":
+                    self.visible = msg.get("screen")
+                elif t == "decision":
+                    waiter = self._waiters.pop(msg.get("id"), None)
+                    if waiter:
+                        waiter[1].append(msg)
+                        waiter[0].set()
+                elif t == "log":
+                    print(f"perch: {msg.get('level', '')} {msg.get('msg', '')}", file=sys.stderr)
+                for fn in self._handlers.get(t, []) + self._handlers.get("*", []):
+                    try:
+                        fn(msg)
+                    except Exception as e:  # a bad handler must not kill the module
+                        print(f"perch_sdk: handler for {t} failed: {e!r}", file=sys.stderr)
+        finally:
+            self._closed.set()
+            for ev, _ in list(self._waiters.values()):
+                ev.set()
+
+    def on(self, type_, fn=None):
+        """Register a handler: input | visible | decision | hello | * . Usable as a decorator."""
+        def deco(f):
+            self._handlers.setdefault(type_, []).append(f)
+            return f
+        return deco(fn) if fn else deco
+
+    @property
+    def closed(self):
+        return self._closed.is_set()
+
+    def is_visible(self, screen_id):
+        return self.visible == screen_id
+
+    # ------------------------------------------------------------- screens
+    def screen(self, id, widgets, title="", cols=3, rows=2, knob=None):
+        msg = {"type": "screen.set", "id": id, "title": title, "cols": cols, "rows": rows, "widgets": list(widgets)}
+        if knob:
+            msg["knob"] = knob
+        self.send(msg)
+
+    def patch(self, id, *widgets, title=None):
+        msg = {"type": "screen.patch", "screen": id, "widgets": list(widgets)}
+        if title is not None:
+            msg["title"] = title
+        self.send(msg)
+
+    def remove(self, id):
+        self.send({"type": "screen.remove", "id": id})
+
+    def show(self, id):
+        self.send({"type": "screen.show", "id": id})
+
+    def image(self, id, path=None, data=None, max=None):
+        """Upload an image by file path (on the hub machine) or raw bytes (any common format)."""
+        msg = {"type": "image.put", "id": id}
+        if path:
+            msg["path"] = os.path.abspath(path)
+        if data is not None:
+            msg["data"] = base64.b64encode(data).decode()
+        if max:
+            msg["max"] = max
+        self.send(msg)
+
+    # ------------------------------------------------------------- humans
+    def notify(self, title, detail="", tone="", ttl=None):
+        msg = {"type": "notify", "title": title, "detail": detail, "tone": tone}
+        if ttl:
+            msg["ttl_s"] = ttl
+        self.send(msg)
+
+    def request(self, title, detail="", options=None, source="", tone="", id=None):
+        """Show a request without waiting. Returns its id; the answer arrives as a 'decision'."""
+        rid = id or uuid.uuid4().hex[:12]
+        self.send({"type": "request", "id": rid, "title": title, "detail": detail,
+                   "options": list(options or ["Approve", "Deny"]), "source": source, "tone": tone})
+        return rid
+
+    def ask(self, title, detail="", options=None, source="", timeout=120.0, tone=""):
+        """Show a request and block until answered. Returns the chosen label, or None on timeout."""
+        rid = uuid.uuid4().hex[:12]
+        ev, slot = threading.Event(), []
+        self._waiters[rid] = (ev, slot)
+        self.request(title, detail, options, source, tone, id=rid)
+        if not ev.wait(timeout) or not slot:
+            self._waiters.pop(rid, None)
+            if not self.closed:
+                self.send({"type": "cancel", "id": rid})
+            return None
+        return slot[0].get("choice")
+
+    # ------------------------------------------------------------- loops
+    def every(self, seconds, fn, hidden_seconds=None):
+        """Call fn() every `seconds` (or `hidden_seconds` while none of our screens is visible)."""
+        while not self.closed:
+            fn()
+            mine = self.visible is not None and "/" not in self.visible
+            self._closed.wait(seconds if mine or hidden_seconds is None else hidden_seconds)
+
+    def run_forever(self):
+        self._closed.wait()
+
+    def close(self):
+        try:
+            if not self.stdio:
+                self._sock.close()
+        except OSError:
+            pass

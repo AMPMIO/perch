@@ -1,0 +1,137 @@
+# Perch
+
+**A native agent console for the Spotify Car Thing.** Your AI agents ask; the knob answers.
+Plus live system and homelab dashboards, and a media player with a modern face and a retro one.
+
+Rust all the way down: the Car Thing draws straight to the display with DRM/KMS (no browser,
+no Weston), and a small hub on your computer feeds it screens from modules written in any language.
+
+| | |
+|---|---|
+| ![System monitor](docs/img/sysmon.png) | ![Agent request](docs/img/request.png) |
+| ![Now playing](docs/img/nowplaying.png) | ![Retro player](docs/img/retro.png) |
+| ![Homelab](docs/img/homelab.png) | ![Toast](docs/img/toast.png) |
+
+<sub>Rendered with `perch-sim` from [`examples/showcase.jsonl`](examples/showcase.jsonl) (demo data). Real captures from the device: [stats](docs/img/device-stats.png), [retro player](docs/img/device-retro.png).</sub>
+
+> Status: **v0.1, early but real.** Runs on a Car Thing's stock OS (ADB access required), no
+> flashing; a reboot restores whatever it ran before. Built and tested on a Mac mini host.
+
+## Why
+
+The Car Thing is a lovely input device: a big detented knob, four preset buttons, a back button,
+a touchscreen and a light/proximity sensor, in a little box that sits on a desk. Perch turns it
+into the place where agents get a human decision ("Run `git push`?" → turn, press, done), and
+where the rest of your machines show what they're doing.
+
+* **Native and light.** `perchd` is a ~3 MB static binary (fonts included) using ~6-8 MB of RAM. 60 fps with vsync
+  for interaction, 30 fps for ambient motion, ~1% CPU when idle.
+* **UI is data.** Modules send screens as widget grids (`stat`, `gauge`, `spark`, `bars`, `list`,
+  `nowplaying`...); the device lays out, animates and renders them. No compiling for ARM, no
+  redeploying the device to change a screen.
+* **Modules in any language.** Anything that prints JSON lines. A stdlib-only Python SDK is included.
+* **Humans as a primitive.** `request` → `decision` with routing, timeouts and cleanup is part of
+  the core protocol. Claude Code permission prompts work out of the box.
+
+## How it works
+
+```
+module (stdio) ─┐
+hook / script ──┼──> perch-hub ──JSON lines over adb forward──> perchd on the Car Thing
+module (stdio) ─┘   (your Mac)                                   (DRM/KMS, evdev)
+```
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/PROTOCOL.md](docs/PROTOCOL.md).
+
+## Quick start
+
+You need a Car Thing with ADB access (for example one flashed with the ThingLabs image via
+[superbird-tool](https://github.com/thinglabsoss/superbird-tool), as DeskThing does) and Rust.
+
+```sh
+rustup target add aarch64-unknown-linux-musl
+git clone https://github.com/AMPMIO/perch && cd perch
+
+scripts/device.sh up --build       # build perchd, push it to /tmp, take over the screen
+cargo run --release -p perch-hub   # on your computer: device link + system monitor
+python3 modules/examples/hello.py  # a module in 30 lines (in another terminal)
+```
+
+`scripts/device.sh down` (or a reboot) gives the screen back to the stock UI.
+`scripts/device.sh shot out.png` captures the panel.
+
+Preview without hardware: `python3 examples/make-art.py && cargo run -p perch-ui --bin perch-sim -- examples/showcase.jsonl`.
+
+## Writing a module
+
+```python
+from perch_sdk import Perch, w           # sdk/python/perch_sdk.py, stdlib only
+
+p = Perch("backups")
+p.screen("main", [
+    w.list("jobs", "Jobs", [("Photos", "3h ago", "ok"), ("Offsite", "failed", "err")]),
+    w.gauge("disk", "Disk", 0.71, "71%", sub="of 27 TB"),
+], title="Backups", cols=2, rows=1)
+
+if p.ask("Retry offsite sync?", "Last error: timeout", ["Retry", "Later"]) == "Retry":
+    ...
+```
+
+Run it by hand (it connects to the hub on `127.0.0.1:7780`) or let the hub supervise it via
+`hub.toml` ([example](examples/hub.toml)). The built-in `sysmon` module is the Rust reference.
+
+## Claude Code
+
+`modules/claude-code/perch-hook.py` handles `PermissionRequest` (Approve / Deny / Always on the
+device), `Notification` and `Stop`. If the hub isn't running, the device is unplugged or nobody
+answers in 90 s, it stays silent and Claude Code shows its usual prompt. In `~/.claude/settings.json`:
+
+```json
+{
+  "hooks": {
+    "PermissionRequest": [{ "hooks": [{ "type": "command", "timeout": 120,
+      "command": "python3 /path/to/perch/modules/claude-code/perch-hook.py" }] }],
+    "Notification": [{ "hooks": [{ "type": "command", "timeout": 10,
+      "command": "python3 /path/to/perch/modules/claude-code/perch-hook.py" }] }]
+  }
+}
+```
+
+## Media
+
+`modules/nowplaying-mac` follows Spotify and Apple Music on macOS (it only talks to apps that are
+already running; macOS asks once for Automation permission). Knob = volume, press = play/pause,
+tap the transport icons, tap the card to switch between the modern and **retro** player styles.
+
+## Performance (Car Thing, full-screen redraw)
+
+| | |
+|---|---|
+| render (tiny-skia + text) | ~3.6 ms |
+| rotate + swizzle to scanout (tiled) | ~6.2 ms |
+| frame pacing | DRM page flip, locked 60 fps |
+| perchd RSS | ~6-8 MB (system: 151 MB used with the stock Chromium UI, ~80 MB with Perch) |
+| idle / modern media / retro media | ~1% / ~25% / ~44% of one core |
+
+## Roadmap
+
+* Dirty-region rendering (most frames touch a few percent of the screen)
+* Media: Spotify Connect and Sonos (local network) sources; classic `.wsz` skin loading for the retro player (bring your own skins)
+* Homelab module: services, backups, Tailscale peers, remote hosts over SSH/HTTP
+* Proximity wake and backlight sleep; push-to-talk from the mic array
+* Persistence on boot, then a minimal custom image: rebuilt kernel with CDC-NCM (native USB
+  networking on macOS), HID gadget (the knob as a USB control) and TUN; GPU compositing via the 32-bit Mali driver
+
+## Prior art and thanks
+
+[DeskThing](https://github.com/ItsRiprod/DeskThing) (app platform, web client),
+[Nocturne](https://github.com/usenocturne/nocturne) and [Mira](https://github.com/mira-thing)
+(Spotify firmwares), [LlizardOS](https://github.com/pautown/llizardOS) (native raylib GUI),
+[Car Thang](https://github.com/BounceU/car_thang) and [tt](https://github.com/null-dev/tt) (Rust UIs),
+and the people who opened the device: [frederic](https://github.com/frederic/superbird-bulkcmd),
+[bishopdynamics](https://github.com/bishopdynamics/superbird-debian-kiosk) and
+[Thing Labs](https://github.com/thinglabsoss/superbird-tool). Perch's angle is the combination:
+native rendering on the stock OS, host-side modules that describe UI as data, and agents as first-class citizens.
+
+"Spotify" and "Car Thing" are trademarks of Spotify AB. Perch is not affiliated with or endorsed
+by Spotify. MIT licensed; bundled DejaVu fonts under their own license.
