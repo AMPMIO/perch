@@ -354,13 +354,16 @@ fn test_notify() -> Result<(), String> {
         detail: "Your settings reach the Car Thing.".into(),
         tone: "ok".into(),
         ttl_s: Some(4.0),
+        transient: true,
+        ..Default::default()
     })])
 }
 
 /// Open a folder, file or https URL with the default handler.
 #[tauri::command]
 fn open(target: String) -> Result<(), String> {
-    if !(target.starts_with("https://") || target.starts_with('/')) {
+    let settings_pane = target.starts_with("x-apple.systempreferences:com.apple.preference.security?");
+    if !(target.starts_with("https://") || target.starts_with('/') || settings_pane) {
         return Err("refusing to open that".into());
     }
     jobs::run("open", &[&target]).map(|_| ())

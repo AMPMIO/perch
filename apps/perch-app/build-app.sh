@@ -4,7 +4,7 @@
 set -e
 cd "$(dirname "$0")"
 ROOT=$(cd ../.. && pwd)
-(cd "$ROOT" && cargo build --release -p perch-hub && cargo build --release -p perchd --target aarch64-unknown-linux-musl)
+(cd "$ROOT" && cargo build --release -p perch-hub && sh scripts/sign-mac.sh && cargo build --release -p perchd --target aarch64-unknown-linux-musl)
 mkdir -p src-tauri/bundle
 cp "$ROOT/target/release/perch-hub" src-tauri/bundle/perch-hub
 cp "$ROOT/target/aarch64-unknown-linux-musl/release/perchd" src-tauri/bundle/perchd

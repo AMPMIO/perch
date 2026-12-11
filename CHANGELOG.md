@@ -1,0 +1,69 @@
+# Changelog
+
+What changed, newest first. Perch has no tagged releases yet; entries are grouped by the
+commits that shipped them.
+
+## Unreleased
+
+### Added
+- `scripts/sign-mac.sh` signs perch-hub with your Developer ID or Apple Development
+  certificate under the fixed identity `io.ampm.perch-hub`, so macOS keeps its Accessibility
+  permission across rebuilds. `build-app.sh` runs it.
+- perch-hub asks for Accessibility at startup when push-to-talk is set to press a dictation
+  shortcut or paste, instead of during the first push-to-talk.
+- Protocol: `notify` gains `id`, `source`, `at`, `open`, `transient` and `quiet`; new `settings`
+  message for device preferences.
+
+### Fixed
+- Perch for Mac: the Voice page's "Open Accessibility settings" button did nothing.
+
+## 2026-12-11 · Agents on the Car Thing (`0b5c447`)
+
+### Added
+- Agent popups own the controls: the knob scrolls long text and then picks an option, and the
+  four top buttons are Dismiss / Open / Later (10 min) / Next.
+- Answer a popup by voice: hold Back (or double-press it to keep listening). The transcript
+  shows for 3 s, so you can cancel, then goes to the agent.
+- Push-to-talk outside popups: Back holds your dictation app's shortcut (Hex, Wispr Flow,
+  superwhisper), or Perch transcribes with whisper.cpp and pastes. Music pauses while the mic is on.
+- `modules/mcp`: MCP server with `ask_user` / `notify_user`, so the Claude desktop app and Claude
+  Code can ask you things on the Car Thing.
+- `modules/herdr`: blocked Herdr agents pop up with their numbered choices; a tap presses the
+  number, a voice reply is typed into the agent's terminal.
+- `perch ask` / `perch notify` CLI (`sdk/python/perch_cli.py`).
+- Claude Code hook: a spoken reply to a permission prompt goes back to Claude as the reason.
+- Perch for Mac: Voice page (dictation app, shortcut, paste, music commands, Accessibility
+  status) and one-click Claude connections on the Modules page, each backing up the file it edits.
+
+## 2026-12-11 · Skins (`703ad6f`)
+
+### Added
+- Classic Winamp 2.x `.wsz` skins for the retro player (`perch-skin` crate), hot-reloaded from
+  `hub.toml` or dropped onto the Mac app. Perch ships an original demo skin only.
+
+## 2026-12-11 · Perch for Mac (`0409c4b`)
+
+### Added
+- Tauri app: overview, drag-and-drop screen builder (move, resize, hide widgets), modules,
+  Spotify login, voice setup, appearance, guided device setup with verified backups, and the hub
+  as a login item.
+
+## 2026-12-11 · Media and the knob (`b27b681`)
+
+### Added
+- Keep-out zone so nothing hides under the knob.
+- Finger-sized media controls, shuffle (shows Smart Shuffle), repeat off → one → all, modern and
+  retro players with a toggle, and a library browser (playlists, albums, artists, recent).
+- Push-to-talk music commands via the Car Thing's microphones and whisper.cpp.
+
+## 2026-12-11 · Install and layouts (`fccc3a2`)
+
+### Added
+- `scripts/device.sh install` makes Perch the boot screen (reversible), layout overrides in
+  `layouts.json`, Tiiny Pocket module.
+
+## 2026-12-11 · First release (`2a4a66c`)
+
+### Added
+- perchd (native Rust renderer on the Car Thing), perch-hub (router on the Mac), JSON-lines
+  protocol, Python SDK, system monitor, Now Playing, Claude Code permission hook.

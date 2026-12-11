@@ -53,9 +53,13 @@ pub enum Msg {
     Request(Request),
     #[serde(rename = "cancel")]
     Cancel { id: String },
-    /// Transient toast.
+    /// A notification: a banner on the device, kept in its Notification Center.
     #[serde(rename = "notify")]
     Notify(Notify),
+    /// Device preferences (brightness, idle, do not disturb...). Device -> hub: the full set,
+    /// on connect and whenever it changes. Hub/client -> device: any subset to change.
+    #[serde(rename = "settings")]
+    Settings(Settings),
     /// Device -> requester: the human chose.
     #[serde(rename = "decision")]
     Decision(Decision),
@@ -395,6 +399,54 @@ pub struct Notify {
     pub tone: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ttl_s: Option<f32>,
+    /// Set by the hub (unique per hub run); the device uses it to skip replays it already has.
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub id: String,
+    /// Who sent it; the hub fills in the module name.
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub source: String,
+    /// When it happened (unix seconds); the hub fills it in.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub at: f64,
+    /// What "Open" brings forward on the computer (URL, bundle id or app name).
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub open: String,
+    /// Banner only: don't keep it in the Notification Center ("Playing Strobe").
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub transient: bool,
+    /// Notification Center only, no banner (the hub uses this to replay history).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub quiet: bool,
+}
+
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
+}
+
+/// Device preferences. Every field is optional so a message can change just one.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct Settings {
+    /// Backlight in percent (5..=100) when automatic brightness is off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brightness: Option<u8>,
+    /// Let the Car Thing's light sensor set the brightness (the stock behaviour).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_brightness: Option<bool>,
+    /// Dim after this many idle minutes (0 = never).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dim_after_min: Option<u32>,
+    /// Turn the screen off after this many idle minutes (0 = never). Any touch or button wakes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub off_after_min: Option<u32>,
+    /// Do not disturb: no banners, and agent questions wait in the Notification Center.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dnd: Option<bool>,
+    /// Show the Notification Center screen (and the badge in the header).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub center: Option<bool>,
+    /// Turn the knob the other way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub knob_reverse: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -467,6 +519,9 @@ pub struct Status {
     /// Can the hub press keys / paste on this computer (macOS Accessibility)?
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accessibility: Option<bool>,
+    /// The device's preferences, as it last reported them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<Settings>,
 }
 
 /// A transcript. `text` empty + `error` set when recognition failed.

@@ -143,6 +143,13 @@ impl Hub {
 
     pub fn run(mut self, rx: Receiver<Ev>) {
         self.load_skin();
+        // Shortcut and paste routes need Accessibility: ask up front so perch-hub shows up in
+        // System Settings before the first push-to-talk, not in the middle of one.
+        let vc = &self.cfg.voice;
+        if vc.enabled && vc.target != "perch" && !crate::keys::trusted(false) {
+            eprintln!("perch-hub: needs Accessibility to press the dictation shortcut / paste; asking macOS");
+            crate::keys::trusted(true);
+        }
         for ev in rx {
             self.handle(ev);
         }
@@ -331,6 +338,7 @@ impl Hub {
                     presets: self.cfg.presets.clone(),
                     theme: Some(self.cfg.theme.clone()),
                     accessibility: Some(crate::keys::trusted(false)),
+                    settings: None,
                 };
                 self.reply(src, Msg::Status(st));
             }
