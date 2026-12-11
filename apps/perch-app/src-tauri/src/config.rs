@@ -214,6 +214,9 @@ pub struct Manifest {
     pub platform: String,
     #[serde(default)]
     pub setup: String,
+    /// "agents" for modules that belong on the Agents page.
+    #[serde(default)]
+    pub group: String,
     #[serde(skip_deserializing)]
     pub dir: String,
 }

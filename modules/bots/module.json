@@ -3,5 +3,6 @@
   "title": "Bots",
   "description": "Your agents side by side (Hermes, Claude Code, Grok, any ACP agent or CLI), each with a face showing idle, listening, thinking or talking. Hold Back to talk, turn or swipe to switch, their tool requests pop up for approval.",
   "script": "bots.py",
-  "setup": "Finds Hermes, Claude Code and Grok on this Mac by itself. List your own (other profiles, other machines over ssh, any CLI) in ~/.config/perch/bots.toml."
+  "setup": "Finds Hermes, Claude Code and Grok on this Mac by itself. List your own (other profiles, other machines over ssh, any CLI) in ~/.config/perch/bots.toml.",
+  "group": "agents"
 }

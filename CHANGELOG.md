@@ -6,6 +6,29 @@ commits that shipped them.
 ## Unreleased
 
 ### Added
+- Perch for Mac: an **Agents** page. Finds Claude Code, Hermes, Grok, Gemini CLI and Codex on
+  this Mac, signs them in or installs them in a Terminal window with one click, chooses which get a
+  face on the Bots screen (writes `~/.config/perch/bots.toml`, keeping your own entries), and holds
+  the Claude connections, Herdr, and an installer for the `perch` command (`~/.local/bin/perch`).
+- Notification banners span the screen up to the knob, and tapping one opens it in full (Open /
+  Clear / Keep).
+- Now Playing: a glow in the album's colour behind the artwork, ordered-dithered in 2-pixel dots.
+- Screens builder: a tile list (on screen, doesn't fit, hidden with Add), and the drag shows
+  what happens ("Swap with CPU", "Move here", the new size).
+- `perchd bench [frames] [theme]`.
+
+### Changed
+- Perch for Mac: Accounts is now **Music**; **Modules** shows each module's screens, whether it's
+  running (with its recent log) and its setup steps; agent modules moved to Agents; the **Voice**
+  page is redone (choice cards, a speech-recognition status list).
+- Framed themes (Hexfield, Relay, High contrast) draw almost as fast as the default on the Car
+  Thing: 17-18 ms a frame instead of 40 (background pattern copied, not blended; outlines and
+  corner brackets as plain rectangles; segmented gauges as one dashed stroke; alarms pulse the
+  screen edge instead of washing all of it).
+
+### Fixed
+- The player and bot screens can't be squeezed into a grid cell any more (they broke); layouts
+  saved that way are ignored.
 - **Themes**: a theme now sets the whole look, not just colours: panels (card, frame with
   corner brackets, flat), a background layer (hex grid, grid, dots, scanlines), segmented or
   ring gauges, a display font (bold, two condensed widths of Archivo, mono), system codes on

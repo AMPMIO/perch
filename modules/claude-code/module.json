@@ -3,5 +3,6 @@
   "title": "Claude Code permission prompts",
   "kind": "hook",
   "description": "Permission prompts, notifications and 'finished' toasts from Claude Code, answered with the knob or the screen.",
-  "setup": "Add modules/claude-code/perch-hook.py as a PermissionRequest/Notification/Stop hook in Claude Code's settings (see the README). With the hub off, Claude Code falls back to its normal prompt."
+  "setup": "Add modules/claude-code/perch-hook.py as a PermissionRequest/Notification/Stop hook in Claude Code's settings (see the README). With the hub off, Claude Code falls back to its normal prompt.",
+  "group": "agents"
 }

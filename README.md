@@ -51,12 +51,18 @@ you arrange things without touching a file:
 * **Device setup**: finds the Car Thing over adb, makes a verified backup, installs Perch as the
   boot screen (or restores the stock UI), and starts the hub at login
 * **Screens**: a drag-and-drop builder over a pixel-exact preview (the same renderer the device
-  runs): move, resize, hide and rename widgets, change the grid, pick the pager order and the four
-  preset buttons. It writes `layouts.json`; the device updates within two seconds
-* **Modules**: switch modules on and off, connect Claude; **Accounts**: connect Spotify; **Voice**: install
-  whisper.cpp and the model, pick where words go, test recognition; **Notifications**: hub-wide
-  switches, do not disturb, the Notification Center; **Appearance**: accent colour, Car Thing
-  brightness and idle behaviour; **Skins**: drop in classic `.wsz` skins for the retro player
+  runs): move tiles (drop one on another to swap them), resize, hide and rename them, add hidden
+  ones back from the tile list, change the grid, pick the pager order. The player and the Bots
+  screen are made for the whole screen, so their layout is fixed. It writes `layouts.json`; the
+  device updates within two seconds
+* **Modules**: each module's screens, on/off, whether it's running (with its log) and what it needs
+* **Agents**: the agent CLIs on this Mac (Claude Code, Hermes, Grok, Gemini CLI, Codex): sign in or
+  install them in Terminal with one click, choose which get a face on the Bots screen, connect
+  Claude's questions and permission prompts, Herdr, and install the `perch` command
+* **Music**: connect Spotify; **Voice**: push-to-talk, where your words go, speech recognition;
+  **Notifications**: hub-wide switches, do not disturb, the Notification Center; **Appearance**:
+  theme, accent colour, brightness and idle behaviour; **Skins**: classic `.wsz` skins for the
+  retro player
 * A live view of what the Car Thing is showing, and a menu-bar icon
 
 ```sh
@@ -172,7 +178,7 @@ For the Claude desktop app, add it under `mcpServers` in
 `modules/claude-code/perch-hook.py` handles `PermissionRequest` (Approve / Deny / Always on the
 device, or a spoken reply that goes back to Claude as the reason for the denial),
 `Notification` and `Stop`. If the hub isn't running, the device is unplugged or nobody answers in
-90 s, it stays silent and Claude Code shows its usual prompt. **Modules → Claude Code hooks →
+90 s, it stays silent and Claude Code shows its usual prompt. **Agents → Claude → Claude Code: permission prompts →
 Connect** adds it to `~/.claude/settings.json`, or by hand:
 
 ```json
@@ -201,7 +207,8 @@ perch ask "Deploy to prod?" -o Deploy -o Wait --source CI --open https://ci.exam
 perch notify "Backup finished" --tone ok
 ```
 
-`sdk/python/perch_cli.py` (alias it as `perch`) prints the answer; exit code 0 = answered,
+`perch` (Perch for Mac installs it from the Agents page, as a link in `~/.local/bin` to
+`sdk/python/perch_cli.py`) prints the answer; exit code 0 = answered,
 2 = dismissed, opened on the Mac or questions switched off, 3 = timed out. `--json` gives
 `{choice, index, via, text}`. From Python, `p.ask(..., full=True)` returns the same.
 
@@ -515,6 +522,13 @@ Next, in this order:
 
 * **Themes, part two**: motion per theme (transitions, how gauges move), theme-styled menus
   and quick menu, and a theme editor in Perch for Mac
+* **Tiles from other screens**: build your own screen from any module's tiles
+* **Bots, split view**: the face on one half, the live conversation (or the agent's terminal) on
+  the other
+* **A visualiser that follows the music**: the Mac captures what's playing and sends real levels
+  (today's bars are animated, not measured)
+* **Overhaul mode** (later): one fully designed, not editable command-centre look for every
+  screen, with heavy animation, inspired by 90s anime mecha interfaces (original art and names)
 * **Standby mode**: calm full-screen faces when nothing's happening: clocks, weather, a Ken
   Burns photo frame (photos uploaded in Perch for Mac), full-bleed album art, ambient loops
 * **Deck mode**: a programmable button grid (8 or 16, mixed sizes, beside live stats) with

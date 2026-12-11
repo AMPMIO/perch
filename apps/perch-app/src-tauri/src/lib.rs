@@ -3,6 +3,7 @@
 //! lives in ordinary files (~/.config/perch/hub.toml, layouts.json) that perch-hub hot-reloads,
 //! so the hub keeps working with or without the app.
 
+mod agents;
 mod builder;
 mod config;
 mod connect;
@@ -147,6 +148,41 @@ fn set_order(order: Vec<String>, presets: Vec<String>) -> Result<(), String> {
 #[tauri::command]
 fn set_accent(hex: String) -> Result<(), String> {
     config::set_accent(&hex)
+}
+
+#[tauri::command(async)]
+fn agents(refresh: bool) -> agents::AgentsState {
+    agents::state(refresh)
+}
+
+/// Add or remove an agent's face on the Bots screen; the hub restarts so the Bots module reads it.
+#[tauri::command(async)]
+fn set_bot(id: String, on: bool) -> Result<(), String> {
+    agents::set_bot(&id, on)?;
+    system::hub_restart()
+}
+
+#[tauri::command(async)]
+fn edit_bots() -> Result<(), String> {
+    agents::edit_bots()
+}
+
+#[tauri::command(async)]
+fn agent_terminal(id: String, action: String) -> Result<(), String> {
+    agents::terminal(&id, &action)
+}
+
+#[tauri::command(async)]
+fn cli_install() -> Result<agents::CliState, String> {
+    agents::cli_install()
+}
+
+/// The hub's recent log lines about one module.
+#[tauri::command(async)]
+fn module_log(name: String) -> String {
+    let all = system::hub_log_tail(600);
+    let lines: Vec<&str> = all.lines().filter(|l| l.contains(&format!(" {name} ")) || l.contains(&format!("{name}:")) || l.contains(&format!("({name})"))).collect();
+    lines[lines.len().saturating_sub(12)..].join("\n")
 }
 
 #[tauri::command]
@@ -485,6 +521,12 @@ pub fn run() {
             set_accent,
             themes,
             set_theme,
+            agents,
+            set_bot,
+            edit_bots,
+            agent_terminal,
+            cli_install,
+            module_log,
             theme_preview,
             modules,
             set_module,

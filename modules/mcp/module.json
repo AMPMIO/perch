@@ -3,5 +3,6 @@
   "title": "Claude (desktop app and Claude Code)",
   "kind": "mcp",
   "description": "Lets Claude ask you things on the Car Thing (ask_user / notify_user) and get your answer by button or by voice, while you work on something else.",
-  "setup": "Connect it to Claude Desktop or Claude Code from here; restart Claude Desktop afterwards."
+  "setup": "Connect it to Claude Desktop or Claude Code from here; restart Claude Desktop afterwards.",
+  "group": "agents"
 }

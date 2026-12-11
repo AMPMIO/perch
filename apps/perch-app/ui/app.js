@@ -158,7 +158,7 @@ pages.screens = async () => {
   const right = h('div', {});
   main.append(
     h('h1', {}, 'Screens'),
-    h('p', { class: 'lede' }, 'Drag widgets to move them, drag the corner to resize, hover to hide. Changes reach the Car Thing within two seconds. Modules keep sending data; your arrangement wins.'),
+    h('p', { class: 'lede' }, 'Drag a tile onto an empty spot to move it, or onto another tile to swap the two. Drag its corner to resize. Tiles come from the screen’s module: hide the ones you don’t want, add them back from the list under the preview. Changes reach the Car Thing within two seconds.'),
     h('div', { class: 'builder' }, listEl, right)
   );
   try {
@@ -235,8 +235,8 @@ function drawBuilder(root) {
       h('button', { onclick: () => val > min && fn(val - 1) }, '−'), h('button', { onclick: () => val < max && fn(val + 1) }, '+'));
   root.append(h('div', { class: 'toolbar' },
     title,
-    step('Columns', pv.cols, 1, 8, (v) => edit({ op: 'grid', cols: v, rows: pv.rows })),
-    step('Rows', pv.rows, 1, 6, (v) => edit({ op: 'grid', cols: pv.cols, rows: v })),
+    !pv.fixed && step('Columns', pv.cols, 1, 8, (v) => edit({ op: 'grid', cols: v, rows: pv.rows })),
+    !pv.fixed && step('Rows', pv.rows, 1, 6, (v) => edit({ op: 'grid', cols: pv.cols, rows: v })),
     h('label', { class: 'row muted' }, sw(outline(), (on) => { localStorage.setItem('perch.outline', on ? '1' : '0'); B.reload(); }), 'Knob zone'),
     pv.customised && h('button', { onclick: () => edit({ op: 'reset' }) }, 'Reset to default')));
 
@@ -254,14 +254,15 @@ function drawBuilder(root) {
   for (const w of pv.widgets) {
     const box = h('div', { class: 'box' + (B.sel === w.id ? ' sel' : ''), style: px(w.rect) },
       h('span', { class: 'tag' }, w.label),
-      h('span', { class: 'eye', onclick: (e) => { e.stopPropagation(); edit({ op: 'hide', id: w.id }); } }, 'Hide'),
-      h('span', { class: 'grip' }));
+      !pv.fixed && h('span', { class: 'eye', onclick: (e) => { e.stopPropagation(); edit({ op: 'hide', id: w.id }); } }, 'Hide'),
+      !pv.fixed && h('span', { class: 'grip' }));
     box.addEventListener('pointerdown', (ev) => {
       if (ev.target.classList.contains('eye')) return;
       ev.preventDefault();
       B.sel = w.id;
       ov.querySelectorAll('.box').forEach((b) => b.classList.toggle('sel', b === box));
       drawInspector(root, w);
+      if (pv.fixed) return;
       const resizing = ev.target.classList.contains('grip');
       const start = toDevice(ev);
       const startCell = cellAt(pv, ...start);
@@ -281,12 +282,16 @@ function drawBuilder(root) {
           target = { w: nw, h: nh };
           const a = pv.cells[w.row * pv.cols + w.col], b = pv.cells[(w.row + nh - 1) * pv.cols + (w.col + nw - 1)];
           Object.assign(ghost.style, px([a[0], a[1], b[0] + b[2] - a[0], b[1] + b[3] - a[1]]));
+          const pushed = pv.widgets.filter((o) => o.id !== w.id && o.col < w.col + nw && w.col < o.col + o.w && o.row < w.row + nh && w.row < o.row + o.h);
+          ghost.textContent = `${nw} × ${nh}` + (pushed.length ? ` · moves ${pushed.map((o) => o.label).join(', ')}` : '');
         } else {
           const c = Math.max(0, Math.min(pv.cols - w.w, cell.c - grab.c));
           const r = Math.max(0, Math.min(pv.rows - w.h, cell.r - grab.r));
           target = { c, r };
           const a = pv.cells[r * pv.cols + c], b = pv.cells[(r + w.h - 1) * pv.cols + (c + w.w - 1)];
           Object.assign(ghost.style, px([a[0], a[1], b[0] + b[2] - a[0], b[1] + b[3] - a[1]]));
+          const over = pv.widgets.filter((o) => o.id !== w.id && o.col < c + w.w && c < o.col + o.w && o.row < r + w.h && r < o.row + o.h);
+          ghost.textContent = over.length === 0 ? 'Move here' : over.length === 1 ? `Swap with ${over[0].label}` : `Swap with ${over.length} tiles`;
           for (let rr = r; rr < r + w.h; rr++) for (let cc = c; cc < c + w.w; cc++) gs[rr * pv.cols + cc].classList.add('hot');
         }
       };
@@ -306,13 +311,17 @@ function drawBuilder(root) {
   }
   root.append(h('div', { class: 'stage' }, wrap));
 
-  if (pv.unplaced.length)
-    root.append(h('p', { class: 'muted', style: { color: 'var(--warn)' } }, `Doesn't fit on the grid: ${pv.unplaced.map((w) => w.label).join(', ')}. Add a row or column, or make something smaller.`));
-  if (pv.hidden.length)
-    root.append(h('div', { style: { marginTop: '14px' } }, h('h3', {}, 'Hidden'),
-      h('div', { class: 'chips' }, pv.hidden.map((w) => h('span', { class: 'chip' }, w.label, h('button', { onclick: () => edit({ op: 'show', id: w.id }) }, 'Show'))))));
+  if (pv.fixed) root.append(h('p', { class: 'notice' }, pv.fixed));
+  // every tile this screen offers: on it, not fitting, or hidden (add it back)
+  const tile = (w, state, action) => h('div', { class: 'tile-row' }, h('span', { class: 'tile-dot ' + state }),
+    h('b', {}, w.label), h('span', { class: 'small muted' }, { on: 'on screen', unfit: 'doesn’t fit: add a row or column, or shrink something', hidden: 'hidden' }[state]), action);
+  if (!pv.fixed) root.append(h('div', { class: 'card tray' },
+    h('div', { class: 'spread' }, h('h3', {}, 'Tiles'), h('span', { class: 'small muted' }, 'Tiles from other screens: coming next')),
+    pv.widgets.map((w) => tile(w, 'on', h('button', { onclick: () => edit({ op: 'hide', id: w.id }) }, 'Hide'))),
+    pv.unplaced.map((w) => tile(w, 'unfit', h('button', { onclick: () => edit({ op: 'grid', cols: pv.cols, rows: Math.min(6, pv.rows + 1) }) }, 'Add a row'))),
+    pv.hidden.map((w) => tile(w, 'hidden', h('button', { class: 'primary', onclick: () => edit({ op: 'show', id: w.id }) }, 'Add')))));
   const bottom = h('div', { class: 'builder-bottom' }, h('div', { class: 'inspector', id: 'inspector' },
-    h('div', { class: 'card muted' }, 'Select a widget to rename it, change its style or hide it.')), orderCard());
+    h('div', { class: 'card muted' }, 'Select a tile to rename it or change its style.')), orderCard());
   root.append(bottom);
   const sel = pv.widgets.find((w) => w.id === B.sel);
   if (sel) drawInspector(root, sel);
@@ -559,56 +568,136 @@ pages.buttons = async () => {
 
 // ------------------------------------------------------------------ modules
 pages.modules = async () => {
-  main.append(h('h1', {}, 'Modules'), h('p', { class: 'lede' }, 'Modules are small programs that put screens on the Car Thing. Turning one on or off restarts the hub.'));
+  main.append(h('h1', {}, 'Modules'), h('p', { class: 'lede' }, 'Each module puts one or more screens on the Car Thing. Switch them on or off, check they’re running, and see what they need. Agents, bots and Claude are on the Agents page.'));
   let grid = h('div', { class: 'grid2' });
   main.append(grid);
   let shown = '';
   const draw = async () => {
-    const [mods, st] = await Promise.all([invoke('modules'), invoke('settings')]);
-    const claude = mods.some((m) => m.kind === 'mcp' || m.kind === 'hook') ? await invoke('claude_state') : null;
+    const [mods, st, screens] = await Promise.all([invoke('modules'), invoke('settings'), invoke('screens').catch(() => [])]);
+    const list = mods.filter((m) => m.group !== 'agents');
     // redraw only when something changed, and swap the whole grid at once (no half-drawn page)
-    const key = JSON.stringify([mods, st.sysmon, claude]);
+    const key = JSON.stringify([list, st.sysmon, screens.map((s) => [s.id, s.title])]);
     if (key === shown) return;
     shown = key;
     const next = h('div', { class: 'grid2' });
+    const chips = (owner) => {
+      const ss = screens.filter((s) => s.owner === owner);
+      return ss.length ? h('div', { class: 'row', style: { marginTop: '10px' } }, h('span', { class: 'small muted' }, ss.length > 1 ? 'Screens' : 'Screen'),
+        ss.map((s) => h('button', { class: 'link', title: 'Edit its layout', onclick: () => { B.id = s.id; go('screens'); } }, s.title))) : null;
+    };
+    const logOf = (name) => {
+      const pre = h('pre', { class: 'log', style: { display: 'none' } });
+      const b = h('button', { onclick: async () => {
+        const open = pre.style.display === 'none';
+        if (open) pre.textContent = (await invoke('module_log', { name }).catch(() => '')) || 'Nothing about it in the hub’s log lately.';
+        pre.style.display = open ? '' : 'none';
+        b.textContent = open ? 'Hide log' : 'Log';
+      } }, 'Log');
+      return [b, pre];
+    };
+    const toggle = (name, title) => (on) => attempt(() => invoke('set_module', { name, on }), on ? `Starting ${title}…` : `Stopping ${title}…`).then(() => setTimeout(draw, 2500));
+    const card = (name, title, enabled, running, desc, setup, platform, isModule) => {
+      const status = !isModule ? pill('built in', 'ok') : !enabled ? pill('off') : running ? pill('running', 'ok') : pill('not running', 'warn');
+      const [lb, lp] = logOf(name);
+      return h('div', { class: 'card module' },
+        h('div', { class: 'spread' }, h('h2', {}, title), sw(enabled, toggle(name, title))),
+        h('div', { class: 'row', style: { margin: '2px 0 8px' } }, status, platform && pill(platform)),
+        h('p', {}, desc),
+        setup && h('div', { class: 'setup' }, h('b', {}, 'Setup'), h('p', {}, setup)),
+        chips(name),
+        isModule && enabled && !running && h('p', { class: 'small', style: { color: 'var(--warn)' } }, 'It isn’t running. The log usually says why (a missing tool, a permission).'),
+        isModule && h('div', { class: 'row', style: { marginTop: '10px' } }, lb), lp);
+    };
+    next.append(card('sysmon', 'System monitor', st.sysmon, true, 'CPU, cores, memory, network, disk and top processes for this Mac.', '', '', false));
+    for (const m of list) {
+      if (m.kind !== 'module') continue;
+      next.append(card(m.name, m.title, m.enabled, m.running, m.description, m.setup, m.platform, true));
+    }
     const old = grid;
     grid = next;
-    grid.append(h('div', { class: 'card' },
-      h('div', { class: 'spread' }, h('h2', {}, 'System monitor'), sw(st.sysmon, (on) => attempt(() => invoke('set_module', { name: 'sysmon', on }), 'Restarting hub…').then(() => setTimeout(draw, 2500)))),
-      h('p', {}, 'CPU, cores, memory, network, disk and top processes for this Mac. Built into the hub.')));
-    const link = (label, on, target, note) => h('div', { class: 'spread', style: { margin: '8px 0' } },
-      h('div', {}, h('b', {}, label), note && h('div', { class: 'small muted' }, note)),
-      h('div', { class: 'row' }, on ? pill('connected', 'ok') : null,
-        h('button', { class: on ? '' : 'primary', onclick: () => attempt(() => invoke('claude_connect', { target, on: !on }), on ? 'Disconnected' : 'Connected').then(draw) }, on ? 'Disconnect' : 'Connect')));
-    for (const m of mods) {
-      // Claude: one card for all three connections (the hook module joins the MCP one)
-      if (m.kind === 'hook' && claude) continue;
-      if (m.kind === 'mcp' && claude) {
-        grid.append(h('div', { class: 'card' }, h('h2', {}, 'Claude'),
-          h('p', {}, 'Claude can ask you things on the Car Thing, and Claude Code’s permission prompts can pop up there.'),
-          claude.desktop_installed && link('Claude desktop app: questions', claude.desktop, 'desktop', 'Restart Claude after connecting.'),
-          claude.code_cli && link('Claude Code: questions', claude.code, 'code', 'All projects (user scope).'),
-          claude.code_cli ? link('Claude Code: permission prompts', claude.hooks, 'hooks', 'Approve / Deny / Always on the device; also notifications and “finished” toasts. Adds Perch to ~/.claude/settings.json hooks.')
-            : h('p', { class: 'small' }, 'Claude Code isn’t installed on this Mac.'),
-          h('p', { class: 'small' }, 'Each change backs up the file it edits first.')));
-        continue;
-      }
-      const status = m.kind === 'hook' ? pill('hook') : m.running ? pill('running', 'ok') : m.enabled ? pill('starting…') : pill('off');
-      grid.append(h('div', { class: 'card' },
-        h('div', { class: 'spread' }, h('h2', {}, m.title), m.kind === 'module' ? sw(m.enabled, (on) => attempt(() => invoke('set_module', { name: m.name, on }), on ? `Starting ${m.title}…` : `Stopping ${m.title}…`).then(() => setTimeout(draw, 2500))) : status),
-        h('p', {}, m.description),
-        m.kind === 'module' && h('div', { class: 'row' }, status, m.platform && pill(m.platform)),
-        m.setup && h('p', { class: 'small' }, m.setup)));
-    }
     old.replaceWith(grid);
   };
   await draw();
   every(5000, draw);
 };
 
+// ------------------------------------------------------------------ agents
+pages.agents = async () => {
+  main.append(h('h1', {}, 'Agents'), h('p', { class: 'lede' }, 'Your agents on the Car Thing. Each gets a face on the Bots screen (hold Back to talk to it), and their questions and permission prompts pop up on the device.'));
+  const body = h('div', { class: 'agents-page' }, h('p', { class: 'muted' }, 'Looking for agents on this Mac…'));
+  main.append(body);
+  const draw = async (refresh) => {
+    const [a, mods, claude] = await Promise.all([invoke('agents', { refresh: !!refresh }), invoke('modules'), invoke('claude_state').catch(() => null)]);
+    const next = h('div', { class: 'agents-page' });
+    const bots = mods.find((m) => m.name === 'bots');
+    const herdr = mods.find((m) => m.name === 'herdr');
+    const restartToggle = (name, title) => (on) => attempt(() => invoke('set_module', { name, on }), on ? `Starting ${title}…` : `Stopping ${title}…`).then(() => setTimeout(() => draw(), 2500));
+    const term = (id, action, msg) => attempt(() => invoke('agent_terminal', { id, action }), msg);
+
+    // the Bots screen
+    if (bots) next.append(h('div', { class: 'card' },
+      h('div', { class: 'spread' }, h('div', {}, h('h2', {}, 'Bots screen'),
+        h('p', { class: 'small muted' }, a.custom ? 'Your bots.toml decides who’s on it. Switch agents on or off below; your own entries (other machines over ssh, any command) stay.' : 'Shows Hermes, Claude Code and Grok when they’re installed. Switch agents on or off below.')),
+        sw(bots.enabled, restartToggle('bots', 'Bots'))),
+      h('div', { class: 'row', style: { marginTop: '10px' } }, bots.enabled ? (bots.running ? pill('running', 'ok') : pill('not running', 'warn')) : pill('off'),
+        h('button', { onclick: () => attempt(() => invoke('edit_bots'), 'Opened bots.toml') }, a.custom ? 'Edit bots.toml' : 'Customise in bots.toml'),
+        h('button', { onclick: () => { cur.style.opacity = '.5'; draw(true); } }, 'Check again'))));
+
+    // agent CLIs
+    const grid = h('div', { class: 'grid2' });
+    for (const g of a.agents) {
+      const installed = !!g.path;
+      grid.append(h('div', { class: 'card agent' + (installed ? '' : ' missing') },
+        h('div', { class: 'spread' }, h('h2', {}, g.title), installed ? pill('installed', 'ok') : pill('not installed')),
+        h('p', { class: 'small muted' }, g.about),
+        installed && h('p', { class: 'small mono', title: g.path }, g.version || g.path),
+        h('div', { class: 'row', style: { marginTop: '8px' } },
+          installed && h('button', { onclick: () => term(g.id, 'signin', 'Opened Terminal: finish signing in there') }, 'Sign in…'),
+          installed && h('button', { onclick: () => term(g.id, 'open', 'Opened Terminal') }, 'Open in Terminal'),
+          !installed && g.install && h('button', { class: 'primary', title: g.install, onclick: () => term(g.id, 'install', 'Installing in Terminal…') }, 'Install'),
+          !installed && g.docs && h('button', { onclick: () => invoke('open', { target: g.docs }) }, 'How to install'),
+          !installed && !g.install && !g.docs && h('span', { class: 'small muted' }, 'Install it from its maker, then press Check again.')),
+        installed && h('label', { class: 'row', style: { marginTop: '12px' } }, sw(g.on_bots, (on) => attempt(() => invoke('set_bot', { id: g.id, on }), on ? `${g.title} is on the Bots screen` : `${g.title} left the Bots screen`).then(() => draw())), h('span', {}, 'On the Bots screen')),
+        h('p', { class: 'small muted', style: { marginTop: '8px' } }, installed ? 'Sign in: ' : 'Install: ', h('code', {}, installed ? g.signin : (g.install || '—')))));
+    }
+    next.append(h('h3', { class: 'section' }, 'Agent apps on this Mac'), grid);
+
+    // Claude and Herdr
+    const link = (label, on, target, note) => h('div', { class: 'spread', style: { margin: '10px 0' } },
+      h('div', {}, h('b', {}, label), note && h('div', { class: 'small muted' }, note)),
+      h('div', { class: 'row' }, on ? pill('connected', 'ok') : null,
+        h('button', { class: on ? '' : 'primary', onclick: () => attempt(() => invoke('claude_connect', { target, on: !on }), on ? 'Disconnected' : 'Connected').then(() => draw()) }, on ? 'Disconnect' : 'Connect')));
+    const more = h('div', { class: 'grid2' });
+    if (claude) more.append(h('div', { class: 'card' }, h('h2', {}, 'Claude'),
+      h('p', { class: 'small muted' }, 'Claude can ask you things on the Car Thing, and Claude Code’s permission prompts can pop up there.'),
+      claude.desktop_installed && link('Claude desktop app: questions', claude.desktop, 'desktop', 'Restart Claude after connecting.'),
+      claude.code_cli && link('Claude Code: questions', claude.code, 'code', 'All projects (user scope).'),
+      claude.code_cli ? link('Claude Code: permission prompts', claude.hooks, 'hooks', 'Approve / Deny / Always on the device, plus “finished” toasts. Adds Perch to ~/.claude/settings.json hooks.')
+        : h('p', { class: 'small' }, 'Claude Code isn’t installed on this Mac.'),
+      h('p', { class: 'small muted' }, 'Each change backs up the file it edits first.')));
+    if (herdr) more.append(h('div', { class: 'card' },
+      h('div', { class: 'spread' }, h('h2', {}, herdr.title), sw(herdr.enabled, restartToggle('herdr', herdr.title))),
+      h('div', { class: 'row', style: { margin: '2px 0 8px' } }, herdr.enabled ? (herdr.running ? pill('running', 'ok') : pill('not running', 'warn')) : pill('off')),
+      h('p', {}, herdr.description), herdr.setup && h('div', { class: 'setup' }, h('b', {}, 'Setup'), h('p', {}, herdr.setup))));
+    const cli = a.cli;
+    more.append(h('div', { class: 'card' }, h('h2', {}, 'The perch command'),
+      h('p', { class: 'small muted' }, 'For scripts and agents: put a question or a note on the Car Thing, play a video, or talk to the screen that’s showing.'),
+      h('pre', { class: 'log', style: { display: 'block' } }, 'perch ask "Deploy to prod?" -o Yes -o No\nperch notify "Build finished"\nperch play https://youtu.be/…\nperch say "what’s on my calendar"'),
+      h('div', { class: 'row', style: { marginTop: '10px' } }, cli.installed ? pill('installed', 'ok') : pill('not installed'),
+        h('button', { class: cli.installed ? '' : 'primary', onclick: () => attempt(() => invoke('cli_install'), 'perch is ready: open a new Terminal window').then(() => draw()) }, cli.installed ? 'Reinstall' : 'Install'),
+        h('span', { class: 'small muted' }, cli.path)),
+      cli.installed && !cli.on_path && h('p', { class: 'small', style: { color: 'var(--warn)' } }, '~/.local/bin isn’t on your PATH. Add export PATH="$HOME/.local/bin:$PATH" to ~/.zshrc.')));
+    next.append(h('h3', { class: 'section' }, 'Questions and the command line'), more);
+    cur.replaceWith(next);
+    cur = next;
+  };
+  let cur = body;
+  await draw();
+};
+
 // ------------------------------------------------------------------ accounts
-pages.accounts = async () => {
-  main.append(h('h1', {}, 'Accounts'), h('p', { class: 'lede' }, 'Playback control works without logging in. Spotify needs a login for your library, repeat-one and voice search.'));
+pages.music = async () => {
+  main.append(h('h1', {}, 'Music'), h('p', { class: 'lede' }, 'Now Playing controls Spotify and Apple Music on this Mac without logging in. Spotify needs a login for your library, repeat-one and voice search.'));
   const grid = h('div', { class: 'grid2', style: { gridTemplateColumns: 'minmax(420px, 3fr) minmax(260px, 2fr)' } });
   main.append(grid);
   const draw = async () => {
@@ -641,52 +730,65 @@ pages.accounts = async () => {
   await draw();
 };
 
+pages.accounts = (...a) => pages.music(...a);
+
 // ------------------------------------------------------------------ voice
 pages.voice = async () => {
   main.append(h('h1', {}, 'Voice'), h('p', { class: 'lede' },
-    'Hold the Back button (under the knob) and talk, or double-press it to keep listening until you press it again. Music pauses while the mic is on. With a popup open, your words answer it. Otherwise they go where you choose below.'));
-  const box = h('div', { class: 'steps' });
+    'Hold Back (under the knob) and talk, or double-press it to keep listening until you press it again. Music pauses while the mic is on. With a popup open, your words answer it.'));
+  const box = h('div', { class: 'voice' });
   main.append(box);
   const draw = async () => {
     const [v, vs] = await Promise.all([invoke('voice'), invoke('voice_setup')]);
     const set = vs.settings;
-    box.innerHTML = '';
+    const ready = !!(v.whisper && v.model);
     const l1 = h('pre', { class: 'log' }), l2 = h('pre', { class: 'log' }), l3 = h('pre', { class: 'log' });
-    const step = (n, done, title, ...kids) => h('div', { class: 'step' + (done ? ' done' : '') }, h('div', { class: 'n' }, done ? '✓' : n), h('div', { class: 'card' }, h('h2', {}, title), ...kids));
     const save = (patch, msg) => attempt(() => invoke('save_voice', { settings: Object.assign({}, set, patch) }), msg).then(draw);
-
-    // where words go
     const target = set.target === 'auto' ? (set.hotkey ? 'hotkey' : 'paste') : set.target;
-    const choice = (val, title, sub) => h('label', { class: 'row', style: { alignItems: 'flex-start', margin: '8px 0' } },
-      (() => { const r = h('input', { type: 'radio', name: 'target', value: val }); r.checked = target === val; r.addEventListener('change', () => save({ target: val }, 'Saved')); return r; })(),
-      h('div', {}, h('b', {}, title), h('div', { class: 'small muted' }, sub)));
-    const hotkey = h('input', { type: 'text', value: set.hotkey, placeholder: 'option+command', style: { width: '180px' } });
-    const appSel = h('select', {}, h('option', { value: '' }, 'App…'), vs.apps.map(([n, running]) => h('option', { value: n }, n + (running ? '' : ' (not running)'))));
+    const next = h('div', { class: 'voice' });
+
+    next.append(h('div', { class: 'card' },
+      h('div', { class: 'spread' },
+        h('div', {}, h('h2', {}, 'Push-to-talk'), h('p', { class: 'small muted' }, 'Hold Back: talk while held. Double-press: talk until the next press.')),
+        sw(set.enabled, (on) => attempt(() => invoke('set_voice', { on }), on ? 'Push-to-talk on' : 'Push-to-talk off'))),
+      h('div', { class: 'row', style: { marginTop: '12px' } },
+        h('button', { disabled: !ready, onclick: () => runJob('voice-test', l3) }, 'Test recognition on this Mac'),
+        !ready && h('span', { class: 'small muted' }, 'Needs speech recognition, below.')), l3));
+
+    const choice = (val, title, sub) => h('div', { class: 'choice' + (target === val ? ' on' : ''), onclick: () => target !== val && save({ target: val }, 'Saved') },
+      h('span', { class: 'radio' }), h('div', {}, h('b', {}, title), h('div', { class: 'small muted' }, sub)));
+    const hotkey = h('input', { type: 'text', value: set.hotkey, placeholder: 'option+command' });
+    const appSel = h('select', {}, h('option', { value: '' }, 'Choose…'), vs.apps.map(([n, running]) => h('option', { value: n }, n + (running ? '' : ' (not running)'))));
     appSel.value = set.hotkey_app;
     const ax = vs.accessibility;
-    box.append(h('div', { class: 'card' }, h('h2', {}, 'When no popup is open'),
-      choice('hotkey', 'Use my dictation app', vs.apps.length ? `Back holds its shortcut, so ${vs.apps.map((a) => a[0]).join(' / ')} listens with this Mac’s mic and types for you.` : 'Hex, Wispr Flow or superwhisper: Back holds its shortcut.'),
-      target === 'hotkey' && h('div', { class: 'row', style: { margin: '0 0 8px 28px' } }, appSel, hotkey,
-        h('button', { class: 'primary', onclick: () => save({ hotkey: hotkey.value, hotkey_app: appSel.value, target: 'hotkey' }, 'Shortcut saved') }, 'Save'),
-        h('span', { class: 'small muted' }, 'Its hold-to-talk shortcut, e.g. option+command or fn')),
-      choice('paste', 'Transcribe and paste', 'The Car Thing’s mics, Whisper on this Mac, typed into whatever app is in front.'),
-      choice('perch', 'Perch only', 'Words go to the module on screen (and nowhere else).'),
-      h('label', { class: 'row muted', style: { marginTop: '8px' } }, sw(set.music_commands, (on) => save({ music_commands: on }, on ? 'Music commands on' : 'Music commands off')),
-        'On Now Playing, words are music commands (“play Strobe”, “next”, “shuffle on”)'),
-      (target === 'hotkey' || target === 'paste') && h('p', { class: 'small', style: { color: ax ? 'var(--ok)' : 'var(--warn)' } },
-        ax ? 'perch-hub can press keys on this Mac.' : 'perch-hub needs Accessibility permission to press keys or paste. macOS asks the first time; you can also add it in System Settings → Privacy & Security → Accessibility.',
+    const apps = vs.apps.length ? vs.apps.map((a) => a[0]).join(' / ') : 'Hex, Wispr Flow or superwhisper';
+    next.append(h('div', { class: 'card' }, h('h2', {}, 'When no popup is open, your words go to'),
+      h('div', { class: 'choices' },
+        choice('hotkey', 'My dictation app', `Back holds its shortcut, so ${apps} listens and types for you.`),
+        choice('paste', 'Transcribe and paste', 'The Car Thing’s mics, Whisper on this Mac, typed into the app in front.'),
+        choice('perch', 'Perch only', 'The screen that’s showing gets them, nothing else.')),
+      target === 'hotkey' && h('div', { class: 'form-row' },
+        h('label', {}, h('span', { class: 'small muted' }, 'Dictation app'), appSel),
+        h('label', {}, h('span', { class: 'small muted' }, 'Its hold-to-talk shortcut'), hotkey),
+        h('button', { class: 'primary', onclick: () => save({ hotkey: hotkey.value, hotkey_app: appSel.value, target: 'hotkey' }, 'Shortcut saved') }, 'Save')),
+      (target === 'hotkey' || target === 'paste') && h('p', { class: 'small', style: { color: ax ? 'var(--ok)' : 'var(--warn)', marginTop: '12px' } },
+        ax ? '✓ perch-hub can press keys on this Mac.' : 'perch-hub needs Accessibility permission to press keys or paste. macOS asks the first time.',
         !ax && ' ', !ax && h('button', { onclick: () => invoke('open', { target: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility' }).catch(() => {}) }, 'Open Accessibility settings'),
-        !ax && ' ', !ax && h('button', { onclick: () => attempt(() => invoke('hub', { action: 'restart' }), 'Hub restarted').then(() => setTimeout(draw, 2500)) }, 'Allowed it? Restart the hub'))));
+        !ax && ' ', !ax && h('button', { onclick: () => attempt(() => invoke('hub', { action: 'restart' }), 'Hub restarted').then(() => setTimeout(draw, 2500)) }, 'Allowed it? Restart the hub')),
+      h('div', { class: 'divider' }),
+      h('div', { class: 'spread' }, h('div', {}, h('b', {}, 'Music commands'), h('div', { class: 'small muted' }, 'On Now Playing, words are commands: “play Strobe”, “next”, “shuffle on”.')),
+        sw(set.music_commands, (on) => save({ music_commands: on }, on ? 'Music commands on' : 'Music commands off')))));
 
-    box.append(
-      step(1, !!v.whisper, 'whisper.cpp', h('p', {}, v.whisper ? `Installed: ${v.whisper}` : 'Speech recognition for popups, paste and music commands. Installs with Homebrew.'),
-        !v.whisper && h('button', { class: 'primary', disabled: !v.brew, onclick: () => runJob('brew-whisper', l1, null, () => draw()) }, v.brew ? 'Install with Homebrew' : 'Homebrew not found'), l1),
-      step(2, !!v.model, 'Speech model', h('p', {}, v.model ? `small.en, ${v.model_mb} MB` : 'Whisper small.en (quantised, about 190 MB). Good with names.'),
-        !v.model && h('button', { class: 'primary', onclick: () => runJob('model', l2, null, () => draw()) }, 'Download'), l2),
-      step(3, set.enabled && v.whisper && v.model, 'Push-to-talk',
-        h('div', { class: 'row' }, sw(set.enabled, (on) => attempt(() => invoke('set_voice', { on }), on ? 'Push-to-talk on' : 'Push-to-talk off')), h('span', { class: 'muted' }, 'Hold Back = talk while held · double-press = talk until the next press')),
-        h('div', { class: 'row', style: { marginTop: '10px' } }, h('button', { disabled: !(v.whisper && v.model), onclick: () => runJob('voice-test', l3) }, 'Test recognition on this Mac')), l3)
-    );
+    const status = (ok, title, detail, action, log) => h('div', { class: 'status-row' },
+      h('span', { class: 'tick' + (ok ? ' ok' : '') }, ok ? '✓' : '•'),
+      h('div', { style: { flex: '1', minWidth: '0' } }, h('b', {}, title), h('div', { class: 'small muted mono-ish' }, detail), log), action);
+    next.append(h('div', { class: 'card' }, h('h2', {}, 'Speech recognition on this Mac'),
+      h('p', { class: 'small muted' }, 'For popups, Transcribe and paste, and music commands. Your dictation app brings its own.'),
+      status(!!v.whisper, 'whisper.cpp', v.whisper || 'Installs with Homebrew.',
+        !v.whisper && h('button', { class: 'primary', disabled: !v.brew, onclick: () => runJob('brew-whisper', l1, null, () => draw()) }, v.brew ? 'Install' : 'Homebrew not found'), l1),
+      status(!!v.model, 'Speech model', v.model ? `Whisper small.en · ${v.model_mb} MB` : 'Whisper small.en, about 190 MB. Good with names.',
+        !v.model && h('button', { class: 'primary', onclick: () => runJob('model', l2, null, () => draw()) }, 'Download'), l2)));
+    box.replaceChildren(...next.childNodes);
   };
   await draw();
 };
