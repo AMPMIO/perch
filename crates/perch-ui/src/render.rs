@@ -28,7 +28,10 @@ pub fn layout(s: &Screen) -> Vec<(usize, [f32; 4])> {
         c + sw <= cols && r + sh <= rows && (r..r + sh).all(|rr| (c..c + sw).all(|cc| !occ[rr * cols + cc]))
     };
     let mut out = Vec::new();
-    for (i, wd) in s.widgets.iter().enumerate() {
+    // Explicitly placed widgets claim their cells first; the rest flow into what's left.
+    let explicit = s.widgets.iter().enumerate().filter(|(_, w)| w.at.is_some());
+    let auto = s.widgets.iter().enumerate().filter(|(_, w)| w.at.is_none());
+    for (i, wd) in explicit.chain(auto) {
         let [sw, sh] = wd.span.unwrap_or([1, 1]);
         let (sw, sh) = ((sw.max(1) as usize).min(cols), (sh.max(1) as usize).min(rows));
         let pos = match wd.at {

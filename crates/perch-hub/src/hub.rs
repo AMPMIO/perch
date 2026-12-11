@@ -16,6 +16,7 @@ use serde_json::Value;
 
 use crate::config::Config;
 use crate::images;
+use crate::layouts::Layouts;
 
 pub enum Ev {
     SourceUp { src: u64, name: String, kind: &'static str, tx: Sender<Msg> },
@@ -24,6 +25,8 @@ pub enum Ev {
     DeviceUp(Sender<Msg>),
     FromDevice(Msg),
     DeviceDown,
+    /// Periodic housekeeping (layout hot-reload).
+    Tick,
 }
 
 struct Source {
@@ -50,6 +53,7 @@ pub struct Hub {
     pending: HashMap<String, Pending>,
     visible: String,
     seq: u64,
+    layouts: Layouts,
 }
 
 pub fn hello() -> Msg {
@@ -82,7 +86,7 @@ fn ns_image(name: &str, id: &str) -> String {
 }
 
 impl Hub {
-    pub fn new(cfg: Config, base: PathBuf) -> Self {
+    pub fn new(cfg: Config, base: PathBuf, layouts: Layouts) -> Self {
         Hub {
             cfg,
             base,
@@ -95,6 +99,7 @@ impl Hub {
             pending: HashMap::new(),
             visible: String::new(),
             seq: 0,
+            layouts,
         }
     }
 
@@ -152,6 +157,15 @@ impl Hub {
                 self.sync_device();
             }
             Ev::DeviceDown => self.device = None,
+            Ev::Tick => {
+                if self.layouts.reload_if_changed() {
+                    for id in &self.arrival {
+                        if let Some(s) = self.screens.get(id) {
+                            self.to_device(Msg::ScreenSet(self.layouts.apply_screen(s)));
+                        }
+                    }
+                }
+            }
             Ev::FromDevice(msg) => self.from_device(msg),
         }
     }
@@ -170,7 +184,7 @@ impl Hub {
         }
         for id in &self.arrival {
             if let Some(s) = self.screens.get(id) {
-                self.to_device(Msg::ScreenSet(s.clone()));
+                self.to_device(Msg::ScreenSet(self.layouts.apply_screen(s)));
             }
         }
         for (id, p) in &self.pending {
@@ -200,8 +214,9 @@ impl Hub {
                 if !self.arrival.contains(&s.id) {
                     self.arrival.push(s.id.clone());
                 }
-                self.screens.insert(s.id.clone(), s.clone());
-                self.to_device(Msg::ScreenSet(s));
+                let shown = self.layouts.apply_screen(&s);
+                self.screens.insert(s.id.clone(), s);
+                self.to_device(Msg::ScreenSet(shown));
             }
             Msg::ScreenPatch(mut p) => {
                 p.screen = ns(&name, &p.screen);
@@ -213,7 +228,7 @@ impl Hub {
                 if let Some(s) = self.screens.get_mut(&p.screen) {
                     s.apply(&p);
                 }
-                self.to_device(Msg::ScreenPatch(p));
+                self.to_device(Msg::ScreenPatch(self.layouts.apply_patch(&p)));
             }
             Msg::ScreenRemove { id } => {
                 let id = ns(&name, &id);

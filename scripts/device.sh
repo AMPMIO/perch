@@ -7,6 +7,8 @@
 #   scripts/device.sh shot [out.png] screenshot of the panel (landscape)
 #   scripts/device.sh log            tail perchd's log
 #   scripts/device.sh bench          full-frame benchmark on the device
+#   scripts/device.sh install        make perchd the boot UI (stock OS; keeps copies of what it changes)
+#   scripts/device.sh uninstall      restore the stock boot UI (Weston + Chromium / DeskThing client)
 set -e
 cd "$(dirname "$0")/.."
 
@@ -36,14 +38,42 @@ case "$1" in
     ;;
   shot)
     out="${2:-perch-shot.png}"
-    "$ADB" shell "/tmp/perchd shot /tmp/_shot.png" >/dev/null
+    "$ADB" shell "P=/usr/bin/perchd; [ -x \$P ] || P=/tmp/perchd; \$P shot /tmp/_shot.png" >/dev/null
     "$ADB" pull /tmp/_shot.png "$out.portrait.png" >/dev/null
     if command -v sips >/dev/null; then sips -r 270 "$out.portrait.png" --out "$out" >/dev/null; rm "$out.portrait.png";
     elif command -v convert >/dev/null; then convert "$out.portrait.png" -rotate 270 "$out"; rm "$out.portrait.png";
     else mv "$out.portrait.png" "$out"; fi
     echo "$out"
     ;;
-  log) "$ADB" shell 'tail -n 50 -f /tmp/perchd.log' ;;
+  install)
+    [ -f "$BIN" ] || cargo build --release -p perchd --target aarch64-unknown-linux-musl
+    "$ADB" push "$BIN" /tmp/perchd >/dev/null
+    "$ADB" shell 'set -e
+      mount -o remount,rw /
+      trap "mount -o remount,ro / 2>/dev/null" EXIT
+      cp /tmp/perchd /usr/bin/perchd.new && chmod 755 /usr/bin/perchd.new && mv /usr/bin/perchd.new /usr/bin/perchd
+      [ -f /etc/supervisord.conf.stock ] || cp /etc/supervisord.conf /etc/supervisord.conf.stock
+      # stock UI off at boot: chromium + superbird programs, and Weston (renamed so rcS skips it)
+      sed -i "/^\[program:chromium\]/,/^\[/ s/^autostart=true/autostart=false/; /^\[program:superbird\]/,/^\[/ s/^autostart=true/autostart=false/" /etc/supervisord.conf
+      [ -f /etc/init.d/S51Weston ] && mv /etc/init.d/S51Weston /etc/init.d/off.S51Weston || true
+      mkdir -p /etc/supervisor.d
+      printf "[program:perchd]\ncommand=/usr/bin/perchd\nautostart=true\nautorestart=true\nstartsecs=2\npriority=90\nredirect_stderr=true\nstdout_logfile=/var/log/perchd.log\nstdout_logfile_maxbytes=512KB\nstdout_logfile_backups=1\n" > /etc/supervisor.d/perchd.conf
+      sync'
+    "$ADB" shell 'supervisorctl stop chromium superbird >/dev/null 2>&1; killall weston perchd 2>/dev/null; sleep 1; supervisorctl reread >/dev/null; supervisorctl update >/dev/null; supervisorctl status perchd'
+    echo "installed: perchd now starts at boot (undo: scripts/device.sh uninstall)"
+    ;;
+  uninstall)
+    "$ADB" shell 'set -e
+      mount -o remount,rw /
+      trap "mount -o remount,ro / 2>/dev/null" EXIT
+      [ -f /etc/supervisord.conf.stock ] && cp /etc/supervisord.conf.stock /etc/supervisord.conf
+      [ -f /etc/init.d/off.S51Weston ] && mv /etc/init.d/off.S51Weston /etc/init.d/S51Weston || true
+      rm -f /etc/supervisor.d/perchd.conf /usr/bin/perchd
+      sync'
+    "$ADB" shell 'supervisorctl stop perchd >/dev/null 2>&1; supervisorctl reread >/dev/null; supervisorctl update >/dev/null; /etc/init.d/S51Weston start; sleep 2; supervisorctl start chromium superbird'
+    echo "stock boot UI restored"
+    ;;
+  log) "$ADB" shell 'tail -n 50 -f /tmp/perchd.log /var/log/perchd.log 2>/dev/null' ;;
   bench) "$ADB" shell "$stop_stock; /tmp/perchd bench" ;;
-  *) sed -n '2,12p' "$0"; exit 2 ;;
+  *) sed -n '2,14p' "$0"; exit 2 ;;
 esac

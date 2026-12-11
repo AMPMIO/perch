@@ -159,7 +159,7 @@ pub fn spawn(src: u64, interval: Duration, tx: Sender<Ev>) {
                 }
                 let items: Vec<_> = procs
                     .iter()
-                    .take(5)
+                    .take(16)
                     .map(|(n, c, m)| json!({"label": n, "value": if by_mem { human_bytes(*m as f64) } else { format!("{c:.0}%") }}))
                     .collect();
                 patch.push(json!({"id": "top", "label": if by_mem { "Top · Memory" } else { "Top · CPU" }, "items": items}));

@@ -60,6 +60,37 @@ python3 modules/examples/hello.py  # a module in 30 lines (in another terminal)
 `scripts/device.sh down` (or a reboot) gives the screen back to the stock UI.
 `scripts/device.sh shot out.png` captures the panel.
 
+### Make it permanent
+
+```sh
+scripts/device.sh install        # perchd becomes the boot UI (stock Chromium/Weston switched off, originals kept on the device)
+scripts/device.sh uninstall      # back to the stock boot UI
+scripts/macos/install-hub.sh     # perch-hub as a login item (LaunchAgent); '... uninstall' removes it
+```
+
+Take a full backup first ([superbird-tool](https://github.com/thinglabsoss/superbird-tool) or `dd` over adb); the
+install only edits a few files on the system partition and never touches the bootloader or kernel.
+
+## Customising layouts
+
+Modules send their default layout; yours lives in `~/.config/perch/layouts.json` and wins. It is hot-reloaded,
+so changes appear on the device within a couple of seconds:
+
+```json
+{
+  "sysmon/main": {
+    "widgets": {
+      "mem":   { "at": [1, 0] },
+      "cores": { "hidden": true },
+      "top":   { "at": [3, 0], "span": [1, 2] }
+    }
+  }
+}
+```
+
+Per screen: `cols`, `rows`, `title`. Per widget: `at`, `span`, `hidden`, `style` (e.g. `"retro"`), `label`.
+This file is what a configurator app edits.
+
 Preview without hardware: `python3 examples/make-art.py && cargo run -p perch-ui --bin perch-sim -- examples/showcase.jsonl`.
 
 ## Writing a module
@@ -96,6 +127,16 @@ answers in 90 s, it stays silent and Claude Code shows its usual prompt. In `~/.
   }
 }
 ```
+
+## Modules in this repo
+
+| module | what it does |
+|---|---|
+| `sysmon` (built into the hub) | iStat-style CPU, cores, memory, network, disk, top processes (press: CPU / memory) |
+| `modules/nowplaying-mac` | Spotify + Apple Music now playing and control (modern or retro player) |
+| `modules/tiiny` | Tiiny Pocket: NPU / SoC / memory / disk, loaded models, knob-driven model picker with on-device confirm |
+| `modules/claude-code` | Claude Code permission requests, notifications, "finished" toasts |
+| `modules/examples` | `hello.py`, `media_demo.py` |
 
 ## Media
 

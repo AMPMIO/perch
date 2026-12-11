@@ -166,7 +166,10 @@ fn run(rot: u32, port: u16) -> R<()> {
         let mut handle = |ev: Ev, ui: &mut Ui, dirty: &mut bool| {
             let now = Instant::now();
             let outs = match ev {
-                Ev::Key(k) => ui.key(k, now),
+                Ev::Key(k) => {
+                    eprintln!("perchd: input {k:?} on {}", ui.current.as_deref().unwrap_or("-"));
+                    ui.key(k, now)
+                }
                 Ev::Touch(t) => {
                     ui.touch = t;
                     Vec::new()

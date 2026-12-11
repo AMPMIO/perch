@@ -9,6 +9,7 @@ mod config;
 mod device;
 mod hub;
 mod images;
+mod layouts;
 mod sources;
 mod sysmon;
 
@@ -60,5 +61,15 @@ fn main() {
     for m in cfg.modules.iter().filter(|m| m.enabled && !m.command.is_empty()) {
         sources::spawn_module(m.clone(), base.clone(), sources::next(&ids), tx.clone());
     }
-    hub::Hub::new(cfg, base).run(rx);
+    let layouts_path = std::env::var("PERCH_LAYOUTS").map(std::path::PathBuf::from).unwrap_or_else(|_| {
+        config::default_path().and_then(|p| p.parent().map(|d| d.join("layouts.json"))).unwrap_or_else(|| base.join("layouts.json"))
+    });
+    let ticker = tx.clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(2));
+        if ticker.send(hub::Ev::Tick).is_err() {
+            break;
+        }
+    });
+    hub::Hub::new(cfg, base, layouts::Layouts::new(layouts_path)).run(rx);
 }
