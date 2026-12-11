@@ -469,7 +469,8 @@ pub struct Settings {
     /// dictate, nowplaying, screenoff, settings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub menu: Option<Vec<String>>,
-    /// The top button (1-4) that opens the quick menu when held; 0 = none.
+    /// The top button that opens the quick menu when held: 1-4 (presets) or 5 (top right, above
+    /// the knob, the default); 0 = none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub menu_button: Option<u8>,
 }

@@ -97,6 +97,8 @@ fn read_loop(path: &str, role: Role, tx: Sender<Ev>, rot: u32) -> std::io::Resul
             // The top buttons go down and up separately: the one chosen for the quick menu is
             // held to open it, so the loop decides what a press meant.
             (Role::Keys, EV_KEY) if (2..=5).contains(&code) && value != 2 => send(Ev::Preset((code - 1) as u8, value == 1)),
+            // Button 5: the top-right one above the knob ("mute" in the device tree, KEY_M).
+            (Role::Keys, EV_KEY) if code == 50 && value != 2 => send(Ev::Preset(5, value == 1)),
             (Role::Keys, EV_KEY) if value == 1 => match code {
                 28 => send(Ev::Key(Key::Press)),
                 other => {

@@ -23,14 +23,14 @@ image under the source's name (`screen.set {"id":"main"}` from module `sysmon` b
 | `screen.set` | → device | `id`, `title`, `cols` (3), `rows` (2), `knob` (`nav`/`capture`), `swipe` (`capture`: left/right swipes come to you as `input` kind `swipe`, +1 = next), `voice` (push-to-talk words on this screen come to you), `hidden`, `widgets[]` |
 | `screen.patch` | → device | `screen`, optional `title`, `widgets[]` (partial objects, matched by `id`) |
 | `screen.remove` | → device | `id` |
-| `screen.order` | hub → device | `order[]`, `presets[]` (4 screen ids for the preset buttons) |
+| `screen.order` | hub → device | `order[]`, `presets[]` (what buttons 1-4 do: a screen id, or `prev` / `next` to page like the knob) |
 | `screen.show` | → device | `id`: a bare id is the sender's own screen, a full one (`media/now`, `device/inbox`) any screen |
 | `image.put` | → hub → device | `id`, and one of `png` (base64, what the device accepts), `data` (base64 any format, hub converts), `path` (file on the hub machine); `max` edge px (320) |
 | `frame` | → hub → device | `id` (image id), `jpg` (base64 JPEG, ideally 800×480): one video frame for the `video` widgets showing that image. Not cached; the device decodes only the newest per image |
 | `request` | → device | `id`, `source`, `title`, `detail`, `options[]` (≤4, default Approve/Deny), `tone`, `open` (URL, bundle id or app name for the Open button), `no_voice` |
 | `cancel` | → device | `id` |
 | `notify` | → device | `title`, `detail`, `tone`, `ttl_s` (5), `source`, `open`, `transient` (banner only), `quiet` (center only); the hub sets `id` and `at` |
-| `settings` | device ↔ hub ↔ clients | any of `brightness` (5-100), `auto_brightness`, `dim_after_min`, `off_after_min`, `dnd`, `important_only`, `center`, `knob_reverse`, `menu` (quick-menu item ids in order: `brightness` `notifications` `quiet` `inbox` `dictate` `nowplaying` `screenoff` `settings`), `menu_button` (top button 1-4 held for the quick menu, 0 = none); the device sends the full set on connect and on every change |
+| `settings` | device ↔ hub ↔ clients | any of `brightness` (5-100), `auto_brightness`, `dim_after_min`, `off_after_min`, `dnd`, `important_only`, `center`, `knob_reverse`, `menu` (quick-menu item ids in order: `brightness` `notifications` `quiet` `inbox` `dictate` `nowplaying` `screenoff` `settings`), `menu_button` (top button held for the quick menu: 1-4, or 5 above the knob, the default; 0 = none); the device sends the full set on connect and on every change |
 | `decision` | device → requester | `id`, `choice`, `index`, `via` (`knob`/`touch`/`voice`/`dismiss`/`open`), `text` (voice reply) |
 | `input` | device → screen owner | `screen`, `kind` (knob/press/back/preset/tap/select/tab/swipe), `widget`, `value` |
 | `audio` | device → hub | push-to-talk: `stream`, `seq` (0 = mic opened), `rate` (16000), `pcm` (base64 mono S16LE, 100 ms), `end`, `screen`, `request` (popup being answered), `mode` |
@@ -85,7 +85,7 @@ tab sends `kind=tab`. Sending `items`, `tab` or `sel` resets the highlight.
 
 **The device's own screens.** `device/stats`, `device/inbox` (Notification Center) and
 `device/settings` belong to perchd; `screen.show` with `device/menu` opens the quick menu
-(holding preset 4 does the same on the device). `screen.show` with a `device/...` id passes through the hub
+(holding button 5, above the knob, does the same on the device). `screen.show` with a `device/...` id passes through the hub
 unchanged. Opening a notification there is a local popup: its `Open` and `Clear` come back as
 `decision` with `id: "note:<id>"` and `via: "open"` / `"clear"` (`note:*` = clear all), which the
 hub uses to open the notification's target and to stop replaying it.

@@ -1,9 +1,9 @@
-//! The quick menu: hold preset 4 and a wheel of actions turns around the physical knob as you
+//! The quick menu: hold button 5 (top right, above the knob) and a wheel of actions turns around the physical knob as you
 //! turn it, so the pick always sits right next to the knob. Press to choose. Some items act at
 //! once; Brightness and Notifications go a level in: the pick slides in towards the knob (and
 //! stays there, so you can see where you are), the rest fade, and a dial or a second ring opens
 //! one layer further out, round the same knob. Back goes up a level (and undoes an unfinished
-//! dial); 4 closes from anywhere.
+//! dial); any top button closes it.
 
 use std::time::{Duration, Instant};
 
@@ -738,7 +738,7 @@ mod tests {
         let s = perch_proto::Settings { menu: Some(vec!["inbox".into(), "nope".into(), "brightness".into(), "inbox".into()]), menu_button: Some(9), ..Default::default() };
         assert!(ui.prefs.merge(&s));
         assert_eq!(ui.menu_items(), vec![Item::Inbox, Item::Brightness]);
-        assert_eq!(ui.prefs.menu_button, 4);
+        assert_eq!(ui.prefs.menu_button, 5);
         // an empty list changes nothing
         assert!(!ui.prefs.merge(&perch_proto::Settings { menu: Some(vec![]), ..Default::default() }));
         ui.open_radial(now);

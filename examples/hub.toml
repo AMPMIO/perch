@@ -4,7 +4,8 @@
 
 # Navigation order for the knob, and the four preset buttons (full screen ids).
 order = ["sysmon/main", "media/now", "hello/main"]
-presets = ["sysmon/main", "media/now", "hello/main", "device/stats"]
+# "prev" / "next" page left / right like the knob. Button 5 (above the knob) is the quick menu.
+presets = ["prev", "media/now", "sysmon/main", "next"]
 
 [device]
 addr = "127.0.0.1:7777"   # where perchd is reachable

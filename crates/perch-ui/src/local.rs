@@ -438,6 +438,24 @@ mod tests {
     }
 
     #[test]
+    fn preset_buttons_can_page() {
+        let now = Instant::now();
+        let mut ui = Ui::new();
+        ui.apply(Msg::ScreenOrder(perch_proto::Order { order: vec!["a/1".into(), "b/1".into(), "c/1".into()], presets: vec!["prev".into(), "c/1".into(), String::new(), "next".into()] }), 1, now);
+        for id in ["a/1", "b/1", "c/1"] {
+            ui.apply(screen(id), 1, now);
+        }
+        assert_eq!(ui.current.as_deref(), Some("a/1"));
+        ui.key(Key::Preset(4), now);
+        assert_eq!(ui.current.as_deref(), Some("b/1"));
+        ui.key(Key::Preset(1), now);
+        ui.key(Key::Preset(1), now); // wraps round to the last one
+        assert_eq!(ui.current.as_deref(), Some("c/1"));
+        ui.key(Key::Preset(2), now);
+        assert_eq!(ui.current.as_deref(), Some("c/1"));
+    }
+
+    #[test]
     fn reconnect_goes_back_not_to_the_quickest() {
         let now = Instant::now();
         let mut ui = Ui::new();

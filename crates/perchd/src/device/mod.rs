@@ -31,8 +31,8 @@ pub enum Ev {
     Key(Key),
     /// Back button down (true) / up (false): short press = Back, hold = push-to-talk.
     Back(bool),
-    /// A top button (1-4) down / up. The one chosen for the quick menu (`menu_button`, 4 by
-    /// default): short press = that preset, hold = quick menu. The others act when pressed.
+    /// A top button down / up: presets 1-4, and 5 (top right, above the knob). The one chosen for
+    /// the quick menu (`menu_button`, 5 by default) opens it when held; the others act when pressed.
     Preset(u8, bool),
     /// 100 ms of mono mic audio from the push-to-talk recorder.
     Audio { stream: String, pcm: Vec<u8>, level: f32 },

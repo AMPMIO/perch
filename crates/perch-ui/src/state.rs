@@ -70,7 +70,7 @@ pub struct Prefs {
     pub knob_reverse: bool,
     /// Quick menu items by id, in order (see `radial::Item::id`).
     pub menu: Vec<String>,
-    /// Top button held for the quick menu (1-4), 0 = none.
+    /// Top button held for the quick menu (1-5; 5 is the one above the knob), 0 = none.
     pub menu_button: u8,
 }
 
@@ -87,7 +87,7 @@ impl Default for Prefs {
             center: true,
             knob_reverse: false,
             menu: crate::radial::ITEMS.iter().map(|i| i.id().to_string()).collect(),
-            menu_button: 4,
+            menu_button: 5,
         }
     }
 }
@@ -133,7 +133,7 @@ impl Prefs {
             }
         }
         if let Some(v) = s.menu_button {
-            self.menu_button = v.min(4);
+            self.menu_button = v.min(5);
         }
         *self != before
     }
@@ -243,7 +243,7 @@ pub struct Ui {
     pub want_restart: bool,
     pub(crate) inbox_at: Instant,
     pub(crate) note_seq: u64,
-    /// The quick menu (hold preset 4), when open.
+    /// The quick menu (hold button 5, above the knob), when open.
     pub radial: Option<crate::radial::Radial>,
     pub(crate) radial_last: usize,
     /// "Quiet for 1 hour": do not disturb ends by itself at this time.
@@ -864,8 +864,11 @@ impl Ui {
             }
             Key::Preset(p) => {
                 let target = self.presets.get((p as usize).wrapping_sub(1)).cloned();
-                match target {
-                    Some(id) if self.screens.contains_key(&id) => self.show(&id, 1, now),
+                match target.as_deref() {
+                    // a button can page like the knob: "prev" to the left, "next" to the right
+                    Some("prev") => self.step(-1, now),
+                    Some("next") => self.step(1, now),
+                    Some(id) if self.screens.contains_key(id) => self.show(id, 1, now),
                     _ => vec![input(&cur, "preset", "", p as i32)],
                 }
             }

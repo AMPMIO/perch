@@ -1,4 +1,4 @@
-// perch-sim script: the quick menu (hold preset 4). docs/img/radial*.png
+// perch-sim script: the quick menu (hold button 5, above the knob). docs/img/radial*.png
 {"type":"hello","v":1,"role":"hub","name":"perch-hub","epoch":1797010000,"tz_offset_min":60}
 {"type":"screen.set","id":"sysmon/main","title":"studio mac","cols":3,"rows":2,"widgets":[{"id":"cpu","kind":"gauge","label":"CPU","value":0.31,"text":"31%"},{"id":"mem","kind":"gauge","label":"Memory","value":0.62,"text":"62%"},{"id":"net","kind":"stat","label":"Network","text":"1.2 MB/s"}]}
 {"type":"sim.local"}

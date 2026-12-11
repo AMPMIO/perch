@@ -345,7 +345,7 @@ function orderCard() {
     let order = (st.order.length ? st.order : screens).filter((id) => screens.includes(id));
     screens.forEach((id) => !order.includes(id) && order.push(id));
     let presets = [0, 1, 2, 3].map((i) => st.presets[i] || '');
-    const save = () => attempt(() => invoke('set_order', { order, presets: presets.filter(Boolean) }), 'Saved');
+    const save = () => attempt(() => invoke('set_order', { order, presets }), 'Saved');
     const draw = () => {
       card.querySelectorAll('.ord').forEach((n) => n.remove());
       order.forEach((id, i) => card.append(h('div', { class: 'row ord small', style: { margin: '3px 0' } },
@@ -353,7 +353,8 @@ function orderCard() {
         h('button', { onclick: () => { if (i) { [order[i - 1], order[i]] = [order[i], order[i - 1]]; draw(); save(); } } }, '↑'),
         h('button', { onclick: () => { if (i < order.length - 1) { [order[i + 1], order[i]] = [order[i], order[i + 1]]; draw(); save(); } } }, '↓'))));
       presets.forEach((p, i) => {
-        const sel = h('select', { style: { flex: 1 } }, h('option', { value: '' }, '—'), order.map((id) => h('option', { value: id }, id)));
+        const sel = h('select', { style: { flex: 1 } }, h('option', { value: '' }, '—'),
+          h('option', { value: 'prev' }, '◀ Previous screen'), h('option', { value: 'next' }, 'Next screen ▶'), order.map((id) => h('option', { value: id }, id)));
         sel.value = p;
         sel.addEventListener('change', () => { presets[i] = sel.value; save(); });
         card.append(h('div', { class: 'row ord small', style: { marginTop: i ? '4px' : '12px' } }, h('span', { class: 'muted' }, `Button ${i + 1}`), sel));
@@ -437,10 +438,10 @@ pages.buttons = async () => {
   const load = async () => {
     [d, st, vs] = await Promise.all([deviceSettings(), invoke('settings').catch(() => null), invoke('voice_setup').catch(() => null)]);
     try { screens = (await invoke('screens')).filter((s) => !s.hidden); } catch (e) { screens = []; }
-    if (sel == null) sel = 'b' + ((d && d.menu_button) || 4);
+    if (sel == null) sel = 'b' + ((d && d.menu_button) || 5);
   };
   const menuIds = () => ((d && d.menu && d.menu.length) ? d.menu : MENU_ITEMS.map((m) => m[0]));
-  const holdBtn = () => (d && d.menu_button != null ? d.menu_button : 4);
+  const holdBtn = () => (d && d.menu_button != null ? d.menu_button : 5);
   const setDev = async (patch, msg) => {
     if (!d) return toast('Connect the Car Thing to change this', true);
     Object.assign(d, patch);
@@ -456,7 +457,7 @@ pages.buttons = async () => {
     // 1 · 2 · 3, as on the device
     const step = (n, text) => h('div', { class: 'step' }, h('span', { class: 'n' }, n), h('span', {}, text));
     box.append(h('div', { class: 'steps' },
-      step(1, hold ? `Hold button ${hold} for half a second` : 'No button opens it (see Button 1–4)'),
+      step(1, hold === 5 ? 'Hold button 5 (above the knob) for half a second' : hold ? `Hold button ${hold} for half a second` : 'No button opens it (see the top buttons)'),
       step(2, 'Turn the knob to move round the wheel'),
       step(3, 'Press the knob to choose; Back closes')));
 
@@ -470,9 +471,11 @@ pages.buttons = async () => {
     thing.append(screen);
     const ctl = (id, cls, style, text, title) => h('button', { class: cls + (sel === id ? ' sel' : ''), style, title,
       onclick: () => { sel = id; draw(); } }, text);
-    [[1, 110], [2, 250], [3, 390], [4, 617]].forEach(([n, x]) => {
-      thing.append(ctl('b' + n, 'hbtn' + (n === hold ? ' hold' : ''), at(x, 124, 80, 22), String(n), `Button ${n}`));
-      if (n === hold) thing.append(h('span', { class: 'holdtag', style: at(x - 30, 100, 140, 18) }, 'hold ½ s'));
+    // four presets along the top, and button 5 at the top right, above the knob
+    [[1, 84, 80], [2, 204, 80], [3, 324, 80], [4, 444, 80], [5, 627, 60]].forEach(([n, x, w]) => {
+      thing.append(ctl('b' + n, 'hbtn' + (n === hold ? ' hold' : ''), at(x, 124, w, 22), String(n),
+        n === 5 ? 'Button 5 (top right, above the knob)' : `Button ${n}`));
+      if (n === hold) thing.append(h('span', { class: 'holdtag', style: at(x + w / 2 - 70, 100, 140, 18) }, 'hold ½ s'));
     });
     thing.append(ctl('knob', 'hknob', at(543, 150, 228, 228), h('span', {}, 'TURN', h('small', {}, 'press')), 'The knob'));
     thing.append(ctl('back', 'hback', at(680, 418, 40, 40), '', 'Back'));
@@ -485,21 +488,30 @@ pages.buttons = async () => {
     if (sel && sel[0] === 'b') {
       const n = Number(sel.slice(1));
       const presets = st ? [0, 1, 2, 3].map((i) => st.presets[i] || '') : ['', '', '', ''];
+      const holdLine = line('Hold for the quick menu', n === hold ? 'Hold it half a second to open the wheel, hold again (or press Back) to close it.'
+          : hold ? `Button ${hold} opens it now. Turn this on to move it here.` : 'No button opens the quick menu.',
+          sw(n === hold, (on) => setDev({ menu_button: on ? n : 0 }, on ? `Hold button ${n} for the quick menu` : 'No button opens the quick menu')));
+      if (n === 5) {
+        panel.append(h('h2', {}, 'Button 5'),
+          h('p', {}, 'The top-right button, above the knob. It has no screen of its own; it’s the quick-menu button.'),
+          holdLine);
+      } else {
       const order = st && st.order.length ? st.order : screens.map((s) => s.id);
       const pick = h('select', {}, h('option', { value: '' }, 'Nothing'),
+        h('option', { value: 'prev' }, '◀  Previous screen'), h('option', { value: 'next' }, 'Next screen  ▶'),
         screens.map((s) => h('option', { value: s.id }, `${s.title}  (${s.id})`)));
       pick.value = presets[n - 1];
       pick.addEventListener('change', () => {
         presets[n - 1] = pick.value;
         // keep the button numbers: set_order takes the four in order, blanks included
-        attempt(() => invoke('set_order', { order, presets }), pick.value ? `Button ${n} opens ${pick.value}` : `Button ${n} does nothing`)
+        const what = { prev: 'goes to the previous screen', next: 'goes to the next screen', '': 'does nothing' }[pick.value] || `opens ${pick.value}`;
+        attempt(() => invoke('set_order', { order, presets }), `Button ${n} ${what}`)
           .then(load).then(draw);
       });
       panel.append(h('h2', {}, `Button ${n}`),
-        line('Press', 'A quick press opens this screen.', pick),
-        line('Hold for the quick menu', n === hold ? 'Hold it half a second to open the wheel; a quick press still opens its screen.'
-          : hold ? `Button ${hold} opens it now. Turn this on to move it here.` : 'No button opens the quick menu.',
-          sw(n === hold, (on) => setDev({ menu_button: on ? n : 0 }, on ? `Hold button ${n} for the quick menu` : 'No button opens the quick menu'))));
+        line('Press', n === hold ? 'A quick press does this; holding it opens the quick menu.' : 'Open a screen, or page left or right like the knob.', pick),
+        holdLine);
+      }
     } else if (sel === 'knob') {
       panel.append(h('h2', {}, 'The knob'),
         h('p', {}, 'Turn: the next or previous screen (or what the screen uses it for, like volume or a list). Press: the screen’s action. In the quick menu: turn to move round the wheel, press to choose.'),

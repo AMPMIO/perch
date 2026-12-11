@@ -6,6 +6,9 @@ commits that shipped them.
 ## Unreleased
 
 ### Added
+- Top buttons can page: a preset of `prev` or `next` goes to the previous or next screen,
+  like turning the knob. The example config (and Perch for Mac's pickers) put previous on
+  button 1 and next on button 4.
 - **Bots** module (`modules/bots`): your agents on the Car Thing, one animated face each
   (idle, listening, thinking, talking, can't connect). Hold Back to talk, knob or swipe to
   switch, press to stop or to see the conversation. Hermes and Grok over ACP (one live session
@@ -68,6 +71,9 @@ commits that shipped them.
   fill the Notification Center.
 
 ### Fixed
+- The Car Thing has five top buttons, not four: the one above the knob (`mute` in the device
+  tree, key 50) was ignored. It's now button 5 and opens the quick menu when held (the
+  default `menu_button`); preset 4 is a plain preset again and reacts on press.
 - After a hub restart the Car Thing went to whichever module's screen arrived first (which could
   switch the camera on). It now goes back to the screen you were on, or else the first in
   `order`, until you pick one.
