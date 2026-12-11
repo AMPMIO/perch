@@ -133,7 +133,7 @@ answers in 90 s, it stays silent and Claude Code shows its usual prompt. In `~/.
 | module | what it does |
 |---|---|
 | `sysmon` (built into the hub) | iStat-style CPU, cores, memory, network, disk, top processes (press: CPU / memory) |
-| `modules/nowplaying-mac` | Spotify + Apple Music now playing and control (modern or retro player) |
+| `modules/nowplaying-mac` | Spotify + Apple Music: now playing, transport, shuffle/repeat, library browser, voice search (modern or retro player) |
 | `modules/tiiny` | Tiiny Pocket: NPU / SoC / memory / disk, loaded models, knob-driven model picker with on-device confirm |
 | `modules/claude-code` | Claude Code permission requests, notifications, "finished" toasts |
 | `modules/examples` | `hello.py`, `media_demo.py` |
@@ -141,8 +141,44 @@ answers in 90 s, it stays silent and Claude Code shows its usual prompt. In `~/.
 ## Media
 
 `modules/nowplaying-mac` follows Spotify and Apple Music on macOS (it only talks to apps that are
-already running; macOS asks once for Automation permission). Knob = volume, press = play/pause,
-tap the transport icons, tap the card to switch between the modern and **retro** player styles.
+already running; macOS asks once for Automation permission). Knob = volume, press = play/pause.
+Finger-sized buttons for previous / play / next, shuffle and repeat (off → one → all), tap the
+progress bar to seek, **Library** for playlists, albums, artists and recent, and **Retro / Modern**
+to switch between the two player styles (remembered).
+
+Playback control, shuffle and repeat-all work with no login. The library browser, repeat-one and
+voice search use Spotify's Web API, which Spotify only offers through a developer app you create
+(free, needs Premium, one per account since February 2026):
+
+1. [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard) → **Create app**,
+   redirect URI `http://127.0.0.1:7781/callback`, tick **Web API**.
+2. `python3 modules/nowplaying-mac/spotify_api.py login <CLIENT_ID>` (opens the browser once;
+   tokens go to `~/.config/perch/spotify.json`).
+
+Spotify's API has no switch for Smart Shuffle or song radio: Perch shows Smart Shuffle when it's
+on, and the library's "Radio" row asks the desktop app for a station.
+
+### Push-to-talk
+
+Hold **Back** and talk: "play Strobe by deadmau5", "playlist chill vibes", "album Random Access
+Memories", "artist Porter Robinson", "pause", "next", "shuffle on", "repeat one", "volume 40".
+The Car Thing's four microphones stream to the hub, which transcribes locally with whisper.cpp:
+
+```sh
+brew install whisper-cpp
+mkdir -p ~/.local/share/perch/whisper
+curl -L -o ~/.local/share/perch/whisper/ggml-small.en-q5_1.bin \
+  https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.en-q5_1.bin
+```
+
+Transcripts go to the module that owns the screen you were looking at, so any module can take
+voice (`@p.on("voice")`), e.g. to dictate a reply to an agent.
+
+### Designing for the knob
+
+The knob overlaps the top-right of the screen. Perch treats it as a keep-out zone (see
+[docs/PROTOCOL.md](docs/PROTOCOL.md#keep-out-zone)): layouts, lists, headers and dialogs all stop
+short of it, and the media players keep their controls along the bottom.
 
 ## Performance (Car Thing, full-screen redraw)
 
@@ -159,7 +195,7 @@ tap the transport icons, tap the card to switch between the modern and **retro**
 * Dirty-region rendering (most frames touch a few percent of the screen)
 * Media: Spotify Connect and Sonos (local network) sources; classic `.wsz` skin loading for the retro player (bring your own skins)
 * Homelab module: services, backups, Tailscale peers, remote hosts over SSH/HTTP
-* Proximity wake and backlight sleep; push-to-talk from the mic array
+* Proximity wake and backlight sleep
 * Persistence on boot, then a minimal custom image: rebuilt kernel with CDC-NCM (native USB
   networking on macOS), HID gadget (the knob as a USB control) and TUN; GPU compositing via the 32-bit Mali driver
 

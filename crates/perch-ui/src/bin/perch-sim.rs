@@ -51,6 +51,7 @@ fn main() {
                     "back" => Key::Back,
                     "preset" => Key::Preset(val as u8),
                     "swipe" => Key::Swipe(val as i32),
+                    "swipev" => Key::SwipeV(val as i32),
                     "tap" => Key::Tap(
                         v.get("x").and_then(Value::as_f64).unwrap_or(0.0) as f32,
                         v.get("y").and_then(Value::as_f64).unwrap_or(0.0) as f32,
@@ -69,6 +70,13 @@ fn main() {
                 let t0 = Instant::now();
                 r.render(&ui, &mut pm, now);
                 let ms = t0.elapsed().as_secs_f32() * 1000.0;
+                if std::env::var("PERCH_SIM_KEEPOUT").is_ok() {
+                    // outline where the Car Thing's knob covers the panel
+                    let [cx, cy, rad] = ui.theme.keepout;
+                    if let Some(path) = tiny_skia::PathBuilder::from_circle(cx, cy, rad) {
+                        perch_ui::draw::stroke(&mut pm, &path, [255, 40, 200], 255, 2.0, false);
+                    }
+                }
                 pm.save_png(out).expect("save png");
                 println!("rendered {out} ({ms:.1} ms)");
             }

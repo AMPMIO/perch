@@ -19,6 +19,32 @@ pub struct Config {
     pub presets: Vec<String>,
     #[serde(rename = "module")]
     pub modules: Vec<ModuleCfg>,
+    pub voice: VoiceCfg,
+}
+
+/// Push-to-talk (hold Back on the device).
+#[derive(Deserialize, Clone, Debug)]
+#[serde(default)]
+pub struct VoiceCfg {
+    pub enabled: bool,
+    /// "auto" looks for whisper-cli on PATH and in Homebrew's bin.
+    pub whisper: String,
+    pub model: String,
+    pub language: String,
+    /// Module that gets transcripts spoken on screens no module owns (e.g. sysmon).
+    pub fallback: String,
+}
+
+impl Default for VoiceCfg {
+    fn default() -> Self {
+        VoiceCfg {
+            enabled: true,
+            whisper: "auto".into(),
+            model: "~/.local/share/perch/whisper/ggml-small.en-q5_1.bin".into(),
+            language: "en".into(),
+            fallback: "media".into(),
+        }
+    }
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -70,6 +96,7 @@ impl Default for Config {
             order: Vec::new(),
             presets: Vec::new(),
             modules: Vec::new(),
+            voice: VoiceCfg::default(),
         }
     }
 }

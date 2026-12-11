@@ -87,6 +87,16 @@ class w:
         return w._mk("image", id, "", image=image, **kw)
 
     @staticmethod
+    def menu(id, items=(), tabs=None, tab=None, sel=None, empty=None, **kw):
+        """A touch/knob list. Items: dicts or (label, sub, value) tuples. The device keeps the
+        highlight; turning the knob moves it, pressing or tapping sends
+        `input` kind="select" value=<row>; tapping a tab sends kind="tab" value=<index>."""
+        rows = [it if isinstance(it, dict) else {k: v for k, v in zip(("label", "sub", "value"), it) if v}
+                for it in items]
+        return w._mk("menu", id, "", items=rows, tabs=list(tabs) if tabs else None, tab=tab, sel=sel,
+                     text=empty, **kw)
+
+    @staticmethod
     def nowplaying(id, title="", artist="", album=None, source="", image=None, position=None,
                    duration=None, playing=None, level=None, **kw):
         items = [{"label": album}] if album else None
@@ -156,7 +166,7 @@ class Perch:
                 ev.set()
 
     def on(self, type_, fn=None):
-        """Register a handler: input | visible | decision | hello | * . Usable as a decorator."""
+        """Register a handler: input | visible | decision | voice | hello | * . Usable as a decorator."""
         def deco(f):
             self._handlers.setdefault(type_, []).append(f)
             return f
@@ -170,10 +180,14 @@ class Perch:
         return self.visible == screen_id
 
     # ------------------------------------------------------------- screens
-    def screen(self, id, widgets, title="", cols=3, rows=2, knob=None):
+    def screen(self, id, widgets, title="", cols=3, rows=2, knob=None, hidden=False):
+        """Create/replace a screen. `hidden=True` keeps it out of the pager: open it with
+        show(), and Back returns to where the user came from."""
         msg = {"type": "screen.set", "id": id, "title": title, "cols": cols, "rows": rows, "widgets": list(widgets)}
         if knob:
             msg["knob"] = knob
+        if hidden:
+            msg["hidden"] = True
         self.send(msg)
 
     def patch(self, id, *widgets, title=None):

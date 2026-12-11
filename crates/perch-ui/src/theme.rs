@@ -16,6 +16,8 @@ pub struct Theme {
     pub warn: Rgb,
     pub err: Rgb,
     pub radius: f32,
+    /// Hardware keep-out circle [cx, cy, r] (the Car Thing knob overlaps the top-right).
+    pub keepout: [f32; 3],
 }
 
 impl Default for Theme {
@@ -33,9 +35,17 @@ impl Default for Theme {
             warn: [255, 202, 72],
             err: [238, 88, 88],
             radius: 16.0,
+            keepout: KNOB,
         }
     }
 }
+
+/// Measured from photos taken straight on: the knob's edge covers up to ~60 px of the
+/// right side between y = 20 and y = 280.
+pub const KNOB: [f32; 3] = [912.0, 148.0, 176.0];
+
+/// Clear space kept between content and the keep-out circle.
+pub const KEEPOUT_GAP: f32 = 8.0;
 
 pub fn parse_hex(s: &str) -> Option<Rgb> {
     let s = s.trim().trim_start_matches('#');
@@ -72,6 +82,20 @@ impl Theme {
         if let Some(r) = t.radius {
             self.radius = r.clamp(0.0, 40.0);
         }
+        if let Some(k) = t.keepout {
+            self.keepout = k;
+        }
+    }
+
+    /// Rightmost x that content spanning rows `y0..y1` may reach without going under the
+    /// keep-out circle (includes `KEEPOUT_GAP`). `crate::W` when the band is clear.
+    pub fn right_limit(&self, y0: f32, y1: f32) -> f32 {
+        let [cx, cy, r] = self.keepout;
+        let dy = if cy < y0 { y0 - cy } else if cy > y1 { cy - y1 } else { 0.0 };
+        if r <= 0.0 || dy >= r {
+            return crate::W as f32;
+        }
+        (cx - (r * r - dy * dy).sqrt() - KEEPOUT_GAP).min(crate::W as f32)
     }
 
     /// Colour for a semantic tone; `fallback` when the tone is empty/unknown.
@@ -84,5 +108,31 @@ impl Theme {
             "dim" => self.dim,
             _ => fallback,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keepout_limits() {
+        let t = Theme::default();
+        // clear below the knob
+        assert_eq!(t.right_limit(330.0, 460.0), crate::W as f32);
+        // the knob's deepest point is level with its centre
+        let deep = t.right_limit(140.0, 160.0);
+        assert!(deep > 720.0 && deep < 740.0, "{deep}");
+        // the header band is only clipped a little
+        assert!(t.right_limit(10.0, 38.0) > 760.0);
+    }
+
+    #[test]
+    fn menu_scrolls_to_keep_selection_visible() {
+        use crate::render::menu_top;
+        assert_eq!(menu_top(0, 0, 5, 20), 0);
+        assert_eq!(menu_top(7, 0, 5, 20), 3);
+        assert_eq!(menu_top(2, 3, 5, 20), 2);
+        assert_eq!(menu_top(19, 0, 5, 20), 15);
     }
 }

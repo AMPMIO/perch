@@ -3,6 +3,7 @@
 mod display;
 mod input;
 mod net;
+mod talk;
 
 use std::collections::HashSet;
 use std::error::Error;
@@ -10,7 +11,9 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use perch_proto::{Msg, Patch, Screen, Widget, DEVICE_PORT};
+use base64::Engine;
+use perch_proto::{Audio, Msg, Patch, Screen, Widget, DEVICE_PORT};
+use perch_ui::state::VoiceUi;
 use perch_ui::{Anim, Key, Renderer, Ui, H, W};
 use serde_json::json;
 use tiny_skia::Pixmap;
@@ -25,6 +28,10 @@ pub fn ms(t: Instant) -> f32 {
 
 pub enum Ev {
     Key(Key),
+    /// Back button down (true) / up (false): short press = Back, hold = push-to-talk.
+    Back(bool),
+    /// 100 ms of mono mic audio from the push-to-talk recorder.
+    Audio { stream: String, pcm: Vec<u8>, level: f32 },
     Touch(Option<(f32, f32)>),
     Msg { conn: u64, msg: Msg },
     Closed { conn: u64 },
@@ -72,6 +79,7 @@ impl Stats {
             cols: 3,
             rows: 2,
             knob: String::new(),
+            hidden: false,
             widgets: vec![
                 w("cpu", "gauge", "CPU"),
                 w("mem", "gauge", "Memory"),
@@ -150,6 +158,9 @@ fn run(rot: u32, port: u16) -> R<()> {
     let mut hubs: HashSet<u64> = HashSet::new();
     let mut last_stats = Instant::now().checked_sub(Duration::from_secs(5)).unwrap_or_else(Instant::now);
     let mut last_draw = Instant::now().checked_sub(Duration::from_secs(5)).unwrap_or_else(Instant::now);
+    let mut back_at: Option<Instant> = None;
+    let mut talk: Option<talk::Talk> = None;
+    let mut talks = 0u32;
 
     loop {
         let now = Instant::now();
@@ -161,7 +172,10 @@ fn run(rot: u32, port: u16) -> R<()> {
             Anim::Idle => Duration::from_secs(1),
         };
         let since = now.saturating_duration_since(last_draw);
-        let wait = interval.saturating_sub(since).min(Duration::from_millis(250));
+        let mut wait = interval.saturating_sub(since).min(Duration::from_millis(250));
+        if back_at.is_some() && talk.is_none() {
+            wait = wait.min(Duration::from_millis(40));
+        }
         let mut dirty = false;
         let mut handle = |ev: Ev, ui: &mut Ui, dirty: &mut bool| {
             let now = Instant::now();
@@ -172,6 +186,47 @@ fn run(rot: u32, port: u16) -> R<()> {
                 }
                 Ev::Touch(t) => {
                     ui.touch = t;
+                    Vec::new()
+                }
+                Ev::Back(true) => {
+                    back_at = Some(now);
+                    Vec::new()
+                }
+                Ev::Back(false) => {
+                    let held = back_at.take();
+                    if let Some(t) = talk.take() {
+                        let end = Audio { stream: t.stream.clone(), seq: t.seq + 1, rate: talk::RATE, end: true, screen: t.screen.clone(), ..Default::default() };
+                        drop(t);
+                        for h in hubs.iter() {
+                            peers.send(Some(*h), &Msg::Audio(end.clone()));
+                        }
+                        ui.voice = Some(VoiceUi::Thinking { at: now });
+                        Vec::new()
+                    } else if held.is_some() {
+                        eprintln!("perchd: input Back on {}", ui.current.as_deref().unwrap_or("-"));
+                        ui.key(Key::Back, now)
+                    } else {
+                        Vec::new()
+                    }
+                }
+                Ev::Audio { stream, pcm, level } => {
+                    if let Some(t) = talk.as_mut().filter(|t| t.stream == stream) {
+                        t.seq += 1;
+                        let a = Audio {
+                            stream,
+                            seq: t.seq,
+                            rate: talk::RATE,
+                            pcm: base64::engine::general_purpose::STANDARD.encode(&pcm),
+                            end: false,
+                            screen: t.screen.clone(),
+                        };
+                        for h in hubs.iter() {
+                            peers.send(Some(*h), &Msg::Audio(a.clone()));
+                        }
+                        if let Some(VoiceUi::Listening { level: l, .. }) = &mut ui.voice {
+                            *l = *l * 0.4 + level * 0.6;
+                        }
+                    }
                     Vec::new()
                 }
                 Ev::Msg { conn, msg } => {
@@ -206,6 +261,29 @@ fn run(rot: u32, port: u16) -> R<()> {
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         }
         let now = Instant::now();
+        // Holding Back past HOLD starts push-to-talk; 15 s is the cap.
+        const HOLD: Duration = Duration::from_millis(450);
+        if talk.is_none() && back_at.is_some_and(|t| now.saturating_duration_since(t) >= HOLD) {
+            back_at = None;
+            if hubs.is_empty() {
+                ui.voice = Some(VoiceUi::Heard { text: "perch-hub isn't connected".into(), error: true, at: now });
+            } else {
+                talks += 1;
+                let screen = ui.current.clone().unwrap_or_default();
+                match talk::Talk::start(format!("t{talks}"), screen, tx.clone()) {
+                    Ok(t) => {
+                        eprintln!("perchd: push-to-talk {} on {}", t.stream, t.screen);
+                        talk = Some(t);
+                        ui.voice = Some(VoiceUi::Listening { at: now, level: 0.0 });
+                    }
+                    Err(e) => ui.voice = Some(VoiceUi::Heard { text: format!("Mic error: {e}"), error: true, at: now }),
+                }
+            }
+            dirty = true;
+        }
+        if talk.as_ref().is_some_and(|t| now.saturating_duration_since(t.started) > Duration::from_secs(15)) {
+            let _ = tx.send(Ev::Back(false));
+        }
         if now.duration_since(last_stats) >= Duration::from_secs(2) {
             last_stats = now;
             let p = stats.patch();

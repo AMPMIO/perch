@@ -416,6 +416,7 @@ dependencies = [
 name = "perchd"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "drm",
  "libc",
  "perch-proto",

@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use perch_proto::{Decision, Input, Msg, Notify, Request, Screen};
 
 use crate::images::Images;
-use crate::render::{layout, request_buttons, transport_zones};
+use crate::render::{layout, menu_geom, menu_top, np_zones, request_buttons};
 use crate::theme::Theme;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -25,6 +25,8 @@ pub enum Key {
     Tap(f32, f32),
     /// Horizontal swipe: -1 = to the left (next), +1 = to the right (previous).
     Swipe(i32),
+    /// Vertical swipe: -1 = finger moved up (scroll forward), +1 = down.
+    SwipeV(i32),
 }
 
 /// Something to send. `to: Some(peer)` = reply to that peer, `None` = broadcast.
@@ -52,6 +54,21 @@ pub struct Tween {
 }
 
 const TWEEN: f32 = 0.35;
+
+/// Selection and scroll of a `menu` widget, kept on the device so the knob feels instant.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Menu {
+    pub sel: usize,
+    pub top: usize,
+}
+
+/// Push-to-talk overlay.
+#[derive(Clone, Debug)]
+pub enum VoiceUi {
+    Listening { at: Instant, level: f32 },
+    Thinking { at: Instant },
+    Heard { text: String, error: bool, at: Instant },
+}
 
 /// Frame urgency: Active = every vsync (60 fps), Ambient = background motion (30 fps),
 /// Idle = redraw only on change (plus once a second for the clock).
@@ -84,6 +101,10 @@ pub struct Ui {
     pub touch: Option<(f32, f32)>,
     pub started: Instant,
     pub want_screenshot: bool,
+    pub menus: HashMap<(String, String), Menu>,
+    /// Where Back goes from a hidden screen.
+    pub back_to: Option<String>,
+    pub voice: Option<VoiceUi>,
     seq: u64,
 }
 
@@ -129,6 +150,9 @@ impl Ui {
             touch: None,
             started: Instant::now(),
             want_screenshot: false,
+            menus: HashMap::new(),
+            back_to: None,
+            voice: None,
             seq: 0,
         }
     }
@@ -138,18 +162,30 @@ impl Ui {
     /// Screens in navigation order: explicit order first, then arrival order,
     /// device-local screens (`device/...`) last.
     pub fn nav_list(&self) -> Vec<String> {
-        let mut out: Vec<String> = self.order.iter().filter(|id| self.screens.contains_key(*id)).cloned().collect();
+        let mut out: Vec<String> = self.order.iter().filter(|id| self.screens.contains_key(*id) && !self.is_hidden(id)).cloned().collect();
         for id in &self.arrival {
-            if !out.contains(id) && !id.starts_with("device/") {
+            if !out.contains(id) && !id.starts_with("device/") && !self.is_hidden(id) {
                 out.push(id.clone());
             }
         }
         for id in &self.arrival {
-            if !out.contains(id) {
+            if !out.contains(id) && !self.is_hidden(id) {
                 out.push(id.clone());
             }
         }
         out
+    }
+
+    pub fn is_hidden(&self, id: &str) -> bool {
+        self.screens.get(id).is_some_and(|s| s.hidden)
+    }
+
+    /// Selection state of a menu widget (defaults to the widget's own `sel`).
+    pub fn menu_state(&self, screen: &str, w: &perch_proto::Widget) -> Menu {
+        self.menus
+            .get(&(screen.to_string(), w.id.clone()))
+            .copied()
+            .unwrap_or(Menu { sel: w.sel.unwrap_or(0) as usize, top: 0 })
     }
 
     pub fn current_screen(&self) -> Option<&Screen> {
@@ -222,6 +258,11 @@ impl Ui {
         let recent = |t: &Instant, secs: f32| now.saturating_duration_since(*t).as_secs_f32() < secs;
         if !self.requests.is_empty() || self.toast.is_some() || self.touch.is_some() {
             return Anim::Active;
+        }
+        match &self.voice {
+            Some(VoiceUi::Listening { .. }) | Some(VoiceUi::Thinking { .. }) => return Anim::Active,
+            Some(VoiceUi::Heard { at, .. }) if recent(at, 3.6) => return Anim::Active,
+            _ => {}
         }
         if self.nav_at.as_ref().is_some_and(|t| recent(t, 0.3)) || self.flash.as_ref().is_some_and(|f| recent(&f.2, 0.8)) {
             return Anim::Active;
@@ -297,6 +338,8 @@ impl Ui {
             Msg::Theme(t) => self.theme.apply(&t),
             Msg::ScreenSet(s) => {
                 let id = s.id.clone();
+                let hidden = s.hidden;
+                self.menus.retain(|(sid, _), _| sid != &id);
                 let ids: Vec<String> = s.widgets.iter().filter(|w| w.value.is_some() || w.level.is_some()).map(|w| w.id.clone()).collect();
                 if !self.arrival.contains(&id) {
                     self.arrival.push(id.clone());
@@ -307,9 +350,10 @@ impl Ui {
                 }
                 // First real screen wins over the device's own status page.
                 let on_device_page = self.current.as_deref().map_or(true, |c| c.starts_with("device/"));
-                if self.current.is_none()
-                    || !self.screens.contains_key(self.current.as_ref().unwrap())
-                    || (on_device_page && !id.starts_with("device/"))
+                if !hidden
+                    && (self.current.is_none()
+                        || !self.screens.contains_key(self.current.as_ref().unwrap())
+                        || (on_device_page && !id.starts_with("device/")))
                 {
                     self.current = Some(id.clone());
                     out.push(Out { to: None, msg: Msg::Visible { screen: id } });
@@ -317,6 +361,13 @@ impl Ui {
             }
             Msg::ScreenPatch(p) => {
                 let id = p.screen.clone();
+                for w in &p.widgets {
+                    if let Some(wid) = w.get("id").and_then(|v| v.as_str()) {
+                        if ["items", "tab", "sel"].iter().any(|k| w.contains_key(*k)) {
+                            self.menus.remove(&(id.clone(), wid.to_string()));
+                        }
+                    }
+                }
                 let touched = match self.screens.get_mut(&id) {
                     Some(s) => s.apply(&p),
                     None => Vec::new(),
@@ -329,6 +380,7 @@ impl Ui {
                 self.screens.remove(&id);
                 self.arrival.retain(|x| x != &id);
                 self.tweens.retain(|(s, _), _| s != &id);
+                self.menus.retain(|(s, _), _| s != &id);
                 if self.current.as_deref() == Some(id.as_str()) {
                     self.current = self.nav_list().into_iter().next();
                 }
@@ -362,7 +414,18 @@ impl Ui {
                     self.sel = 0;
                 }
             }
-            Msg::Notify(n) => self.toast = Some((n, now)),
+            Msg::Notify(n) => {
+                // a module's answer to something said replaces the transcript bubble
+                if matches!(self.voice, Some(VoiceUi::Heard { .. })) {
+                    self.voice = None;
+                }
+                self.toast = Some((n, now));
+            }
+            Msg::Voice(v) => {
+                let error = !v.error.is_empty();
+                let text = if error { v.error } else { v.text };
+                self.voice = if text.is_empty() { None } else { Some(VoiceUi::Heard { text, error, at: now }) };
+            }
             Msg::Ping {} => out.push(Out { to: Some(origin), msg: Msg::Pong { pending: self.requests.len() } }),
             Msg::Screenshot {} => self.want_screenshot = true,
             _ => {}
@@ -375,6 +438,8 @@ impl Ui {
         self.screens.retain(|id, _| id.starts_with("device/"));
         self.arrival.retain(|id| id.starts_with("device/"));
         self.tweens.retain(|(s, _), _| s.starts_with("device/"));
+        self.menus.retain(|(s, _), _| s.starts_with("device/"));
+        self.back_to = None;
         self.requests.clear();
         self.sel = 0;
         self.order.clear();
@@ -401,6 +466,14 @@ impl Ui {
                 self.toast = None;
             }
         }
+        let expired = match &self.voice {
+            Some(VoiceUi::Heard { at, .. }) => now.saturating_duration_since(*at) > Duration::from_secs_f32(3.6),
+            Some(VoiceUi::Thinking { at }) => now.saturating_duration_since(*at) > Duration::from_secs(25),
+            _ => false,
+        };
+        if expired {
+            self.voice = None;
+        }
     }
 
     // ------------------------------------------------------------ navigation
@@ -408,6 +481,9 @@ impl Ui {
     pub fn show(&mut self, id: &str, dir: i32, now: Instant) -> Vec<Out> {
         if !self.screens.contains_key(id) || self.current.as_deref() == Some(id) {
             return Vec::new();
+        }
+        if self.is_hidden(id) && !self.current.as_deref().is_some_and(|c| self.is_hidden(c)) {
+            self.back_to = self.current.clone();
         }
         self.current = Some(id.to_string());
         self.nav_at = Some(now);
@@ -433,16 +509,44 @@ impl Ui {
             return self.request_key(k, now);
         }
         let cur = self.current.clone().unwrap_or_default();
-        let capture = self.screens.get(&cur).is_some_and(|s| s.knob == "capture");
+        let (capture, knob_nav, menu) = match self.screens.get(&cur) {
+            Some(s) => (
+                s.knob == "capture",
+                s.knob == "nav",
+                s.widgets.iter().find(|w| w.kind == "menu").map(|w| w.id.clone()),
+            ),
+            None => (false, false, None),
+        };
         match k {
+            Key::Knob(d) if menu.is_some() && !knob_nav => {
+                self.menu_move(&cur, menu.as_deref().unwrap_or_default(), d.signum() as i64, false);
+                Vec::new()
+            }
             Key::Knob(d) if capture => vec![input(&cur, "knob", "", d)],
             Key::Knob(d) => self.step(d.signum(), now),
             Key::Swipe(d) => self.step(-d.signum(), now),
-            Key::Press => vec![input(&cur, "press", "", 0)],
+            Key::SwipeV(d) => {
+                if let Some(m) = &menu {
+                    self.menu_move(&cur, m, -d.signum() as i64, true);
+                }
+                Vec::new()
+            }
+            Key::Press => match &menu {
+                Some(m) => {
+                    let st = self.screens.get(&cur).and_then(|s| s.widgets.iter().find(|w| &w.id == m)).map(|w| self.menu_state(&cur, w));
+                    vec![input(&cur, "select", m, st.map_or(0, |s| s.sel) as i32)]
+                }
+                None => vec![input(&cur, "press", "", 0)],
+            },
             Key::Back => {
                 let mut out = vec![input(&cur, "back", "", 0)];
-                if let Some(home) = self.nav_list().into_iter().next() {
-                    out.extend(self.show(&home, -1, now));
+                let target = if self.is_hidden(&cur) {
+                    self.back_to.take().filter(|t| self.screens.contains_key(t)).or_else(|| self.nav_list().into_iter().next())
+                } else {
+                    self.nav_list().into_iter().next()
+                };
+                if let Some(t) = target {
+                    out.extend(self.show(&t, -1, now));
                 }
                 out
             }
@@ -453,24 +557,69 @@ impl Ui {
                     _ => vec![input(&cur, "preset", "", p as i32)],
                 }
             }
-            Key::Tap(x, y) => {
-                let inside = |r: &[f32; 4]| x >= r[0] && x <= r[0] + r[2] && y >= r[1] && y <= r[1] + r[3];
-                let hit = self.screens.get(&cur).and_then(|s| {
-                    layout(s).into_iter().find(|(_, r)| inside(r)).map(|(i, r)| {
-                        let w = &s.widgets[i];
-                        // media cards expose transport zones as "<id>#prev|toggle|next"
-                        let zones = if w.style == "retro" { crate::render::retro_zones(r) } else { transport_zones(r) };
-                        match (w.kind.as_str(), zones.iter().position(|z| inside(z))) {
-                            ("nowplaying", Some(z)) => format!("{}#{}", w.id, ["prev", "toggle", "next"][z]),
-                            _ => w.id.clone(),
-                        }
-                    })
-                });
-                match hit {
-                    Some(wid) => vec![input(&cur, "tap", &wid, 0)],
-                    None => Vec::new(),
+            Key::Tap(x, y) => self.tap(&cur, x, y),
+        }
+    }
+
+    /// Move a menu's highlight by `delta` rows (or pages when `page`).
+    fn menu_move(&mut self, screen: &str, menu: &str, delta: i64, page: bool) {
+        let Some(s) = self.screens.get(screen) else { return };
+        let Some((i, r)) = layout(s, &self.theme).into_iter().find(|(i, _)| s.widgets[*i].id == menu) else { return };
+        let w = &s.widgets[i];
+        let n = w.items.len();
+        if n == 0 {
+            return;
+        }
+        let g = menu_geom(&self.theme, w, r);
+        let st = self.menu_state(screen, w);
+        let step = if page { delta * g.visible.max(1) as i64 } else { delta };
+        let sel = (st.sel as i64 + step).clamp(0, n as i64 - 1) as usize;
+        let top = if page {
+            (st.top as i64 + step).clamp(0, n.saturating_sub(g.visible) as i64) as usize
+        } else {
+            st.top
+        };
+        let top = menu_top(sel, top, g.visible, n);
+        // paging moves the view; keep the highlight inside it
+        let sel = sel.clamp(top, (top + g.visible).min(n) - 1);
+        self.menus.insert((screen.to_string(), menu.to_string()), Menu { sel, top });
+    }
+
+    fn tap(&mut self, cur: &str, x: f32, y: f32) -> Vec<Out> {
+        let inside = |r: &[f32; 4]| x >= r[0] && x <= r[0] + r[2] && y >= r[1] && y <= r[1] + r[3];
+        let Some(s) = self.screens.get(cur) else { return Vec::new() };
+        let Some((i, r)) = layout(s, &self.theme).into_iter().find(|(_, r)| inside(r)) else { return Vec::new() };
+        let w = s.widgets[i].clone();
+        match w.kind.as_str() {
+            "menu" => {
+                let g = menu_geom(&self.theme, &w, r);
+                if let Some(t) = g.tabs.iter().position(|z| inside(z)) {
+                    return vec![input(cur, "tab", &w.id, t as i32)];
+                }
+                let st = self.menu_state(cur, &w);
+                let n = w.items.len();
+                let top = menu_top(st.sel.min(n.saturating_sub(1)), st.top, g.visible, n);
+                if y < g.list[1] {
+                    return Vec::new();
+                }
+                let row = top + ((y - g.list[1]) / g.row_h) as usize;
+                if row >= n || row >= top + g.visible {
+                    return Vec::new();
+                }
+                self.menus.insert((cur.to_string(), w.id.clone()), Menu { sel: row, top });
+                vec![input(cur, "select", &w.id, row as i32)]
+            }
+            "nowplaying" => {
+                let zones = if w.style == "retro" { crate::retro::zones(&w, r) } else { np_zones(&w, r) };
+                match zones.iter().find(|(_, z)| inside(z)) {
+                    Some((name, z)) => {
+                        let v = if matches!(*name, "seek" | "vol") { (((x - z[0]) / z[2]).clamp(0.0, 1.0) * 1000.0) as i32 } else { 0 };
+                        vec![input(cur, "tap", &format!("{}#{}", w.id, name), v)]
+                    }
+                    None => vec![input(cur, "tap", &w.id, 0)],
                 }
             }
+            _ => vec![input(cur, "tap", &w.id, 0)],
         }
     }
 

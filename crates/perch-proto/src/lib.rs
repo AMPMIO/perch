@@ -73,6 +73,12 @@ pub enum Msg {
     /// Ask the device to save a PNG of the current frame.
     #[serde(rename = "screenshot")]
     Screenshot {},
+    /// Device -> hub: a chunk of microphone audio (push-to-talk). Mono S16LE PCM, base64.
+    #[serde(rename = "audio")]
+    Audio(Audio),
+    /// Hub -> device and hub -> module: what was said in a push-to-talk stream.
+    #[serde(rename = "voice")]
+    Voice(Voice),
     #[serde(rename = "log")]
     Log {
         #[serde(default)]
@@ -141,6 +147,10 @@ pub struct Theme {
     pub err: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub radius: Option<f32>,
+    /// Keep-out circle `[cx, cy, r]` in logical pixels for hardware that overlaps the panel
+    /// (the Car Thing's knob sits over the top-right corner). Layout avoids it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keepout: Option<[f32; 3]>,
 }
 
 fn d_cols() -> u8 {
@@ -164,6 +174,10 @@ pub struct Screen {
     /// "capture": knob turns/presses go to the screen's owner (e.g. volume).
     #[serde(default, skip_serializing_if = "is_empty")]
     pub knob: String,
+    /// Hidden screens stay out of the pager and swipe rotation; they're opened with
+    /// `screen.show` and Back returns to wherever the user came from.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
     #[serde(default)]
     pub widgets: Vec<Widget>,
 }
@@ -210,11 +224,30 @@ pub struct Widget {
     /// Cell span [cols, rows]; default [1, 1].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub span: Option<[u8; 2]>,
+    /// `nowplaying`: shuffle state, "off" | "on" | "smart".
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub shuffle: String,
+    /// `nowplaying`: repeat state, "off" | "one" | "all".
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub repeat: String,
+    /// `nowplaying`: extra buttons to show: "shuffle", "repeat", "library", "style".
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub controls: Vec<String>,
+    /// `menu`: tab labels across the top; `tab` is the active one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tabs: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tab: Option<u32>,
+    /// `menu`: selected row. Setting it (or changing `items`/`tab`) moves the highlight.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sel: Option<u32>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct Item {
     pub label: String,
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub sub: String,
     #[serde(default, skip_serializing_if = "is_empty")]
     pub value: String,
     #[serde(default, skip_serializing_if = "is_empty")]
@@ -346,6 +379,41 @@ pub struct Input {
     pub widget: String,
     #[serde(default)]
     pub value: i32,
+}
+
+/// Push-to-talk audio. One stream per hold; `end: true` closes it (may carry no PCM).
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+pub struct Audio {
+    pub stream: String,
+    #[serde(default)]
+    pub seq: u32,
+    #[serde(default = "d_rate")]
+    pub rate: u32,
+    /// Base64 of mono signed 16-bit little-endian samples.
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub pcm: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub end: bool,
+    /// Screen that was visible when the user started talking.
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub screen: String,
+}
+
+fn d_rate() -> u32 {
+    16000
+}
+
+/// A transcript. `text` empty + `error` set when recognition failed.
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+pub struct Voice {
+    #[serde(default)]
+    pub stream: String,
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub screen: String,
+    #[serde(default)]
+    pub text: String,
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub error: String,
 }
 
 #[cfg(test)]

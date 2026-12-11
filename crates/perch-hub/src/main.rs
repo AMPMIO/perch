@@ -12,6 +12,7 @@ mod images;
 mod layouts;
 mod sources;
 mod sysmon;
+mod voice;
 
 use std::sync::atomic::AtomicU64;
 use std::sync::mpsc::channel;
@@ -71,5 +72,5 @@ fn main() {
             break;
         }
     });
-    hub::Hub::new(cfg, base, layouts::Layouts::new(layouts_path)).run(rx);
+    hub::Hub::new(cfg, base, layouts::Layouts::new(layouts_path), tx).run(rx);
 }

@@ -92,8 +92,9 @@ fn read_loop(path: &str, role: Role, tx: Sender<Ev>, rot: u32) -> std::io::Resul
         let send = |e: Ev| tx.send(e).is_ok();
         let ok = match (role, typ) {
             (Role::Knob, EV_REL) => send(Ev::Key(Key::Knob(value.signum()))),
+            // Back is held for push-to-talk, so the loop decides on release what it meant.
+            (Role::Keys, EV_KEY) if code == 1 && value != 2 => send(Ev::Back(value == 1)),
             (Role::Keys, EV_KEY) if value == 1 => match code {
-                1 => send(Ev::Key(Key::Back)),
                 2..=5 => send(Ev::Key(Key::Preset((code - 1) as u8))),
                 28 => send(Ev::Key(Key::Press)),
                 other => {
@@ -126,6 +127,8 @@ fn read_loop(path: &str, role: Role, tx: Sender<Ev>, rot: u32) -> std::io::Resul
                     let (dx, dy) = (last.0 - s.0, last.1 - s.1);
                     let k = if dx.abs() > 70.0 && dx.abs() > dy.abs() * 1.3 {
                         Key::Swipe(if dx < 0.0 { -1 } else { 1 })
+                    } else if dy.abs() > 70.0 && dy.abs() > dx.abs() * 1.3 {
+                        Key::SwipeV(if dy < 0.0 { -1 } else { 1 })
                     } else {
                         Key::Tap(s.0, s.1)
                     };

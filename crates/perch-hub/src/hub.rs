@@ -11,7 +11,8 @@ use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use perch_proto::{Decision, Hello, ImagePut, Input, Msg, Order, Request, Screen, PROTOCOL_VERSION};
+use base64::Engine;
+use perch_proto::{Decision, Hello, ImagePut, Input, Msg, Order, Request, Screen, Voice, PROTOCOL_VERSION};
 use serde_json::Value;
 
 use crate::config::Config;
@@ -27,6 +28,8 @@ pub enum Ev {
     DeviceDown,
     /// Periodic housekeeping (layout hot-reload).
     Tick,
+    /// A push-to-talk transcript (or error) is ready.
+    Voice(Voice),
 }
 
 struct Source {
@@ -54,6 +57,9 @@ pub struct Hub {
     visible: String,
     seq: u64,
     layouts: Layouts,
+    tx: Sender<Ev>,
+    /// Push-to-talk streams being received: stream -> (pcm, rate, screen).
+    audio: HashMap<String, (Vec<u8>, u32, String)>,
 }
 
 pub fn hello() -> Msg {
@@ -86,7 +92,7 @@ fn ns_image(name: &str, id: &str) -> String {
 }
 
 impl Hub {
-    pub fn new(cfg: Config, base: PathBuf, layouts: Layouts) -> Self {
+    pub fn new(cfg: Config, base: PathBuf, layouts: Layouts, tx: Sender<Ev>) -> Self {
         Hub {
             cfg,
             base,
@@ -100,6 +106,8 @@ impl Hub {
             visible: String::new(),
             seq: 0,
             layouts,
+            tx,
+            audio: HashMap::new(),
         }
     }
 
@@ -167,6 +175,7 @@ impl Hub {
                 }
             }
             Ev::FromDevice(msg) => self.from_device(msg),
+            Ev::Voice(v) => self.voice(v),
         }
     }
 
@@ -302,8 +311,42 @@ impl Hub {
                     let _ = s.tx.send(Msg::Visible { screen: self.local_for(s, &screen) });
                 }
             }
+            Msg::Audio(a) => {
+                if !self.cfg.voice.enabled {
+                    return;
+                }
+                let entry = self.audio.entry(a.stream.clone()).or_insert_with(|| (Vec::new(), a.rate, a.screen.clone()));
+                if !a.pcm.is_empty() {
+                    if let Ok(b) = base64::engine::general_purpose::STANDARD.decode(a.pcm.as_bytes()) {
+                        // cap at 30 s of audio
+                        if entry.0.len() + b.len() <= 30 * 2 * a.rate as usize {
+                            entry.0.extend_from_slice(&b);
+                        }
+                    }
+                }
+                if a.end {
+                    if let Some((pcm, rate, screen)) = self.audio.remove(&a.stream) {
+                        crate::voice::spawn(self.cfg.voice.clone(), a.stream, screen, pcm, rate, self.tx.clone());
+                    }
+                }
+            }
             Msg::Log { level, msg } => eprintln!("perch-hub: device {level}: {msg}"),
             _ => {}
+        }
+    }
+
+    /// Show the transcript on the device and hand it to the module that owns the screen the
+    /// user was looking at (or the configured fallback module).
+    fn voice(&mut self, v: Voice) {
+        self.to_device(Msg::Voice(v.clone()));
+        if v.text.is_empty() {
+            return;
+        }
+        let owner = v.screen.split_once('/').map(|(o, _)| o.to_string()).unwrap_or_default();
+        let is_module = |name: &str| self.sources.values().any(|s| s.name == name && s.kind == "module");
+        let target = if is_module(&owner) { owner } else { self.cfg.voice.fallback.clone() };
+        for s in self.sources.values().filter(|s| s.name == target) {
+            let _ = s.tx.send(Msg::Voice(Voice { screen: self.local_for(s, &v.screen), ..v.clone() }));
         }
     }
 }

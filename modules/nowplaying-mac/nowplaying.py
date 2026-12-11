@@ -1,52 +1,52 @@
 #!/usr/bin/env python3
-"""Now Playing for macOS: Spotify and Apple Music, read and controlled via AppleScript.
+"""Now Playing for macOS: Spotify and Apple Music.
 
-  knob        volume of the active player
-  knob press  play / pause
-  tap         transport icons (prev / play-pause / next); tap elsewhere toggles modern <-> retro
+Reads and controls the desktop apps over AppleScript (no login needed). If you connect Spotify's
+Web API (see spotify_api.py) you also get the library browser, repeat-one and voice search.
+
+  knob          volume                       knob press   play / pause
+  transport     prev / play-pause / next     progress bar tap to seek
+  shuffle       on / off                     repeat       off -> one -> all -> off
+  Library       playlists, albums, artists, recent (Apple Music: playlists)
+  Retro/Modern  switch the player skin (remembered)
+  hold Back     say "play <song>", "album <name>", "playlist <name>", "artist <name>",
+                "pause", "next", "shuffle on", ...
 
 Only talks to an app that is already running (checked with pgrep), so it never launches one.
-The first time it controls an app, macOS asks once for permission
-(System Settings -> Privacy & Security -> Automation).
-
-hub.toml:
-    [[module]]
-    name = "media"
-    command = ["python3", "modules/nowplaying-mac/nowplaying.py"]
-    env = { PERCH_MEDIA_STYLE = "modern" }    # or "retro"
+The first time, macOS asks once for permission (Privacy & Security -> Automation).
 """
-import hashlib
+import json
 import os
+import queue
+import re
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "sdk", "python"))
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "..", "sdk", "python"))
+sys.path.insert(0, HERE)
 from perch_sdk import Perch, w  # noqa: E402
+from spotify_api import Spotify, SpotifyError  # noqa: E402
 
 D = "\x1f"
 APPS = {
-    "Spotify": {
-        "proc": "Spotify",
-        "state": """tell application "Spotify"
+    "Spotify": """tell application "Spotify"
   set d to ASCII character 31
   set s to player state as string
   if s is "stopped" then return "stopped"
   set t to current track
-  return s & d & (name of t) & d & (artist of t) & d & (album of t) & d & (player position as string) & d & ((duration of t) / 1000 as string) & d & (artwork url of t) & d & (sound volume as string) & d & (id of t)
+  return s & d & (name of t) & d & (artist of t) & d & (album of t) & d & (player position as string) & d & ((duration of t) / 1000 as string) & d & (artwork url of t) & d & (sound volume as string) & d & (id of t) & d & (shuffling as string) & d & (repeating as string)
 end tell""",
-    },
-    "Music": {
-        "proc": "Music",
-        "state": """tell application "Music"
+    "Music": """tell application "Music"
   set d to ASCII character 31
   set s to player state as string
   if s is "stopped" then return "stopped"
   set t to current track
-  return s & d & (name of t) & d & (artist of t) & d & (album of t) & d & (player position as string) & d & (duration of t as string) & d & "" & d & (sound volume as string) & d & (persistent ID of t)
+  return s & d & (name of t) & d & (artist of t) & d & (album of t) & d & (player position as string) & d & (duration of t as string) & d & "" & d & (sound volume as string) & d & (persistent ID of t) & d & (shuffle enabled as string) & d & (song repeat as string)
 end tell""",
-    },
 }
 MUSIC_ART = """tell application "Music"
   try
@@ -60,18 +60,28 @@ set eof f to 0
 write raw to f
 close access f
 return "ok\""""
+CONTROLS = ["shuffle", "repeat", "library", "style"]
+PREFS = os.path.expanduser("~/.config/perch/media.json")
 
 
-def running(proc):
-    return subprocess.run(["pgrep", "-xq", proc]).returncode == 0
+def running(app):
+    return subprocess.run(["pgrep", "-xq", app]).returncode == 0
 
 
-def osa(script, timeout=4):
+def osa(script, timeout=5):
     try:
         r = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
         return None
-    return r.stdout.strip() if r.returncode == 0 else None
+    if r.returncode != 0:
+        print(f"osascript: {r.stderr.strip()[:200]}", file=sys.stderr)
+        return None
+    return r.stdout.strip()
+
+
+def q(s):
+    """Quote a string for AppleScript."""
+    return '"' + str(s).replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
 def num(s):
@@ -82,24 +92,69 @@ def num(s):
 
 
 def poll(app):
-    out = osa(APPS[app]["state"])
+    out = osa(APPS[app])
     if not out or out == "stopped":
         return None
     f = out.split(D)
-    if len(f) < 9:
+    if len(f) < 11:
         return None
+    shuffle = "on" if f[9] == "true" else "off"
+    if app == "Spotify":
+        repeat = "all" if f[10] == "true" else "off"
+    else:
+        repeat = {"one": "one", "all": "all"}.get(f[10], "off")
     return {"app": app, "playing": f[0] == "playing", "title": f[1], "artist": f[2], "album": f[3],
-            "pos": num(f[4]), "dur": num(f[5]), "art": f[6], "vol": num(f[7]) / 100.0, "id": f[8]}
+            "pos": num(f[4]), "dur": num(f[5]), "art": f[6], "vol": num(f[7]) / 100.0, "id": f[8],
+            "shuffle": shuffle, "repeat": repeat}
+
+
+def load_prefs():
+    try:
+        with open(PREFS) as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return {}
+
+
+def save_prefs(d):
+    os.makedirs(os.path.dirname(PREFS), exist_ok=True)
+    with open(PREFS, "w") as fh:
+        json.dump(d, fh)
 
 
 p = Perch("media")
-style = os.environ.get("PERCH_MEDIA_STYLE", "modern")
+sp = Spotify()
+prefs = load_prefs()
+style = prefs.get("style") or os.environ.get("PERCH_MEDIA_STYLE", "modern")
 host = os.uname().nodename.split(".")[0].replace("-", " ")
-cur = {"track": None, "app": None, "vol": 0.5, "sent_at": 0.0, "state": None}
+cur = {"track": None, "app": None, "vol": 0.5, "sent_at": 0.0, "state": None, "s": None,
+       "shuffle": "off", "repeat": "off", "api": None, "api_at": 0.0, "hold": 0.0}
+lib = {"tab": 0, "tabs": [], "items": [], "cache": {}, "search": []}
+jobs = queue.Queue()
 
 
+def worker():
+    while True:
+        fn, args = jobs.get()
+        try:
+            fn(*args)
+        except SpotifyError as e:
+            p.notify("Spotify", str(e), tone="err")
+        except Exception as e:  # keep the worker alive
+            print(f"media: {fn.__name__} failed: {e!r}", file=sys.stderr)
+        cur["sent_at"] = 0
+
+
+threading.Thread(target=worker, daemon=True).start()
+
+
+def later(fn, *args):
+    jobs.put((fn, args))
+
+
+# ---------------------------------------------------------------------------- now playing
 def active():
-    states = [s for s in (poll(a) for a in APPS if running(APPS[a]["proc"])) if s]
+    states = [s for s in (poll(a) for a in APPS if running(a)) if s]
     playing = [s for s in states if s["playing"]]
     if playing:
         return playing[0]
@@ -122,44 +177,286 @@ def push_art(s):
 
 def widget(s):
     if not s:
-        return w.nowplaying("np", source=f"{host}", style=style, playing=False)
+        return w.nowplaying("np", source=f"{host}", style=style, playing=False, controls=CONTROLS,
+                            shuffle="off", repeat="off")
     return w.nowplaying("np", title=s["title"], artist=s["artist"], album=s["album"],
                         source=f"{s['app']} · {host}", image="art", position=round(s["pos"], 1),
-                        duration=s["dur"], playing=s["playing"], level=s["vol"], style=style)
+                        duration=s["dur"], playing=s["playing"], level=s["vol"], style=style,
+                        controls=CONTROLS, shuffle=cur["shuffle"], repeat=cur["repeat"])
 
 
 def control(cmd):
     app = cur["app"]
-    if app and running(APPS[app]["proc"]):
+    if app and running(app):
         osa(f'tell application "{app}" to {cmd}')
 
 
+def api_state():
+    """Spotify's own view of shuffle / Smart Shuffle / repeat-one (AppleScript can't see those)."""
+    st = sp.player()
+    if not st:
+        return None
+    sh = "smart" if st.get("smart_shuffle") else ("on" if st.get("shuffle_state") else "off")
+    return sh, {"track": "one", "context": "all"}.get(st.get("repeat_state"), "off")
+
+
+def remember_toggles():
+    cur["hold"] = time.time() + 4  # don't let a stale poll flip the button back
+    if cur["app"] == "Spotify" and sp.ready:
+        cur["api"], cur["api_at"] = (cur["shuffle"], cur["repeat"]), time.time()
+    p.patch("now", {"id": "np", "shuffle": cur["shuffle"], "repeat": cur["repeat"]})
+
+
+def toggle_shuffle():
+    on = cur["shuffle"] == "off"
+    cur["shuffle"] = "on" if on else "off"
+    remember_toggles()
+    if cur["app"] == "Spotify" and sp.ready:
+        sp.shuffle(on)
+    elif cur["app"] == "Spotify":
+        control(f"set shuffling to {'true' if on else 'false'}")
+    else:
+        control(f"set shuffle enabled to {'true' if on else 'false'}")
+
+
+def cycle_repeat():
+    nxt = {"off": "one", "one": "all", "all": "off"}[cur["repeat"]]
+    if cur["app"] == "Spotify" and not sp.ready and nxt == "one":
+        nxt = "all"  # AppleScript only knows repeat on/off
+    cur["repeat"] = nxt
+    remember_toggles()
+    if cur["app"] == "Spotify" and sp.ready:
+        sp.repeat({"off": "off", "one": "track", "all": "context"}[nxt])
+    elif cur["app"] == "Spotify":
+        control(f"set repeating to {'false' if nxt == 'off' else 'true'}")
+    else:
+        control(f"set song repeat to {nxt}")
+
+
+def seek(frac):
+    s = cur["s"]
+    if s and s["dur"] > 0:
+        control(f"set player position to {s['dur'] * frac:.1f}")
+
+
+def set_volume(v):
+    cur["vol"] = min(1.0, max(0.0, v))
+    p.patch("now", {"id": "np", "level": cur["vol"]})
+    control(f"set sound volume to {int(cur['vol'] * 100)}")
+
+
+def set_style(new):
+    global style
+    style = new
+    prefs["style"] = style
+    save_prefs(prefs)
+    p.patch("now", {"id": "np", "style": style})
+
+
+# ---------------------------------------------------------------------------- library
+def tabs_for(app):
+    if app == "Music":
+        return ["Playlists"]
+    if sp.ready:
+        return ["Playlists", "Albums", "Artists", "Recent"] + (["Results"] if lib["search"] else [])
+    return ["Spotify"]
+
+
+def fetch(app, tab):
+    if tab == "Results":
+        return lib["search"]
+    key = (app, tab)
+    hit = lib["cache"].get(key)
+    if hit and time.time() - hit[0] < 120:
+        return hit[1]
+    if app == "Music":
+        out = osa('tell application "Music" to get name of every user playlist whose special kind is none', timeout=10)
+        items = [{"label": n, "kind": "music-playlist"} for n in (out or "").split(", ") if n]
+    elif not sp.ready:
+        return []
+    else:
+        items = {"Playlists": sp.playlists, "Albums": sp.albums, "Artists": sp.artists, "Recent": sp.recent}[tab]()
+    lib["cache"][key] = (time.time(), items)
+    return items
+
+
+def radio_item():
+    s = cur["s"]
+    if s and s["app"] == "Spotify" and s["id"].startswith("spotify:track:"):
+        return {"label": f"Radio: {s['title']}", "sub": "Start a station from this song", "kind": "radio", "uri": s["id"]}
+    return None
+
+
+def show_tab(i):
+    app = cur["app"] or "Spotify"
+    lib["tabs"] = tabs_for(app)
+    lib["tab"] = max(0, min(i, len(lib["tabs"]) - 1))
+    name = lib["tabs"][lib["tab"]]
+    p.patch("lib", w.menu("lib", [], tabs=lib["tabs"], tab=lib["tab"], empty="Loading…"))
+    if name == "Spotify":
+        items, empty = [], "Connect Spotify in Perch setup to browse your library"
+    else:
+        items, empty = fetch(app, name), "Nothing here"
+        r = radio_item() if name == "Recent" else None
+        if r:
+            items = [r] + items
+    lib["items"] = items
+    rows = [{k: v for k, v in it.items() if k in ("label", "sub", "value") and v} for it in items]
+    p.patch("lib", w.menu("lib", rows, tabs=lib["tabs"], tab=lib["tab"], sel=0, empty=empty))
+
+
+def open_library(tab=None):
+    if tab is not None:
+        lib["tab"] = tab
+    p.screen("lib", [w.menu("lib", [], tabs=tabs_for(cur["app"] or "Spotify"), tab=lib["tab"], empty="Loading…")],
+             title="Library", cols=1, rows=1, hidden=True)
+    p.show("lib")
+    later(show_tab, lib["tab"])
+
+
+def play_item(it):
+    kind, uri = it.get("kind"), it.get("uri")
+    if kind == "music-playlist":
+        cur["app"] = "Music"
+        control(f"play user playlist {q(it['label'])}")
+    elif kind == "radio":
+        # Spotify's API has no radio; the desktop app may still resolve station URIs.
+        control(f"play track {q('spotify:station:track:' + uri.split(':')[-1])}")
+    elif uri and sp.ready:
+        if uri.startswith("spotify:track:"):
+            sp.play(uris=[uri])
+        else:
+            sp.play(context_uri=uri)
+    elif uri:
+        control(f"play track {q(uri)}")
+    p.notify(f"Playing {it.get('label', '')}", it.get("sub", ""), ttl=3)
+    p.show("now")
+
+
+# ---------------------------------------------------------------------------- voice
+WORDS = {
+    "pause": "pause", "stop": "pause", "play": "play", "resume": "play", "next": "next track",
+    "skip": "next track", "next song": "next track", "previous": "previous track", "back": "previous track",
+    "go back": "previous track", "previous song": "previous track",
+}
+
+
+def on_voice_text(text):
+    t = re.sub(r"[^\w\s'&-]", "", text.lower()).strip()
+    t = re.sub(r"^(hey |ok |okay )?(perch|spotify)\s+", "", t)
+    if t in WORDS:
+        control(WORDS[t])
+        return
+    if t.startswith("shuffle"):
+        if t.endswith("off") == (cur["shuffle"] != "off"):
+            toggle_shuffle()
+        return
+    if t.startswith("repeat"):
+        target = "one" if re.search(r"\b(one|song|track)\b", t) else ("off" if t.endswith("off") else "all")
+        for _ in range(3):
+            if cur["repeat"] == target:
+                break
+            cycle_repeat()
+        return
+    if t.startswith("volume"):
+        m = re.search(r"\d+", t)
+        if m:
+            set_volume(int(m.group()) / 100)
+        return
+    m = re.match(r"^(?:play )?(?:the |my )?(playlist|album|artist|song|track)s? (.+)$", t)
+    kind, query = (m.group(1), m.group(2)) if m else (None, re.sub(r"^play ", "", t))
+    kind = {"song": "track"}.get(kind, kind)
+    if cur["app"] == "Music" and not (sp.ready and running("Spotify")):
+        res = osa('tell application "Music"\n set r to search library playlist 1 for ' + q(query) +
+                  '\n if r is {} then return "none"\n play item 1 of r\n return name of item 1 of r\nend tell', timeout=10)
+        if res and res != "none":
+            p.notify(f"Playing {res}", "Apple Music", ttl=3)
+        else:
+            p.notify("Nothing in your library for", query, tone="warn")
+        return
+    if not sp.ready:
+        p.notify("Voice search needs the Spotify Web API", "Connect Spotify in Perch setup", tone="warn", ttl=6)
+        return
+    if kind == "playlist":
+        mine = [x for x in fetch("Spotify", "Playlists") if query in x["label"].lower()]
+        if mine:
+            play_item(dict(mine[0], kind="playlist"))
+            return
+    types = (kind,) if kind else ("track", "artist", "album", "playlist")
+    results = sp.search(query, types=types, limit=10 if kind else 5)
+    if not results:
+        p.notify("No results for", query, tone="warn")
+        return
+    lib["search"] = results
+    play_item(results[0])
+
+
+@p.on("voice")
+def on_voice(ev):
+    if ev.get("text"):
+        later(on_voice_text, ev["text"])
+
+
+# ---------------------------------------------------------------------------- input
 @p.on("input")
 def on_input(ev):
-    global style
-    kind, wid = ev["kind"], ev.get("widget", "")
+    screen, kind, wid, val = ev.get("screen"), ev["kind"], ev.get("widget", ""), ev.get("value", 0)
+    if screen == "lib":
+        if kind == "tab":
+            later(show_tab, val)
+        elif kind == "select" and 0 <= val < len(lib["items"]):
+            later(play_item, lib["items"][val])
+        return
+    zone = wid.split("#", 1)[1] if "#" in wid else ""
     if kind == "knob" and cur["app"]:
-        cur["vol"] = min(1.0, max(0.0, cur["vol"] + 0.04 * ev.get("value", 0)))
-        p.patch("now", {"id": "np", "level": cur["vol"]})
-        control(f"set sound volume to {int(cur['vol'] * 100)}")
-    elif kind == "press" or wid.endswith("#toggle"):
-        control("playpause")
-    elif wid.endswith("#next"):
-        control("next track")
-    elif wid.endswith("#prev"):
-        control("previous track")
-    elif kind == "tap" and wid == "np":
-        style = "retro" if style != "retro" else "modern"
-        p.patch("now", {"id": "np", "style": style})
-    cur["sent_at"] = 0  # refresh soon
+        set_volume(cur["vol"] + 0.04 * val)
+    elif kind == "press" or zone == "toggle":
+        later(control, "playpause")
+    elif zone in ("play", "pause"):
+        later(control, zone)
+    elif zone == "stop":
+        later(control, "pause")
+        later(control, "set player position to 0")
+    elif zone == "next":
+        later(control, "next track")
+    elif zone == "prev":
+        later(control, "previous track")
+    elif zone == "shuffle":
+        later(toggle_shuffle)
+    elif zone == "repeat":
+        later(cycle_repeat)
+    elif zone == "seek":
+        later(seek, val / 1000)
+    elif zone == "vol":
+        later(set_volume, val / 1000)
+    elif zone == "library":
+        open_library()
+    elif zone == "style":
+        set_style("retro" if style != "retro" else "modern")
+    cur["sent_at"] = 0
 
 
 p.screen("now", [widget(None)], title="Now Playing", cols=1, rows=1, knob="capture")
 while not p.closed:
     s = active()
     if s:
-        cur["app"] = s["app"]
-        cur["vol"] = s["vol"]
+        cur["app"], cur["vol"], cur["s"] = s["app"], s["vol"], s
+        if time.time() > cur["hold"]:
+            sh, rp = s["shuffle"], s["repeat"]
+            if s["app"] == "Spotify" and sp.ready:
+                if p.is_visible("now") and time.time() - cur["api_at"] > 5:
+                    cur["api_at"] = time.time()
+                    try:
+                        cur["api"] = api_state() or cur["api"]
+                    except Exception as e:
+                        print(f"media: player state: {e}", file=sys.stderr)
+                        cur["api_at"] = time.time() + 30
+                if cur["api"]:
+                    # AppleScript sees on/off instantly; the API adds Smart Shuffle and repeat-one.
+                    a_sh, a_rp = cur["api"]
+                    sh = a_sh if (a_sh != "off") == (sh != "off") else sh
+                    rp = a_rp if (a_rp != "off") == (rp != "off") else rp
+            cur["shuffle"], cur["repeat"] = sh, rp
         key = (s["app"], s["id"])
         if key != cur["track"]:
             cur["track"] = key
@@ -167,11 +464,11 @@ while not p.closed:
             p.patch("now", widget(s))
             cur["sent_at"] = time.time()
         # the device interpolates position; resync on state changes and every 10 s
-        state = (s["playing"], s["title"])
+        state = (s["playing"], s["title"], cur["shuffle"], cur["repeat"])
         if state != cur["state"] or time.time() - cur["sent_at"] > 10:
             p.patch("now", widget(s))
             cur["state"], cur["sent_at"] = state, time.time()
     elif cur["track"] is not None:
-        cur.update(track=None, state=None)
+        cur.update(track=None, state=None, s=None)
         p.patch("now", widget(None))
     p._closed.wait(1.0 if p.is_visible("now") else 3.0)

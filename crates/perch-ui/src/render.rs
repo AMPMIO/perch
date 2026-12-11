@@ -6,9 +6,9 @@ use perch_proto::{Screen, Widget};
 use tiny_skia::{Color, Pixmap, PixmapPaint, Transform};
 
 use crate::draw::*;
-use crate::state::Ui;
+use crate::state::{Ui, VoiceUi};
 use crate::text::{Fonts, BOLD, MONO, SANS};
-use crate::theme::{mix, Rgb};
+use crate::theme::{mix, Rgb, Theme};
 use crate::{ease_out, H, W};
 
 pub const HEADER_H: f32 = 48.0;
@@ -16,8 +16,14 @@ pub const HEADER_H: f32 = 48.0;
 pub const CONTENT: [f32; 4] = [14.0, 58.0, 772.0, 408.0];
 pub const GAP: f32 = 10.0;
 
+/// Widgets that keep their own content clear of the knob get their whole cell.
+fn keepout_aware(kind: &str) -> bool {
+    matches!(kind, "nowplaying" | "menu" | "list")
+}
+
 /// Grid placement: (widget index, [x, y, w, h]). Explicit `at` first-come, others auto-flow.
-pub fn layout(s: &Screen) -> Vec<(usize, [f32; 4])> {
+/// Cells that would reach under the keep-out circle (the knob) are narrowed to clear it.
+pub fn layout(s: &Screen, t: &Theme) -> Vec<(usize, [f32; 4])> {
     let cols = s.cols.max(1) as usize;
     let rows = s.rows.max(1) as usize;
     let [x0, y0, w, h] = CONTENT;
@@ -45,15 +51,19 @@ pub fn layout(s: &Screen) -> Vec<(usize, [f32; 4])> {
                 occ[rr * cols + cc] = true;
             }
         }
-        out.push((
-            i,
-            [
-                x0 + c as f32 * (cw + GAP),
-                y0 + r as f32 * (ch + GAP),
-                cw * sw as f32 + GAP * (sw - 1) as f32,
-                ch * sh as f32 + GAP * (sh - 1) as f32,
-            ],
-        ));
+        let mut rect = [
+            x0 + c as f32 * (cw + GAP),
+            y0 + r as f32 * (ch + GAP),
+            cw * sw as f32 + GAP * (sw - 1) as f32,
+            ch * sh as f32 + GAP * (sh - 1) as f32,
+        ];
+        if !keepout_aware(&wd.kind) {
+            let lim = t.right_limit(rect[1], rect[1] + rect[3]);
+            if rect[0] + rect[2] > lim {
+                rect[2] = (lim - rect[0]).max(48.0);
+            }
+        }
+        out.push((i, rect));
     }
     out
 }
@@ -65,51 +75,10 @@ pub fn request_buttons(n: usize) -> Vec<[f32; 4]> {
     (0..n).map(|i| [x0 + i as f32 * (bw + gap), y0, bw, h]).collect()
 }
 
-/// Transport hit zones inside a `nowplaying` widget rect: [prev, toggle, next].
-pub fn transport_zones(r: [f32; 4]) -> [[f32; 4]; 3] {
-    let [x, y, wd, ht] = r;
-    let art = (ht - 44.0).min(wd * 0.46);
-    let ay = y + (ht - art) / 2.0;
-    let tx = x + 22.0 + art + 30.0;
-    let cy = ay + art - 96.0;
-    let s = 60.0;
-    [[tx - 8.0, cy - s / 2.0, s, s], [tx + 66.0, cy - s / 2.0, s, s], [tx + 140.0, cy - s / 2.0, s, s]]
-}
-
-/// Transport hit zones for the retro player: [prev, toggle(play/pause), next].
-pub fn retro_zones(r: [f32; 4]) -> [[f32; 4]; 3] {
-    let [x, y, wd, ht] = r;
-    let u = (wd / 256.0).min(ht / 106.0).floor().max(1.0);
-    let ox = (x + (wd - 256.0 * u) / 2.0).floor();
-    let oy = (y + (ht - 104.0 * u) / 2.0).floor();
-    let b = |i: f32| [ox + (4.0 + i * 20.0) * u, oy + 84.0 * u, 18.0 * u, 15.0 * u];
-    let play = b(1.0);
-    [b(0.0), [play[0], play[1], 38.0 * u, play[3]], b(4.0)]
-}
-
 fn tri(pm: &mut Pixmap, pts: [(f32, f32); 3], c: Rgb) {
     if let Some(p) = polyline(&[pts[0], pts[1], pts[2], pts[0]]) {
         fill(pm, &p, c, 255);
     }
-}
-
-fn transport(pm: &mut Pixmap, r: [f32; 4], playing: bool, fg: Rgb, accent: Rgb, ink: Rgb) {
-    let z = transport_zones(r);
-    let c = |i: usize| (z[i][0] + z[i][2] / 2.0, z[i][1] + z[i][3] / 2.0);
-    let (px, py) = c(0);
-    rect(pm, px - 11.0, py - 9.0, 3.0, 18.0, fg, 255);
-    tri(pm, [(px + 10.0, py - 9.0), (px + 10.0, py + 9.0), (px - 6.0, py)], fg);
-    let (cx, cy) = c(1);
-    circle(pm, cx, cy, 26.0, accent, 255);
-    if playing {
-        fill_rrect(pm, cx - 9.0, cy - 10.0, 6.0, 20.0, 2.0, ink, 255);
-        fill_rrect(pm, cx + 3.0, cy - 10.0, 6.0, 20.0, 2.0, ink, 255);
-    } else {
-        tri(pm, [(cx - 7.0, cy - 12.0), (cx - 7.0, cy + 12.0), (cx + 12.0, cy)], ink);
-    }
-    let (nx, ny) = c(2);
-    tri(pm, [(nx - 10.0, ny - 9.0), (nx - 10.0, ny + 9.0), (nx + 6.0, ny)], fg);
-    rect(pm, nx + 8.0, ny - 9.0, 3.0, 18.0, fg, 255);
 }
 
 fn fmt_time(s: f32) -> String {
@@ -159,6 +128,7 @@ impl Renderer {
         }
         toast(&mut self.fonts, ui, pm, now);
         flash(&mut self.fonts, ui, pm, now);
+        voice(&mut self.fonts, ui, pm, now);
         if let Some((x, y)) = ui.touch {
             circle(pm, x, y, 24.0, t.accent, 70);
             if let Some(p) = tiny_skia::PathBuilder::from_circle(x, y, 24.0) {
@@ -178,7 +148,8 @@ fn header(f: &mut Fonts, ui: &Ui, pm: &mut Pixmap, now: Instant) {
     let title = f.fit(BOLD, 18.0, title.as_deref().unwrap_or("perch"), 380.0);
     f.draw(pm, BOLD, 18.0, &title, 36.0, 31.0, t.text);
 
-    let mut right = W as f32 - 18.0;
+    // the clock and pager dots stop where the knob starts
+    let mut right = t.right_limit(10.0, 38.0).min(W as f32 - 18.0);
     if let Some(c) = ui.clock_hm(now) {
         let w = f.width(SANS, 18.0, &c);
         f.draw(pm, SANS, 18.0, &c, right - w, 31.0, t.text);
@@ -230,18 +201,20 @@ fn request_modal(f: &mut Fonts, ui: &Ui, pm: &mut Pixmap, now: Instant) {
     let pulse = 0.5 + 0.5 * (secs * 3.2).sin();
     let accent = t.tone_or(&p.req.tone, t.accent);
 
-    fill_rrect(pm, 18.0, 60.0 + off, 764.0, 308.0, 18.0, t.surface, 255);
-    stroke_rrect(pm, 18.0, 60.0 + off, 764.0, 308.0, 18.0, accent, (50.0 + 170.0 * pulse) as u8, 2.0);
+    let cw = t.right_limit(60.0, 368.0).min(782.0) - 18.0;
+    let inner = cw - 48.0;
+    fill_rrect(pm, 18.0, 60.0 + off, cw, 308.0, 18.0, t.surface, 255);
+    stroke_rrect(pm, 18.0, 60.0 + off, cw, 308.0, 18.0, accent, (50.0 + 170.0 * pulse) as u8, 2.0);
     let src = if p.req.source.is_empty() { "AGENT".to_string() } else { p.req.source.to_uppercase() };
-    let src = f.fit(BOLD, 14.0, &src, 600.0);
+    let src = f.fit(BOLD, 14.0, &src, inner - 100.0);
     f.draw(pm, BOLD, 14.0, &src, 42.0, 94.0 + off, accent);
     if ui.requests.len() > 1 {
-        f.right(pm, SANS, 14.0, &format!("1 of {}", ui.requests.len()), 758.0, 94.0 + off, t.dim);
+        f.right(pm, SANS, 14.0, &format!("1 of {}", ui.requests.len()), 42.0 + inner, 94.0 + off, t.dim);
     }
-    let title = f.fit(BOLD, 30.0, &p.req.title, 716.0);
+    let title = f.fit(BOLD, 30.0, &p.req.title, inner);
     f.draw(pm, BOLD, 30.0, &title, 42.0, 138.0 + off, t.text);
     let mut y = 180.0 + off;
-    for line in f.wrap(MONO, 17.0, &p.req.detail, 716.0).iter().take(6) {
+    for line in f.wrap(MONO, 17.0, &p.req.detail, inner).iter().take(6) {
         f.draw(pm, MONO, 17.0, line, 42.0, y, mix(t.dim, t.text, 0.4));
         y += 26.0;
     }
@@ -300,14 +273,14 @@ fn flash(f: &mut Fonts, ui: &Ui, pm: &mut Pixmap, now: Instant) {
 // ---------------------------------------------------------------- widgets
 
 fn draw_screen(f: &mut Fonts, ui: &Ui, s: &Screen, pm: &mut Pixmap, now: Instant) {
-    for (i, r) in layout(s) {
+    for (i, r) in layout(s, &ui.theme) {
         widget(f, ui, &s.id, &s.widgets[i], r, pm, now);
     }
 }
 
 fn widget(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, r: [f32; 4], pm: &mut Pixmap, now: Instant) {
     let t = &ui.theme;
-    if !matches!(w.kind.as_str(), "nowplaying" | "image") {
+    if !matches!(w.kind.as_str(), "nowplaying" | "image" | "menu") {
         fill_rrect(pm, r[0], r[1], r[2], r[3], t.radius, t.surface, 255);
     }
     match w.kind.as_str() {
@@ -319,6 +292,7 @@ fn widget(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, r: [f32; 4], pm: &mut P
         "text" => text_w(f, ui, w, r, pm),
         "clock" => clock_w(f, ui, w, r, pm, now),
         "image" => image_w(f, ui, w, r, pm),
+        "menu" => menu(f, ui, sid, w, r, pm),
         "nowplaying" if w.style == "retro" => crate::retro::draw(f, ui, sid, w, r, pm, now),
         "nowplaying" => nowplaying(f, ui, sid, w, r, pm, now),
         _ => stat(f, ui, w, r, pm),
@@ -474,11 +448,13 @@ fn list(f: &mut Fonts, ui: &Ui, w: &Widget, r: [f32; 4], pm: &mut Pixmap) {
             circle(pm, lx + 4.0, ry - 5.0, 4.0, t.tone_or(&it.tone, t.dim), 255);
             lx += 16.0;
         }
+        // each row stops short of the knob on its own, so rows below it get the full width
+        let right = (x + wd - 16.0).min(t.right_limit(ry - 15.0, ry + 5.0));
         let vw = if it.value.is_empty() { 0.0 } else { f.width(MONO, 14.0, &it.value) };
         if vw > 0.0 {
-            f.draw(pm, MONO, 14.0, &it.value, x + wd - 16.0 - vw, ry, t.dim);
+            f.draw(pm, MONO, 14.0, &it.value, right - vw, ry, t.dim);
         }
-        let s = f.fit(SANS, 15.0, &it.label, x + wd - 16.0 - vw - 10.0 - lx);
+        let s = f.fit(SANS, 15.0, &it.label, right - vw - 10.0 - lx);
         f.draw(pm, SANS, 15.0, &s, lx, ry, t.text);
         ry += 26.0;
     }
@@ -521,11 +497,121 @@ fn image_w(f: &mut Fonts, ui: &Ui, w: &Widget, r: [f32; 4], pm: &mut Pixmap) {
     }
 }
 
+// ---------------------------------------------------------------- media card
+
+/// Geometry of the modern media card, shared by drawing and hit-testing so they never drift.
+struct NpGeom {
+    art: [f32; 4],
+    /// Pill buttons under the artwork ("library", "style").
+    under: Vec<(&'static str, [f32; 4])>,
+    tx: f32,
+    seek: [f32; 4],
+    /// Transport row: shuffle?, prev, toggle, next, repeat?
+    row: Vec<(&'static str, [f32; 4])>,
+}
+
+fn np_geom(w: &Widget, r: [f32; 4]) -> NpGeom {
+    let [x, y, wd, ht] = r;
+    let pad = 20.0;
+    let has = |c: &str| w.controls.iter().any(|x| x == c);
+    let unders: Vec<&'static str> = ["library", "style"].into_iter().filter(|c| has(c)).collect();
+    let under_h = if unders.is_empty() { 0.0 } else { 76.0 };
+    let a = (ht - 2.0 * pad - under_h).min(wd * 0.4).max(80.0);
+    let (ax, ay) = (x + pad, y + pad);
+    let mut under = Vec::new();
+    if !unders.is_empty() {
+        let n = unders.len() as f32;
+        let bw = (a - 12.0 * (n - 1.0)) / n;
+        for (i, c) in unders.iter().enumerate() {
+            under.push((*c, [ax + i as f32 * (bw + 12.0), ay + a + 12.0, bw, under_h - 12.0]));
+        }
+    }
+    let tx = ax + a + 28.0;
+    let right = x + wd - pad;
+    // Transport sits along the bottom: big targets, and clear of the knob in the top-right.
+    let cy = y + ht - pad - 44.0;
+    let seek = [tx, cy - 96.0, right - tx, 6.0];
+    let mut items: Vec<(&'static str, f32)> = Vec::new();
+    if has("shuffle") {
+        items.push(("shuffle", 64.0));
+    }
+    items.extend([("prev", 76.0), ("toggle", 96.0), ("next", 76.0)]);
+    if has("repeat") {
+        items.push(("repeat", 64.0));
+    }
+    let total: f32 = items.iter().map(|i| i.1).sum();
+    let gap = ((right - tx - total) / (items.len() as f32 - 1.0)).clamp(4.0, 40.0);
+    let used = total + gap * (items.len() as f32 - 1.0);
+    let mut bx = tx + ((right - tx) - used) / 2.0;
+    let mut row = Vec::new();
+    for (name, bw) in items {
+        row.push((name, [bx, cy - 44.0, bw, 88.0]));
+        bx += bw + gap;
+    }
+    NpGeom { art: [ax, ay, a, a], under, tx, seek, row }
+}
+
+/// Tap zones of a modern media card. "seek" reports the tapped fraction (0..1000).
+pub fn np_zones(w: &Widget, r: [f32; 4]) -> Vec<(&'static str, [f32; 4])> {
+    let g = np_geom(w, r);
+    let mut z = g.row.clone();
+    z.extend(g.under.iter().cloned());
+    if w.max.unwrap_or(0.0) > 0.0 {
+        z.push(("seek", [g.seek[0], g.seek[1] - 18.0, g.seek[2], 42.0]));
+    }
+    z
+}
+
+fn shuffle_icon(pm: &mut Pixmap, cx: f32, cy: f32, state: &str, on: Rgb, off: Rgb) {
+    let active = matches!(state, "on" | "smart");
+    let c = if active { on } else { off };
+    if active {
+        circle(pm, cx, cy, 30.0, on, 46);
+    }
+    for (a, b) in [(-9.0, 9.0), (9.0, -9.0)] {
+        if let Some(p) = polyline(&[(cx - 17.0, cy + a), (cx - 7.0, cy + a), (cx + 5.0, cy + b), (cx + 12.0, cy + b)]) {
+            stroke(pm, &p, c, 255, 3.0, false);
+        }
+        tri(pm, [(cx + 11.0, cy + b - 6.5), (cx + 11.0, cy + b + 6.5), (cx + 19.0, cy + b)], c);
+    }
+    if active {
+        circle(pm, cx, cy + 26.0, 3.0, c, 255);
+    }
+    if state == "smart" {
+        // four-point sparkle
+        let (sx, sy) = (cx + 20.0, cy - 20.0);
+        tri(pm, [(sx, sy - 7.0), (sx - 2.0, sy), (sx + 2.0, sy)], c);
+        tri(pm, [(sx, sy + 7.0), (sx - 2.0, sy), (sx + 2.0, sy)], c);
+        tri(pm, [(sx - 7.0, sy), (sx, sy - 2.0), (sx, sy + 2.0)], c);
+        tri(pm, [(sx + 7.0, sy), (sx, sy - 2.0), (sx, sy + 2.0)], c);
+    }
+}
+
+fn repeat_icon(f: &mut Fonts, pm: &mut Pixmap, cx: f32, cy: f32, state: &str, on: Rgb, off: Rgb, ink: Rgb) {
+    let active = matches!(state, "one" | "all");
+    let c = if active { on } else { off };
+    if active {
+        circle(pm, cx, cy, 30.0, on, 46);
+    }
+    stroke_rrect(pm, cx - 16.0, cy - 10.0, 32.0, 20.0, 8.0, c, 255, 3.0);
+    tri(pm, [(cx - 2.0, cy - 16.0), (cx - 2.0, cy - 4.0), (cx + 7.0, cy - 10.0)], c);
+    tri(pm, [(cx + 2.0, cy + 4.0), (cx + 2.0, cy + 16.0), (cx - 7.0, cy + 10.0)], c);
+    if state == "one" {
+        circle(pm, cx + 17.0, cy - 13.0, 9.0, c, 255);
+        f.centered(pm, BOLD, 12.0, "1", cx + 17.0, cy - 8.5, ink);
+    }
+    if active {
+        circle(pm, cx, cy + 26.0, 3.0, c, 255);
+    }
+}
+
 /// The media card: artwork with an ambient glow in its dominant colour, marquee title,
-/// equaliser, self-advancing progress, and a volume overlay when `level` changes.
+/// equaliser, self-advancing progress, a volume overlay when `level` changes, and
+/// finger-sized controls along the bottom.
 fn nowplaying(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, r: [f32; 4], pm: &mut Pixmap, now: Instant) {
     let t = &ui.theme;
     let [x, y, wd, ht] = r;
+    let g = np_geom(w, r);
     let img = ui.images.get(&w.image);
     let dom: Rgb = img.map(|i| i.dominant).unwrap_or(t.accent);
     let playing = w.playing == Some(true);
@@ -534,8 +620,7 @@ fn nowplaying(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, r: [f32; 4], pm: &m
     fill_rrect(pm, x, y, wd, ht, t.radius + 4.0, mix(t.surface, dom, 0.12), 255);
 
     // artwork
-    let art = (ht - 44.0).min(wd * 0.46);
-    let (ax, ay) = (x + 22.0, y + (ht - art) / 2.0);
+    let [ax, ay, art, _] = g.art;
     let breathe = if playing { 0.75 + 0.25 * (secs * 1.8).sin() } else { 0.35 };
     glow(pm, ax, ay, art, art, 20.0, dom, breathe);
     match img {
@@ -546,60 +631,119 @@ fn nowplaying(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, r: [f32; 4], pm: &m
         }
     }
 
-    // text column
-    let tx = ax + art + 30.0;
-    let tw = x + wd - 26.0 - tx;
+    // text column; every line stops short of the knob
+    let tx = g.tx;
+    let edge = x + wd - 20.0;
+    let lim = |y0: f32, y1: f32| t.right_limit(y0, y1).min(edge) - tx;
+    let ly = ay + 26.0;
     let mut lx = tx;
     if !w.label.is_empty() {
-        let s = f.fit(BOLD, 13.0, &w.label.to_uppercase(), tw - 60.0);
-        lx += f.draw(pm, BOLD, 13.0, &s, tx, ay + 22.0, dom) + 12.0;
+        let s = f.fit(BOLD, 14.0, &w.label.to_uppercase(), lim(ly - 14.0, ly + 2.0) - 70.0);
+        lx += f.draw(pm, BOLD, 14.0, &s, tx, ly, dom) + 12.0;
     }
     if playing {
         for i in 0..4 {
             let h = 4.0 + 12.0 * (secs * (5.0 + i as f32 * 1.7) + i as f32 * 1.3).sin().abs();
-            fill_rrect(pm, lx + i as f32 * 6.0, ay + 22.0 - h, 4.0, h, 1.5, dom, 255);
+            fill_rrect(pm, lx + i as f32 * 6.0, ly - h, 4.0, h, 1.5, dom, 255);
         }
     } else if !w.text.is_empty() {
-        f.draw(pm, BOLD, 11.0, "PAUSED", lx, ay + 21.0, t.faint);
+        f.draw(pm, BOLD, 12.0, "PAUSED", lx, ly - 1.0, t.faint);
     }
 
     let title = if w.text.is_empty() { "Nothing playing" } else { w.text.as_str() };
-    let tsize = 34.0;
+    let (tsize, ty) = (40.0, ay + 82.0);
+    let tw = lim(ty - 32.0, ty + 10.0);
     let tlen = f.width(BOLD, tsize, title);
-    let clip = (tx as i32, (ay + 30.0) as i32, (tx + tw) as i32, (ay + 84.0) as i32);
+    let clip = (tx as i32, (ty - 40.0) as i32, (tx + tw) as i32, (ty + 12.0) as i32);
     if tlen > tw && playing {
         let span = tlen + 64.0;
         let off = ((secs - 2.0).max(0.0) * 36.0) % span;
-        f.draw_ex(pm, BOLD, tsize, title, tx - off, ay + 72.0, t.text, 255, clip);
-        f.draw_ex(pm, BOLD, tsize, title, tx - off + span, ay + 72.0, t.text, 255, clip);
+        f.draw_ex(pm, BOLD, tsize, title, tx - off, ty, t.text, 255, clip);
+        f.draw_ex(pm, BOLD, tsize, title, tx - off + span, ty, t.text, 255, clip);
     } else {
         let s = f.fit(BOLD, tsize, title, tw);
-        f.draw(pm, BOLD, tsize, &s, tx, ay + 72.0, t.text);
+        f.draw(pm, BOLD, tsize, &s, tx, ty, t.text);
     }
     if !w.sub.is_empty() {
-        let s = f.fit(SANS, 23.0, &w.sub, tw);
-        f.draw(pm, SANS, 23.0, &s, tx, ay + 110.0, mix(t.dim, t.text, 0.35));
+        let sy = ay + 122.0;
+        let s = f.fit(SANS, 25.0, &w.sub, lim(sy - 20.0, sy + 6.0));
+        f.draw(pm, SANS, 25.0, &s, tx, sy, mix(t.dim, t.text, 0.35));
     }
     if let Some(it) = w.items.first() {
-        let s = f.fit(SANS, 16.0, &it.label, tw);
-        f.draw(pm, SANS, 16.0, &s, tx, ay + 138.0, t.dim);
-    }
-
-    if !w.text.is_empty() {
-        transport(pm, r, playing, mix(t.dim, t.text, 0.5), dom, t.bg);
+        let sy = ay + 154.0;
+        let s = f.fit(SANS, 18.0, &it.label, lim(sy - 15.0, sy + 5.0));
+        f.draw(pm, SANS, 18.0, &s, tx, sy, t.dim);
     }
 
     // progress
     let dur = w.max.unwrap_or(0.0);
     if dur > 0.0 {
+        let [px, py, pw, _] = g.seek;
         let pos = ui.media_position(sid, w, now);
         let frac = (pos / dur).clamp(0.0, 1.0);
-        let py = ay + art - 34.0;
-        fill_rrect(pm, tx, py, tw, 6.0, 3.0, mix(t.raised, dom, 0.15), 255);
-        fill_rrect(pm, tx, py, (tw * frac).max(6.0), 6.0, 3.0, dom, 255);
-        circle(pm, tx + tw * frac, py + 3.0, if playing { 7.0 } else { 5.0 }, t.text, 255);
-        f.draw(pm, MONO, 13.0, &fmt_time(pos), tx, py + 28.0, t.dim);
-        f.right(pm, MONO, 13.0, &format!("-{}", fmt_time(dur - pos)), tx + tw, py + 28.0, t.dim);
+        fill_rrect(pm, px, py, pw, 6.0, 3.0, mix(t.raised, dom, 0.15), 255);
+        fill_rrect(pm, px, py, (pw * frac).max(6.0), 6.0, 3.0, dom, 255);
+        circle(pm, px + pw * frac, py + 3.0, if playing { 8.0 } else { 6.0 }, t.text, 255);
+        f.draw(pm, MONO, 14.0, &fmt_time(pos), px, py + 30.0, t.dim);
+        f.right(pm, MONO, 14.0, &format!("-{}", fmt_time(dur - pos)), px + pw, py + 30.0, t.dim);
+    }
+
+    // transport row
+    let fg = mix(t.dim, t.text, 0.6);
+    let live = !w.text.is_empty();
+    for (name, z) in &g.row {
+        let (cx, cy) = (z[0] + z[2] / 2.0, z[1] + z[3] / 2.0);
+        let c = if live { fg } else { t.faint };
+        match *name {
+            "prev" => {
+                rect(pm, cx - 15.0, cy - 13.0, 4.0, 26.0, c, 255);
+                tri(pm, [(cx + 14.0, cy - 13.0), (cx + 14.0, cy + 13.0), (cx - 9.0, cy)], c);
+            }
+            "next" => {
+                tri(pm, [(cx - 14.0, cy - 13.0), (cx - 14.0, cy + 13.0), (cx + 9.0, cy)], c);
+                rect(pm, cx + 11.0, cy - 13.0, 4.0, 26.0, c, 255);
+            }
+            "toggle" => {
+                circle(pm, cx, cy, 42.0, if live { dom } else { t.raised }, 255);
+                let ink = if live { t.bg } else { t.faint };
+                if playing {
+                    fill_rrect(pm, cx - 12.0, cy - 15.0, 9.0, 30.0, 2.5, ink, 255);
+                    fill_rrect(pm, cx + 3.0, cy - 15.0, 9.0, 30.0, 2.5, ink, 255);
+                } else {
+                    tri(pm, [(cx - 10.0, cy - 17.0), (cx - 10.0, cy + 17.0), (cx + 17.0, cy)], ink);
+                }
+            }
+            "shuffle" => shuffle_icon(pm, cx, cy, &w.shuffle, mix(dom, t.text, 0.25), c),
+            "repeat" => repeat_icon(f, pm, cx, cy, &w.repeat, mix(dom, t.text, 0.25), c, t.bg),
+            _ => {}
+        }
+    }
+
+    // pill buttons under the art
+    for (name, z) in &g.under {
+        fill_rrect(pm, z[0], z[1], z[2], z[3], 16.0, mix(t.raised, dom, 0.12), 255);
+        let label = match *name {
+            "library" => "Library",
+            _ if w.style == "retro" => "Modern",
+            _ => "Retro",
+        };
+        let lw = f.width(BOLD, 18.0, label);
+        let sx = z[0] + (z[2] - (24.0 + 12.0 + lw)) / 2.0;
+        let cy = z[1] + z[3] / 2.0;
+        if *name == "library" {
+            for k in 0..3 {
+                fill_rrect(pm, sx, cy - 9.0 + k as f32 * 7.5, 22.0, 3.5, 1.5, fg, 255);
+            }
+        } else {
+            for i in 0..3 {
+                for j in 0..3 {
+                    if (i + j) % 2 == 0 {
+                        rect(pm, sx + i as f32 * 8.0, cy - 11.0 + j as f32 * 8.0, 6.0, 6.0, fg, 255);
+                    }
+                }
+            }
+        }
+        f.draw(pm, BOLD, 18.0, label, sx + 36.0, cy + 6.5, t.text);
     }
 
     // volume overlay
@@ -617,6 +761,158 @@ fn nowplaying(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, r: [f32; 4], pm: &m
             let s = format!("{:.0}", level.clamp(0.0, 1.0) * 100.0);
             let sw = f.width(BOLD, 34.0, &s);
             f.draw_ex(pm, BOLD, 34.0, &s, cx - sw / 2.0, cy + 12.0, t.text, (a * 255.0) as u8, (0, 0, W as i32, H as i32));
+        }
+    }
+}
+
+// ---------------------------------------------------------------- menu
+
+/// Geometry of a `menu` widget: tab pills, list area, row height, rows that fit.
+pub struct MenuGeom {
+    pub tabs: Vec<[f32; 4]>,
+    pub list: [f32; 4],
+    pub row_h: f32,
+    pub visible: usize,
+}
+
+pub fn menu_geom(t: &Theme, w: &Widget, r: [f32; 4]) -> MenuGeom {
+    let [x, y, wd, ht] = r;
+    let mut tabs = Vec::new();
+    let mut top = y;
+    if !w.tabs.is_empty() {
+        let th = 54.0;
+        let right = t.right_limit(y, y + th).min(x + wd);
+        let n = w.tabs.len() as f32;
+        let gap = 8.0;
+        let tw = (right - x - gap * (n - 1.0)) / n;
+        for i in 0..w.tabs.len() {
+            tabs.push([x + i as f32 * (tw + gap), y, tw, th]);
+        }
+        top = y + th + 10.0;
+    }
+    let row_h = 66.0;
+    let list = [x, top, wd, y + ht - top];
+    let visible = ((list[3] + 6.0) / row_h).floor().max(1.0) as usize;
+    MenuGeom { tabs, list, row_h, visible }
+}
+
+/// First visible row so that `sel` stays on screen.
+pub fn menu_top(sel: usize, top: usize, visible: usize, n: usize) -> usize {
+    let mut top = top.min(sel);
+    if sel >= top + visible {
+        top = sel + 1 - visible;
+    }
+    top.min(n.saturating_sub(visible))
+}
+
+fn menu(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, r: [f32; 4], pm: &mut Pixmap) {
+    let t = &ui.theme;
+    let g = menu_geom(t, w, r);
+    let active = w.tab.unwrap_or(0) as usize;
+    for (i, (z, label)) in g.tabs.iter().zip(&w.tabs).enumerate() {
+        let on = i == active;
+        fill_rrect(pm, z[0], z[1], z[2], z[3], z[3] / 2.0, if on { t.accent } else { t.surface }, 255);
+        let s = f.fit(BOLD, 18.0, label, z[2] - 20.0);
+        f.centered(pm, BOLD, 18.0, &s, z[0] + z[2] / 2.0, z[1] + z[3] / 2.0 + 6.5, if on { t.bg } else { t.dim });
+    }
+    let n = w.items.len();
+    let [lx0, ly0, lw0, lh0] = g.list;
+    if n == 0 {
+        let msg = if w.text.is_empty() { "Nothing here" } else { w.text.as_str() };
+        f.centered(pm, SANS, 20.0, msg, lx0 + lw0 / 2.0, ly0 + lh0 / 2.0, t.dim);
+        return;
+    }
+    let st = ui.menu_state(sid, w);
+    let sel = st.sel.min(n - 1);
+    let top = menu_top(sel, st.top, g.visible, n);
+    for i in top..(top + g.visible).min(n) {
+        let it = &w.items[i];
+        let ry = ly0 + (i - top) as f32 * g.row_h;
+        let rh = g.row_h - 6.0;
+        let rw = t.right_limit(ry, ry + rh).min(lx0 + lw0) - lx0;
+        let selected = i == sel;
+        fill_rrect(pm, lx0, ry, rw, rh, 14.0, if selected { mix(t.surface, t.accent, 0.24) } else { t.surface }, 255);
+        if selected {
+            fill_rrect(pm, lx0, ry + 12.0, 5.0, rh - 24.0, 2.5, t.accent, 255);
+        }
+        let mut tx = lx0 + 22.0;
+        if !it.tone.is_empty() {
+            circle(pm, tx + 5.0, ry + rh / 2.0, 5.0, t.tone_or(&it.tone, t.dim), 255);
+            tx += 20.0;
+        }
+        let vw = if it.value.is_empty() { 0.0 } else { f.width(MONO, 15.0, &it.value) + 16.0 };
+        if vw > 0.0 {
+            f.right(pm, MONO, 15.0, &it.value, lx0 + rw - 18.0, ry + rh / 2.0 + 5.0, t.dim);
+        }
+        let avail = lx0 + rw - 18.0 - vw - tx;
+        let s = f.fit(BOLD, 20.0, &it.label, avail);
+        if it.sub.is_empty() {
+            f.draw(pm, BOLD, 20.0, &s, tx, ry + rh / 2.0 + 7.0, t.text);
+        } else {
+            f.draw(pm, BOLD, 20.0, &s, tx, ry + 27.0, t.text);
+            let sub = f.fit(SANS, 15.0, &it.sub, avail);
+            f.draw(pm, SANS, 15.0, &sub, tx, ry + 49.0, t.dim);
+        }
+    }
+    if n > g.visible {
+        // scroll thumb in the right margin
+        let track = lh0 - 6.0;
+        let th = (track * g.visible as f32 / n as f32).max(24.0);
+        let ty = ly0 + (track - th) * top as f32 / (n - g.visible) as f32;
+        fill_rrect(pm, W as f32 - 9.0, ly0, 4.0, track, 2.0, t.raised, 255);
+        fill_rrect(pm, W as f32 - 9.0, ty, 4.0, th, 2.0, t.dim, 255);
+    }
+}
+
+// ---------------------------------------------------------------- voice
+
+fn mic_glyph(pm: &mut Pixmap, cx: f32, cy: f32, c: Rgb) {
+    fill_rrect(pm, cx - 11.0, cy - 30.0, 22.0, 38.0, 11.0, c, 255);
+    if let Some(p) = arc_path(cx, cy - 6.0, 21.0, 0.0, 180.0) {
+        stroke(pm, &p, c, 255, 4.0, true);
+    }
+    rect(pm, cx - 2.0, cy + 15.0, 4.0, 11.0, c, 255);
+    fill_rrect(pm, cx - 12.0, cy + 25.0, 24.0, 4.0, 2.0, c, 255);
+}
+
+fn voice(f: &mut Fonts, ui: &Ui, pm: &mut Pixmap, now: Instant) {
+    let t = &ui.theme;
+    let Some(v) = &ui.voice else { return };
+    let secs = now.saturating_duration_since(ui.started).as_secs_f32();
+    let (cx, cy) = (W as f32 / 2.0, 236.0);
+    match v {
+        VoiceUi::Listening { at, level } => {
+            let e = ease_out(now.saturating_duration_since(*at).as_secs_f32() / 0.2);
+            rect(pm, 0.0, HEADER_H, W as f32, H as f32 - HEADER_H, t.bg, (e * 225.0) as u8);
+            let lvl = level.clamp(0.0, 1.0);
+            circle(pm, cx, cy, 70.0 + lvl * 46.0, t.accent, 40);
+            circle(pm, cx, cy, 70.0 + lvl * 24.0, t.accent, 70);
+            circle(pm, cx, cy, 62.0, t.accent, 255);
+            mic_glyph(pm, cx, cy + 2.0, t.bg);
+            f.centered(pm, BOLD, 28.0, "Listening…", cx, cy + 140.0, t.text);
+            f.centered(pm, SANS, 17.0, "Let go of Back to send", cx, cy + 172.0, t.dim);
+        }
+        VoiceUi::Thinking { .. } => {
+            rect(pm, 0.0, HEADER_H, W as f32, H as f32 - HEADER_H, t.bg, 225);
+            circle(pm, cx, cy, 62.0, t.raised, 255);
+            mic_glyph(pm, cx, cy + 2.0, t.dim);
+            if let Some(p) = arc_path(cx, cy, 80.0, secs * 360.0, 100.0) {
+                stroke(pm, &p, t.accent, 255, 6.0, true);
+            }
+            f.centered(pm, BOLD, 26.0, "Working it out…", cx, cy + 140.0, t.text);
+        }
+        VoiceUi::Heard { text, error, at } => {
+            let age = now.saturating_duration_since(*at).as_secs_f32();
+            let a = ((3.6 - age) / 0.4).clamp(0.0, 1.0);
+            let col = if *error { t.err } else { t.accent };
+            let s = if *error { text.clone() } else { format!("“{text}”") };
+            let s = f.fit(BOLD, 24.0, &s, 540.0);
+            let bw = f.width(BOLD, 24.0, &s) + 96.0;
+            // bottom of the screen, or the top while a request's buttons are showing
+            let (bx, by) = (cx - bw / 2.0, if ui.requests.is_empty() { 382.0 } else { 62.0 });
+            fill_rrect(pm, bx, by, bw, 64.0, 32.0, t.raised, (a * 250.0) as u8);
+            circle(pm, bx + 34.0, by + 32.0, 18.0, col, (a * 255.0) as u8);
+            f.draw_ex(pm, BOLD, 24.0, &s, bx + 64.0, by + 41.0, t.text, (a * 255.0) as u8, (0, 0, W as i32, H as i32));
         }
     }
 }

@@ -19,8 +19,8 @@ image under the source's name (`screen.set {"id":"main"}` from module `sysmon` b
 | type | direction | fields |
 |---|---|---|
 | `hello` | any | `v`, `role` (hub/device/module/client), `name`, `epoch` (s), `tz_offset_min` |
-| `theme` | → device | any of `bg surface raised line text dim faint accent ok warn err` (`#rrggbb`), `radius` |
-| `screen.set` | → device | `id`, `title`, `cols` (3), `rows` (2), `knob` (`nav`/`capture`), `widgets[]` |
+| `theme` | → device | any of `bg surface raised line text dim faint accent ok warn err` (`#rrggbb`), `radius`, `keepout` `[cx, cy, r]` |
+| `screen.set` | → device | `id`, `title`, `cols` (3), `rows` (2), `knob` (`nav`/`capture`), `hidden`, `widgets[]` |
 | `screen.patch` | → device | `screen`, optional `title`, `widgets[]` (partial objects, matched by `id`) |
 | `screen.remove` | → device | `id` |
 | `screen.order` | hub → device | `order[]`, `presets[]` (4 screen ids for the preset buttons) |
@@ -30,7 +30,9 @@ image under the source's name (`screen.set {"id":"main"}` from module `sysmon` b
 | `cancel` | → device | `id` |
 | `notify` | → device | `title`, `detail`, `tone`, `ttl_s` (5) |
 | `decision` | device → requester | `id`, `choice`, `index`, `via` (knob/button N/back/touch) |
-| `input` | device → screen owner | `screen`, `kind` (knob/press/back/preset/tap), `widget`, `value` |
+| `input` | device → screen owner | `screen`, `kind` (knob/press/back/preset/tap/select/tab), `widget`, `value` |
+| `audio` | device → hub | push-to-talk: `stream`, `seq`, `rate` (16000), `pcm` (base64 mono S16LE, 100 ms), `end`, `screen` |
+| `voice` | hub → device, hub → module | `stream`, `screen`, `text` or `error` |
 | `visible` | device → all | `screen` |
 | `ping` / `pong` | any | `pong.pending` |
 | `screenshot` | → device | saves `/tmp/perch-shot.png` on the device |
@@ -49,10 +51,11 @@ Common: `id` (required), `kind`, `label` (small caps heading), `tone`
 | `spark` | `values[]` sparkline (scaled to `max` or the series max), `text`, `sub` |
 | `bars` | `values[]` vertical bars 0..`max` (per-core CPU etc.), `text`, `sub` |
 | `list` | `items[]` of `{label, value, tone}`; a tone draws a status dot |
+| `menu` | touch/knob list: `items[]` of `{label, sub, value, tone}`, `tabs[]` + `tab`, `sel`; `text` is the empty-state message |
 | `text` | `text` wrapped paragraph |
 | `clock` | local time from the hub's clock; `sub` overrides the date |
 | `image` | `image` id, cover-fit with rounded corners |
-| `nowplaying` | `text` title, `sub` artist, `items[0].label` album, `label` source, `image` art, `value` position s, `max` duration s, `playing`, `level` volume 0..1; `style`: `""` modern or `"retro"` |
+| `nowplaying` | `text` title, `sub` artist, `items[0].label` album, `label` source, `image` art, `value` position s, `max` duration s, `playing`, `level` volume 0..1; `style`: `""` modern or `"retro"`; `controls[]` (`shuffle` `repeat` `library` `style`), `shuffle` (`off`/`on`/`smart`), `repeat` (`off`/`one`/`all`) |
 
 Animation is the device's job: gauge/bar values ease to new targets, media position advances on
 its own while `playing`, and a changed `level` shows a volume ring. Send state, not frames.
@@ -64,3 +67,25 @@ turns and presses go to its owner as `input`. Back returns to the first screen; 
 to `screen.order.presets` (or arrive as `input kind=preset` when unassigned). Taps report the
 widget id; `nowplaying` reports `<id>#prev`, `<id>#toggle`, `<id>#next` for its transport.
 While a `request` is open it owns every control.
+
+**Taps.** Taps report the widget id. `nowplaying` reports zones as `<id>#<zone>`: `prev`,
+`toggle`, `next`, `shuffle`, `repeat`, `library`, `style` (retro adds `play`, `pause`, `stop`), and
+`seek` / `vol` with `value` = tapped fraction × 1000.
+
+**Menus.** On a screen with a `menu` widget the knob moves the highlight (on the device, no round
+trip), vertical swipes page, and a press or tap sends `kind=select` with the row index; tapping a
+tab sends `kind=tab`. Sending `items`, `tab` or `sel` resets the highlight.
+
+**Hidden screens** (`"hidden": true`) stay out of the pager and swipe rotation. Open one with
+`screen.show`; Back returns to the screen the user came from.
+
+**Push-to-talk.** Holding Back for ~0.5 s records from the Car Thing's microphones and streams
+`audio` to the hub, which transcribes it locally (whisper.cpp) and sends `voice` to the module that
+owns the screen the user was on (or `[voice] fallback`). A short press is still Back.
+
+## Keep-out zone
+
+The Car Thing's knob overlaps the top-right of the panel. The device treats a circle (measured:
+centre `912,148`, radius `176`, plus an 8 px gap) as off-limits: grid cells that would reach under
+it are narrowed, lists and menus stop each row short of it, and the header and dialogs avoid it.
+Override with `theme.keepout` if your unit or viewing angle differs; `[0,0,0]` disables it.
