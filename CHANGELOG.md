@@ -6,6 +6,9 @@ commits that shipped them.
 ## Unreleased
 
 ### Added
+- **Gaming** module: CPU / GPU load, ping, jitter and loss, session time with a stop-at
+  reminder, controller batteries, Discord mute and deafen.
+- A hidden game. It's somewhere in Settings.
 - **Work** module: focus timer with breaks and quiet notifications, your Linear issue (Start /
   Done / open), GitHub Actions runs and review requests via `gh`.
 - Perch for Mac: modules with options (a city, an API key, repos) can be set on the Modules page.

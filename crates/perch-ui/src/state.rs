@@ -82,6 +82,7 @@ pub struct Prefs {
     pub standby_locked: bool,
     pub standby_rotate_min: u32,
     pub standby_faces: Vec<String>,
+    pub game_best: u32,
 }
 
 impl Default for Prefs {
@@ -102,6 +103,7 @@ impl Default for Prefs {
             standby_locked: true,
             standby_rotate_min: 0,
             standby_faces: crate::standby::FACES.iter().map(|f| f.to_string()).collect(),
+            game_best: 0,
         }
     }
 }
@@ -168,6 +170,9 @@ impl Prefs {
         if let Some(v) = s.standby_rotate_min {
             self.standby_rotate_min = v.min(24 * 60);
         }
+        if let Some(v) = s.game_best {
+            self.game_best = self.game_best.max(v);
+        }
         if let Some(v) = &s.standby_faces {
             let f: Vec<String> = v.iter().filter(|x| crate::standby::FACES.contains(&x.as_str())).cloned().collect();
             if !f.is_empty() {
@@ -193,6 +198,7 @@ impl Prefs {
             standby_locked: Some(self.standby_locked),
             standby_rotate_min: Some(self.standby_rotate_min),
             standby_faces: Some(self.standby_faces.clone()),
+            game_best: Some(self.game_best),
         }
     }
 }
@@ -314,6 +320,10 @@ pub struct Ui {
     pub button_sel: HashMap<String, (usize, Instant)>,
     /// A button just pressed (screen, widget, when), for the flash.
     pub pressed: Option<(String, String, Instant)>,
+    /// The hidden game, while it's open.
+    pub game: Option<crate::game::Game>,
+    /// Presses on About in Settings: how many, the last one.
+    pub about_taps: (u32, Instant),
     pub want_sleep: bool,
     seq: u64,
 }
@@ -398,6 +408,8 @@ impl Ui {
             standby: None,
             button_sel: HashMap::new(),
             pressed: None,
+            game: None,
+            about_taps: (0, Instant::now()),
             want_sleep: false,
             seq: 0,
         }
@@ -523,7 +535,7 @@ impl Ui {
             _ if self.note.as_ref().is_some_and(|n| recent(&n.3, NOTE_SHOWN.as_secs_f32())) => return Anim::Active,
             _ => {}
         }
-        if self.pressed.as_ref().is_some_and(|p| recent(&p.2, 0.3)) {
+        if self.pressed.as_ref().is_some_and(|p| recent(&p.2, 0.3)) || self.game.is_some() {
             return Anim::Active;
         }
         if let Some(cur) = &self.current {
@@ -815,6 +827,7 @@ impl Ui {
         if self.standby.is_some() && !self.requests.is_empty() {
             self.standby_stop();
         }
+        self.game_tick(now);
         self.standby_tick(now);
         if self.dnd_until.is_some_and(|t| now >= t) {
             let before = self.prefs.clone();
@@ -876,6 +889,10 @@ impl Ui {
             self.open_radial(now);
             return Vec::new();
         }
+        if id == crate::game::GAME {
+            self.game_open(now);
+            return Vec::new();
+        }
         if !self.screens.contains_key(id) || self.current.as_deref() == Some(id) {
             return Vec::new();
         }
@@ -918,6 +935,9 @@ impl Ui {
             Key::Knob(d) if self.prefs.knob_reverse => Key::Knob(-d),
             k => k,
         };
+        if self.game.is_some() && self.requests.is_empty() && self.game_key(k, now) {
+            return Vec::new();
+        }
         if self.radial.is_some() {
             return self.radial_key(k, now);
         }

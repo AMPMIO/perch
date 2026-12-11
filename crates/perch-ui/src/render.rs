@@ -129,6 +129,12 @@ impl Renderer {
             }
         }
         let t = &ui.theme;
+        if ui.game.is_some() && ui.requests.is_empty() {
+            crate::game::draw(&mut self.fonts, ui, pm, now);
+            flash(&mut self.fonts, ui, pm, now);
+            toast(&mut self.fonts, ui, pm, now);
+            return;
+        }
         if ui.standby.is_some() && ui.requests.is_empty() {
             crate::standby::draw(&mut self.fonts, ui, pm, now);
             toast(&mut self.fonts, ui, pm, now);

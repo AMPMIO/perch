@@ -1,0 +1,9 @@
+{
+  "name": "gaming",
+  "title": "Gaming",
+  "description": "For playing on this Mac: CPU and GPU load, ping with jitter and packet loss, how long you've played with a stop-at reminder, controller and headset batteries, Discord mute and deafen.",
+  "script": "gaming.py",
+  "env": { "PERCH_GAMING_HOST": "", "PERCH_GAMING_STOP": "" },
+  "platform": "macOS",
+  "setup": "Host: your game's server for a true ping (default 1.1.1.1). Stop at: a time like 01:00 for a reminder ten minutes before and at it. Discord buttons press Discord's default shortcuts."
+}

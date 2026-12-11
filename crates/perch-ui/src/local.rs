@@ -386,6 +386,17 @@ impl Ui {
             }
             6 => p.center = !p.center,
             7 => p.knob_reverse = !p.knob_reverse,
+            8 => {
+                // seven presses on About, quickly
+                let (n, at) = self.about_taps;
+                let n = if now.saturating_duration_since(at).as_secs_f32() < 2.0 { n + 1 } else { 1 };
+                self.about_taps = (n, now);
+                if n >= 7 {
+                    self.about_taps = (0, now);
+                    self.game_open(now);
+                }
+                return Vec::new();
+            }
             9 => {
                 self.want_restart = true;
                 self.flash = Some(("Restarting".into(), false, now));

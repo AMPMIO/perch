@@ -534,6 +534,9 @@ pub struct Settings {
     /// Faces in order: clock, album, weather, photos, analog, words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub standby_faces: Option<Vec<String>>,
+    /// Best score in the hidden game.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub game_best: Option<u32>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]

@@ -308,6 +308,13 @@ latest GitHub Actions run of each repo you list (a banner when one breaks) and t
 waiting for your review, both through the `gh` CLI. Its options (a Linear API key, the repos) are
 on the Modules page of Perch for Mac.
 
+## Gaming
+
+A screen for playing on the Mac (`modules/gaming`): CPU and GPU load, ping with jitter and packet
+loss to your game's server, how long you've been playing with a "stop at" reminder, controller
+and headset batteries, and Discord mute / deafen buttons. Frame rates need the game's own data or
+Windows tools, so they wait for perch-hub on Windows.
+
 ## Deck
 
 ![The Deck: buttons for mic, media, a screenshot, the bots](docs/img/deck.png)
@@ -597,8 +604,8 @@ Next, in this order:
   (today's bars are animated, not measured)
 * **Overhaul mode** (later): one fully designed, not editable command-centre look for every
   screen, with heavy animation, inspired by 90s anime mecha interfaces (original art and names)
-* **Gaming mode**: FPS and frame times, temperatures, ping and packet loss, Discord, and live
-  data from games that publish it locally (CS2, Dota 2, League of Legends)
+* **Gaming, part two**: perch-hub on Windows for frame rates (PresentMon), and live game data
+  (Counter-Strike 2, Dota 2, League of Legends local APIs)
 * **An Easter egg game** for the knob: Breakout first, then a tube shooter
 
 Later:
