@@ -54,13 +54,18 @@ you arrange things without touching a file:
   runs): move, resize, hide and rename widgets, change the grid, pick the pager order and the four
   preset buttons. It writes `layouts.json`; the device updates within two seconds
 * **Modules**: switch modules on and off, connect Claude; **Accounts**: connect Spotify; **Voice**: install
-  whisper.cpp and the model, test recognition; **Appearance**: accent colour; **Skins**: drop in
-  classic `.wsz` skins for the retro player
+  whisper.cpp and the model, pick where words go, test recognition; **Notifications**: hub-wide
+  switches, do not disturb, the Notification Center; **Appearance**: accent colour, Car Thing
+  brightness and idle behaviour; **Skins**: drop in classic `.wsz` skins for the retro player
 * A live view of what the Car Thing is showing, and a menu-bar icon
 
 ```sh
 apps/perch-app/build-app.sh      # -> apps/perch-app/src-tauri/target/release/bundle/macos/Perch.app
 ```
+
+`build-app.sh` signs perch-hub with your Developer ID or Apple Development certificate if you
+have one (`scripts/sign-mac.sh`), so the Accessibility permission push-to-talk needs survives
+rebuilds. macOS only notices a new grant when the hub restarts.
 
 Everything it changes is a plain file in `~/.config/perch/` that perch-hub hot-reloads, so the hub
 keeps working with or without the app, and on a homelab box with no app at all.
@@ -197,8 +202,57 @@ perch notify "Backup finished" --tone ok
 ```
 
 `sdk/python/perch_cli.py` (alias it as `perch`) prints the answer; exit code 0 = answered,
-2 = dismissed or opened on the Mac, 3 = timed out. `--json` gives `{choice, index, via, text}`.
-From Python, `p.ask(..., full=True)` returns the same.
+2 = dismissed, opened on the Mac or questions switched off, 3 = timed out. `--json` gives
+`{choice, index, via, text}`. From Python, `p.ask(..., full=True)` returns the same.
+
+## Notification Center
+
+Notifications show as a banner and wait on the **Notifications** screen, next to questions you
+put off with **Later** (or that arrived during do not disturb). A badge in the header counts
+them: accent when a question is waiting. Tap the badge, or page to the screen with the knob.
+Press a notification to read it all, clear it or open it on the Mac; **Clear all** is at the
+bottom. The hub keeps the last 50 and refills the screen if perchd restarts.
+
+| | |
+|---|---|
+| ![Notification Center](docs/img/inbox.png) | ![Settings on the Car Thing](docs/img/settings.png) |
+
+```sh
+perch notify "Backup finished" -d "412 GB in 3h 12m" --tone ok --source homelab
+perch notify "Disk 4 is warm" --tone warn --open https://nas.local    # Open button on the device
+perch notify "Playing Strobe" --banner-only                            # banner, not kept
+```
+
+From Python: `p.notify(title, detail, tone="ok", keep=True, open=None, source="")`.
+
+Switches, from most to least drastic:
+
+| | where | effect |
+|---|---|---|
+| `[notifications] enabled = false` | hub.toml / Mac app | the hub drops notifications |
+| `[notifications] requests = false` | hub.toml / Mac app | agent questions are answered `off` at once, so agents ask on the computer |
+| Notification Center off | Car Thing Settings / Mac app | no Notifications screen or badge; banners still show |
+| Do not disturb | Car Thing Settings / Mac app / `perch settings --dnd on` | no banners; questions wait in the center (moon in the header) |
+
+## Settings on the Car Thing
+
+The last screen in the pager (turn the knob left from the first one) is **Settings**:
+
+* **Brightness**: press, then turn the knob (5-100%). Choosing a level switches off
+  **Automatic brightness**, the stock light-sensor behaviour, until you switch it back on
+* **Dim when idle** (to 10%) and **Screen off when idle**: any button or touch wakes it, and
+  the touch that wakes it doesn't count as a tap
+* **Do not disturb**, **Notification Center**, **Knob direction**
+* **About** (temperature, uptime, light level, hub) and **Restart Perch**
+
+Settings live on the device (`/var/lib/perch/settings.json`), so they hold without the hub. The
+Mac app's Appearance and Notifications pages and `perch settings` change them remotely:
+
+```sh
+perch settings --brightness 40 --dim-after 5 --off-after 60
+perch settings --auto-brightness on
+perch show settings
+```
 
 ## Modules in this repo
 
@@ -306,7 +360,14 @@ short of it, and the media players keep their controls along the bottom.
 * Dirty-region rendering (most frames touch a few percent of the screen)
 * Media: Spotify Connect and Sonos (local network) sources
 * Homelab module: services, backups, Tailscale peers, remote hosts over SSH/HTTP
-* Proximity wake and backlight sleep
+* Proximity wake (the light sensor has a proximity channel)
+* Messaging modules, so you can talk to people and agents from the Car Thing:
+  * **Telegram** (easiest): a bot via the Bot API for agents and the homelab (a bot can only
+    message you after you've messaged it), or your own account via TDLib for real chats
+  * **iMessage** (Mac only): read `~/Library/Messages/chat.db` with Full Disk Access, send through
+    Messages with Automation permission
+  * **WhatsApp** (hardest): the official Cloud API is for business numbers; personal-account
+    libraries break WhatsApp's terms and can get the number banned
 * Persistence on boot, then a minimal custom image: rebuilt kernel with CDC-NCM (native USB
   networking on macOS), HID gadget (the knob as a USB control) and TUN; GPU compositing via the 32-bit Mali driver
 

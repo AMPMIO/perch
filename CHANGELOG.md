@@ -6,13 +6,28 @@ commits that shipped them.
 ## Unreleased
 
 ### Added
+- **Notification Center** on the Car Thing: notifications plus questions put off with Later or
+  held by do not disturb, a badge in the header (tap it to open), read / clear / open on the Mac.
+  The hub keeps the last 50 and refills it after a perchd restart.
+- **Settings** screen on the Car Thing: brightness (manual or the stock light sensor), dim and
+  screen off when idle (the waking touch is swallowed), do not disturb, Notification Center,
+  knob direction, About, Restart Perch. Saved on the device.
+- `[notifications] enabled / requests` in hub.toml to switch notifications or agent questions off
+  for the whole hub (questions are answered `via: "off"` so agents fall back to the computer).
+- `perch settings`, `perch show`, `perch notify --open / --source / --banner-only`; SDK
+  `notify(keep=, open=, source=)`, `settings()`, `show()`.
+- Perch for Mac: Notifications page and Car Thing display settings on Appearance.
 - `scripts/sign-mac.sh` signs perch-hub with your Developer ID or Apple Development
   certificate under the fixed identity `io.ampm.perch-hub`, so macOS keeps its Accessibility
   permission across rebuilds. `build-app.sh` runs it.
 - perch-hub asks for Accessibility at startup when push-to-talk is set to press a dictation
   shortcut or paste, instead of during the first push-to-talk.
 - Protocol: `notify` gains `id`, `source`, `at`, `open`, `transient` and `quiet`; new `settings`
-  message for device preferences.
+  message for device preferences; `device/inbox` and `device/settings` screens.
+
+### Changed
+- Short-lived notices ("Playing …", "Sent to …", Tiiny model loaded) are banner-only and don't
+  fill the Notification Center.
 
 ### Fixed
 - Perch for Mac: the Voice page's "Open Accessibility settings" button did nothing.

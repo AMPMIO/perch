@@ -28,7 +28,8 @@ image under the source's name (`screen.set {"id":"main"}` from module `sysmon` b
 | `image.put` | → hub → device | `id`, and one of `png` (base64, what the device accepts), `data` (base64 any format, hub converts), `path` (file on the hub machine); `max` edge px (320) |
 | `request` | → device | `id`, `source`, `title`, `detail`, `options[]` (≤4, default Approve/Deny), `tone`, `open` (URL, bundle id or app name for the Open button), `no_voice` |
 | `cancel` | → device | `id` |
-| `notify` | → device | `title`, `detail`, `tone`, `ttl_s` (5) |
+| `notify` | → device | `title`, `detail`, `tone`, `ttl_s` (5), `source`, `open`, `transient` (banner only), `quiet` (center only); the hub sets `id` and `at` |
+| `settings` | device ↔ hub ↔ clients | any of `brightness` (5-100), `auto_brightness`, `dim_after_min`, `off_after_min`, `dnd`, `center`, `knob_reverse`; the device sends the full set on connect and on every change |
 | `decision` | device → requester | `id`, `choice`, `index`, `via` (`knob`/`touch`/`voice`/`dismiss`/`open`), `text` (voice reply) |
 | `input` | device → screen owner | `screen`, `kind` (knob/press/back/preset/tap/select/tab), `widget`, `value` |
 | `audio` | device → hub | push-to-talk: `stream`, `seq` (0 = mic opened), `rate` (16000), `pcm` (base64 mono S16LE, 100 ms), `end`, `screen`, `request` (popup being answered), `mode` |
@@ -78,6 +79,12 @@ snoozes it for 10 minutes and 4 shows the next one.
 **Menus.** On a screen with a `menu` widget the knob moves the highlight (on the device, no round
 trip), vertical swipes page, and a press or tap sends `kind=select` with the row index; tapping a
 tab sends `kind=tab`. Sending `items`, `tab` or `sel` resets the highlight.
+
+**The device's own screens.** `device/stats`, `device/inbox` (Notification Center) and
+`device/settings` belong to perchd. `screen.show` with a `device/...` id passes through the hub
+unchanged. Opening a notification there is a local popup: its `Open` and `Clear` come back as
+`decision` with `id: "note:<id>"` and `via: "open"` / `"clear"` (`note:*` = clear all), which the
+hub uses to open the notification's target and to stop replaying it.
 
 **Hidden screens** (`"hidden": true`) stay out of the pager and swipe rotation. Open one with
 `screen.show`; Back returns to the screen the user came from.
