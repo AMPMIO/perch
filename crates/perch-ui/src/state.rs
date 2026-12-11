@@ -830,7 +830,8 @@ impl Ui {
         };
         match k {
             Key::Knob(d) if menu.is_some() && !knob_nav => {
-                self.menu_move(&cur, menu.as_deref().unwrap_or_default(), d.signum() as i64, false);
+                // clockwise moves the highlight up, like the quick-menu wheel turning with the knob
+                self.menu_move(&cur, menu.as_deref().unwrap_or_default(), -d.signum() as i64, false);
                 Vec::new()
             }
             Key::Knob(d) if capture => vec![input(&cur, "knob", "", d)],

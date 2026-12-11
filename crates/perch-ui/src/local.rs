@@ -512,7 +512,7 @@ mod tests {
         // clear all tells the hub
         let last = ui.screens[INBOX].widgets[0].items.len() - 1;
         for _ in 0..last {
-            ui.key(Key::Knob(1), now);
+            ui.key(Key::Knob(-1), now); // counter-clockwise moves down a list
         }
         let out = ui.key(Key::Press, now);
         assert!(ui.inbox.is_empty());

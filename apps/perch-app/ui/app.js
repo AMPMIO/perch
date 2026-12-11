@@ -560,30 +560,37 @@ pages.buttons = async () => {
 // ------------------------------------------------------------------ modules
 pages.modules = async () => {
   main.append(h('h1', {}, 'Modules'), h('p', { class: 'lede' }, 'Modules are small programs that put screens on the Car Thing. Turning one on or off restarts the hub.'));
-  const grid = h('div', { class: 'grid2' });
+  let grid = h('div', { class: 'grid2' });
   main.append(grid);
+  let shown = '';
   const draw = async () => {
     const [mods, st] = await Promise.all([invoke('modules'), invoke('settings')]);
-    grid.innerHTML = '';
+    const claude = mods.some((m) => m.kind === 'mcp' || m.kind === 'hook') ? await invoke('claude_state') : null;
+    // redraw only when something changed, and swap the whole grid at once (no half-drawn page)
+    const key = JSON.stringify([mods, st.sysmon, claude]);
+    if (key === shown) return;
+    shown = key;
+    const next = h('div', { class: 'grid2' });
+    const old = grid;
+    grid = next;
     grid.append(h('div', { class: 'card' },
       h('div', { class: 'spread' }, h('h2', {}, 'System monitor'), sw(st.sysmon, (on) => attempt(() => invoke('set_module', { name: 'sysmon', on }), 'Restarting hub…').then(() => setTimeout(draw, 2500)))),
       h('p', {}, 'CPU, cores, memory, network, disk and top processes for this Mac. Built into the hub.')));
-    const claude = mods.some((m) => m.kind === 'mcp' || m.kind === 'hook') ? await invoke('claude_state') : null;
     const link = (label, on, target, note) => h('div', { class: 'spread', style: { margin: '8px 0' } },
       h('div', {}, h('b', {}, label), note && h('div', { class: 'small muted' }, note)),
       h('div', { class: 'row' }, on ? pill('connected', 'ok') : null,
         h('button', { class: on ? '' : 'primary', onclick: () => attempt(() => invoke('claude_connect', { target, on: !on }), on ? 'Disconnected' : 'Connected').then(draw) }, on ? 'Disconnect' : 'Connect')));
     for (const m of mods) {
+      // Claude: one card for all three connections (the hook module joins the MCP one)
+      if (m.kind === 'hook' && claude) continue;
       if (m.kind === 'mcp' && claude) {
-        grid.append(h('div', { class: 'card' }, h('h2', {}, m.title), h('p', {}, m.description),
-          claude.desktop_installed && link('Claude desktop app', claude.desktop, 'desktop', 'Restart Claude after connecting.'),
-          claude.code_cli && link('Claude Code', claude.code, 'code', 'All projects (user scope).'),
+        grid.append(h('div', { class: 'card' }, h('h2', {}, 'Claude'),
+          h('p', {}, 'Claude can ask you things on the Car Thing, and Claude Code’s permission prompts can pop up there.'),
+          claude.desktop_installed && link('Claude desktop app: questions', claude.desktop, 'desktop', 'Restart Claude after connecting.'),
+          claude.code_cli && link('Claude Code: questions', claude.code, 'code', 'All projects (user scope).'),
+          claude.code_cli ? link('Claude Code: permission prompts', claude.hooks, 'hooks', 'Approve / Deny / Always on the device; also notifications and “finished” toasts. Adds Perch to ~/.claude/settings.json hooks.')
+            : h('p', { class: 'small' }, 'Claude Code isn’t installed on this Mac.'),
           h('p', { class: 'small' }, 'Each change backs up the file it edits first.')));
-        continue;
-      }
-      if (m.kind === 'hook' && claude) {
-        grid.append(h('div', { class: 'card' }, h('h2', {}, m.title), h('p', {}, m.description),
-          claude.code_cli ? link('Permission prompts and notifications', claude.hooks, 'hooks', 'Adds Perch to ~/.claude/settings.json hooks.') : h('p', { class: 'small' }, 'Claude Code isn’t installed on this Mac.')));
         continue;
       }
       const status = m.kind === 'hook' ? pill('hook') : m.running ? pill('running', 'ok') : m.enabled ? pill('starting…') : pill('off');
@@ -593,6 +600,7 @@ pages.modules = async () => {
         m.kind === 'module' && h('div', { class: 'row' }, status, m.platform && pill(m.platform)),
         m.setup && h('p', { class: 'small' }, m.setup)));
     }
+    old.replaceWith(grid);
   };
   await draw();
   every(5000, draw);
