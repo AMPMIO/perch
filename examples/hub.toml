@@ -39,6 +39,11 @@ hotkey_app = ""           # e.g. "Hex", "Wispr Flow", "superwhisper"
 music_commands = true     # on Now Playing, words are music commands
 
 [[module]]
+name = "bots"             # your agents with faces; see ~/.config/perch/bots.toml in the README
+command = ["python3", "../modules/bots/bots.py"]
+enabled = false
+
+[[module]]
 name = "camera"           # webcam mirror, or your video call under the webcam (macOS)
 command = ["python3", "../modules/camera/camera.py"]
 env = { PERCH_CAMERA_APPS = "" }         # e.g. "Discord" to count Discord windows as calls

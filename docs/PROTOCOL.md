@@ -20,7 +20,7 @@ image under the source's name (`screen.set {"id":"main"}` from module `sysmon` b
 |---|---|---|
 | `hello` | any | `v`, `role` (hub/device/module/client), `name`, `epoch` (s), `tz_offset_min` |
 | `theme` | → device | any of `bg surface raised line text dim faint accent ok warn err` (`#rrggbb`), `radius`, `keepout` `[cx, cy, r]` |
-| `screen.set` | → device | `id`, `title`, `cols` (3), `rows` (2), `knob` (`nav`/`capture`), `hidden`, `widgets[]` |
+| `screen.set` | → device | `id`, `title`, `cols` (3), `rows` (2), `knob` (`nav`/`capture`), `swipe` (`capture`: left/right swipes come to you as `input` kind `swipe`, +1 = next), `voice` (push-to-talk words on this screen come to you), `hidden`, `widgets[]` |
 | `screen.patch` | → device | `screen`, optional `title`, `widgets[]` (partial objects, matched by `id`) |
 | `screen.remove` | → device | `id` |
 | `screen.order` | hub → device | `order[]`, `presets[]` (4 screen ids for the preset buttons) |
@@ -32,9 +32,9 @@ image under the source's name (`screen.set {"id":"main"}` from module `sysmon` b
 | `notify` | → device | `title`, `detail`, `tone`, `ttl_s` (5), `source`, `open`, `transient` (banner only), `quiet` (center only); the hub sets `id` and `at` |
 | `settings` | device ↔ hub ↔ clients | any of `brightness` (5-100), `auto_brightness`, `dim_after_min`, `off_after_min`, `dnd`, `important_only`, `center`, `knob_reverse`; the device sends the full set on connect and on every change |
 | `decision` | device → requester | `id`, `choice`, `index`, `via` (`knob`/`touch`/`voice`/`dismiss`/`open`), `text` (voice reply) |
-| `input` | device → screen owner | `screen`, `kind` (knob/press/back/preset/tap/select/tab), `widget`, `value` |
+| `input` | device → screen owner | `screen`, `kind` (knob/press/back/preset/tap/select/tab/swipe), `widget`, `value` |
 | `audio` | device → hub | push-to-talk: `stream`, `seq` (0 = mic opened), `rate` (16000), `pcm` (base64 mono S16LE, 100 ms), `end`, `screen`, `request` (popup being answered), `mode` |
-| `voice` | hub → device, hub → module | `stream`, `screen`, `text` or `error`, `request`, `via` (`reply`/`module`/`paste`/`hotkey`) |
+| `voice` | hub → device, hub → module; client → hub | `stream`, `screen`, `text` or `error`, `request`, `via` (`reply`/`module`/`paste`/`hotkey`). From a client: typed `text` for `screen` (default: the one showing), delivered as if spoken (`perch say`) |
 | `mic` | hub → modules | `on`: the mic opened or closed (the media module pauses and resumes) |
 | `visible` | device → all | `screen` |
 | `ping` / `pong` | any | `pong.pending` |
@@ -58,6 +58,7 @@ Common: `id` (required), `kind`, `label` (small caps heading), `tone`
 | `text` | `text` wrapped paragraph |
 | `clock` | local time from the hub's clock; `sub` overrides the date |
 | `image` | `image` id, cover-fit with rounded corners |
+| `bot` | an agent's face: `label` name, `state` (`idle`/`starting`/`listening`/`thinking`/`talking`/`error`, animated by the device), `tone` colour (`#rrggbb`), `text` latest answer, `sub` what you said or what it's doing, `items[]` the roster (`label`, `sub` kind/model, `tone`) drawn as dots, `sel` this bot |
 | `video` | `image` id fed by `frame` messages, cover-fit; `label` in a pill (red dot while frames arrive, "paused" after 2 s without); `text` while waiting for the first frame; `style: "full"` fills the screen, no header |
 | `nowplaying` | `text` title, `sub` artist, `items[0].label` album, `label` source, `image` art, `value` position s, `max` duration s, `playing`, `level` volume 0..1; `style`: `""` modern or `"retro"`; `controls[]` (`shuffle` `repeat` `library` `style`), `shuffle` (`off`/`on`/`smart`), `repeat` (`off`/`one`/`all`) |
 

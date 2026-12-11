@@ -6,6 +6,16 @@ commits that shipped them.
 ## Unreleased
 
 ### Added
+- **Bots** module (`modules/bots`): your agents on the Car Thing, one animated face each
+  (idle, listening, thinking, talking, can't connect). Hold Back to talk, knob or swipe to
+  switch, press to stop or to see the conversation. Hermes and Grok over ACP (one live session
+  each, resumed after restarts; tool permission requests pop up on the device), Claude Code via
+  `claude -p` with resume, or any command; agents on other machines over ssh. Configured in
+  `~/.config/perch/bots.toml`; reads your login shell's environment so API keys set there work.
+- `perch say "…"`: typed words to the screen that's showing, as if spoken (`voice` from clients).
+- Protocol: `bot` widget with a device-animated `state`; screens can take `swipe: "capture"` and
+  `voice: true` (push-to-talk words go to the screen's owner); `input` kind `swipe`; widget and
+  item `tone` accept `#rrggbb`.
 - **`perch play <url>`**: a video on the Car Thing (YouTube or anything yt-dlp knows, a file,
   a stream), sound on the Mac. Knob press pauses, turning skips 10 s; a second `perch play`
   replaces the first. Downloads up to 480p into a small cache.

@@ -1,0 +1,17 @@
+// The bots screen (modules/bots): one face per agent, animated by the device.
+//   cargo run -p perch-ui --bin perch-sim -- examples/bots.jsonl
+{"type":"screen.order","order":["bots/main"]}
+{"type":"screen.set","id":"bots/main","title":"Bots","cols":1,"rows":1,"knob":"capture","swipe":"capture","voice":true,"widgets":[{"id":"bot","kind":"bot","label":"Hermes","tone":"#7c9cff","state":"idle","sub":"You: what's on the calendar tomorrow?","text":"Two things: the dentist at 16:30 and a call at 18:00. Nothing before ten, so the morning is yours.","items":[{"label":"Hermes","sub":"Hermes · Opus 4.6","tone":"#7c9cff"},{"label":"Claude","sub":"Claude Code","tone":"#e07a5f"},{"label":"Grok","sub":"Grok","tone":"#c9ced6"}],"sel":0}]}
+{"type":"sim.wait","secs":1.0}
+{"type":"sim.render","out":"docs/img/bots-idle.png"}
+{"type":"screen.patch","screen":"bots/main","widgets":[{"id":"bot","state":"listening","sub":"","text":""}]}
+{"type":"sim.wait","secs":0.6}
+{"type":"sim.render","out":"docs/img/bots-listening.png"}
+{"type":"screen.patch","screen":"bots/main","widgets":[{"id":"bot","label":"Claude","tone":"#e07a5f","sel":1,"state":"thinking","sub":"You: is the NAS backup still running?","text":""}]}
+{"type":"sim.wait","secs":0.4}
+{"type":"sim.render","out":"docs/img/bots-thinking.png"}
+{"type":"screen.patch","screen":"bots/main","widgets":[{"id":"bot","state":"talking","text":"It finished at 03:12. 41 GB went offsite, nothing failed, and the next run is tonight at 02:00. Want me to"}]}
+{"type":"sim.wait","secs":0.33}
+{"type":"sim.render","out":"docs/img/bots-talking.png"}
+{"type":"screen.patch","screen":"bots/main","widgets":[{"id":"bot","label":"Grok","tone":"#c9ced6","sel":2,"state":"error","sub":"","text":"Grok isn't signed in. Run grok login in Terminal on the Mac, then press to try again."}]}
+{"type":"sim.render","out":"docs/img/bots-error.png"}

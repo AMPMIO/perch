@@ -286,6 +286,7 @@ perch show settings
 | `modules/mcp` | MCP server so Claude (desktop app or Claude Code) can ask you things on the Car Thing |
 | `modules/herdr` | Herdr agents that are blocked pop up with their choices; answer by tap or voice |
 | `modules/camera` | Webcam mirror, or the person on your video call shown right under the webcam (macOS) |
+| `modules/bots` | Your agents (Hermes, Claude Code, Grok, any ACP agent or CLI) with faces that show idle / listening / thinking / talking |
 | `modules/examples` | `hello.py`, `media_demo.py` |
 
 ## Media
@@ -367,6 +368,56 @@ The knob overlaps the top-right of the screen. Perch treats it as a keep-out zon
 [docs/PROTOCOL.md](docs/PROTOCOL.md#keep-out-zone)): layouts, lists, headers and dialogs all stop
 short of it, and the media players keep their controls along the bottom.
 
+## Bots
+
+![Hermes on the Car Thing](docs/img/bots-idle.png)
+
+`modules/bots` puts your agents on the Car Thing, one face each. It smiles when it's ready,
+its eyes go wide while you talk, dots circle while it thinks or uses a tool, and its mouth moves
+as the answer streams in. Hold Back to talk to the one on screen, turn the knob or swipe for the
+next, press to stop it mid-answer (or, when it's idle, to see the conversation and start a new
+one). `perch say "…"` types to it from the Mac.
+
+| Thinking | Talking | Can't connect |
+|---|---|---|
+| ![](docs/img/bots-thinking.png) | ![](docs/img/bots-talking.png) | ![](docs/img/bots-error.png) |
+
+With no config it finds Hermes, Claude Code and Grok on the Mac:
+
+* **Hermes** and **Grok** speak ACP (the [Agent Client Protocol](https://agentclientprotocol.com)):
+  each keeps one live session that survives restarts, and when the agent wants to use a tool
+  the request pops up on the Car Thing to approve or deny.
+* **Claude Code** runs once per message (`claude -p`) and resumes the same conversation.
+* The first message of a conversation asks for short answers, since the screen is small
+  (`brief = false` turns that off).
+
+List your own in `~/.config/perch/bots.toml`: an agent on another machine over ssh, any ACP
+agent, or any CLI that takes a message and prints an answer.
+
+```toml
+[[bot]]
+name = "House"
+kind = "hermes"
+host = "homelab"        # runs `hermes acp` there over ssh (key login)
+color = "#6fcf97"
+
+[[bot]]
+name = "Helper"
+kind = "acp"            # any ACP agent
+command = ["my-agent", "acp"]
+
+[[bot]]
+name = "Llama"
+kind = "command"
+command = ["ollama", "run", "llama3.2", "{text}"]
+speak = true            # read answers aloud on the Mac (the Car Thing has no speaker)
+```
+
+perch-hub runs from launchd, which doesn't read your shell profile, so the module reads your
+login shell's environment once (API keys, PATH) and hands it to the agents, as Terminal would.
+A bot that can't start says why on its face (not signed in, not installed, host unreachable);
+press to try again.
+
 ## Video and camera
 
 The Car Thing has a video decoder but no speaker, so Perch does video the other way round: the Mac
@@ -416,8 +467,8 @@ frames.
 
 ## Roadmap
 
-* Bots screen: your Hermes, Claude and Grok agents side by side, each showing whether it's
-  thinking, talking or idle; turn the knob or swipe between them and talk with push-to-talk
+* Bots: show tool calls and plans as they run, images in answers, more than one conversation
+  per bot
 * Dirty-region rendering (most frames touch a few percent of the screen)
 * Media: Spotify Connect and Sonos (local network) sources
 * Homelab module: services, backups, Tailscale peers, remote hosts over SSH/HTTP
