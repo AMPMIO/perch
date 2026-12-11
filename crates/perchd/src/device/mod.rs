@@ -390,7 +390,13 @@ fn run(rot: u32, port: u16) -> R<()> {
             backlight::save(&ui.prefs.to_settings());
         }
         let was_off = bl.level == backlight::Level::Off;
-        let level = if force_off { backlight::Level::Off } else { backlight::level_for(&ui.prefs, now.saturating_duration_since(ui.last_active)) };
+        let level = if force_off {
+            backlight::Level::Off
+        } else if ui.dial_dark() {
+            backlight::Level::Dark
+        } else {
+            backlight::level_for(&ui.prefs, now.saturating_duration_since(ui.last_active))
+        };
         bl.apply(&ui.prefs, level, now);
         if was_off && bl.level != backlight::Level::Off {
             dirty = true;

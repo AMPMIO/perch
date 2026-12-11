@@ -250,8 +250,9 @@ the same knob. Back goes up a level.
 |---|---|---|
 | ![Quick menu](docs/img/radial.png) | ![Notification level](docs/img/radial-notify.png) | ![Brightness dial](docs/img/radial-brightness.png) |
 
-* **Brightness** opens a dial up the arc: turn to change it live, turn past 100% for
-  automatic, press to keep, Back to undo
+* **Brightness** opens a dial up the arc: turn to change it live, past 100% for automatic,
+  below 5% for Off (the screen goes dark while you're there; press to turn it off until the
+  next touch), press to keep, Back to undo
 * **Notifications** opens a second ring: All, Important only (banners just for agent
   questions, warnings and errors), Quiet for 1 hour, Do not disturb
 * **Quiet 1 h**, **Inbox**, **Dictate** (mic on until you press Back), **Now Playing**,
@@ -271,8 +272,10 @@ order; the little screen shows the wheel as the Car Thing will.
 The last screen in the pager (turn the knob left from the first one) is **Settings**:
 
 * **Brightness**: press, then turn the knob (5-100%). Choosing a level switches off
-  **Automatic brightness**, the stock light-sensor behaviour, until you switch it back on
-* **Dim when idle** (to 10%) and **Screen off when idle**: any button or touch wakes it, and
+  **Automatic brightness** until you switch it back on. Automatic is Perch's own: it follows
+  the light sensor from 30% in a dark room up to full brightness in daylight (the stock
+  light-sensor service, which perchd stops, turned a dim room nearly black on this panel)
+* **Dim when idle** (to 5%) and **Screen off when idle**: any button or touch wakes it, and
   the touch that wakes it doesn't count as a tap
 * **Notifications** (All, Important only, Do not disturb), **Notification Center**, **Knob direction**
 * **About** (temperature, uptime, light level, hub) and **Restart Perch**

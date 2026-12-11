@@ -121,11 +121,13 @@ pub struct Radial {
     /// When the menu last went a level in or back out, and which way.
     level_at: Instant,
     out: bool,
+    /// The brightness dial is on Off (below 5%): the screen is dark until it moves back up.
+    pub dark: bool,
 }
 
 impl Radial {
     fn new(top: usize, was: (u8, bool), now: Instant) -> Self {
-        Radial { level: Level::Top, sel: top, top, at: now, was, spin_from: top as f32, spin_to: top as f32, spin_at: now, level_at: now, out: false }
+        Radial { level: Level::Top, sel: top, top, at: now, was, spin_from: top as f32, spin_to: top as f32, spin_at: now, level_at: now, out: false, dark: false }
     }
 
     /// Where the wheel is right now, eased between knob steps.
@@ -158,6 +160,7 @@ impl Radial {
 
     /// Go a level in (or back out to the top).
     fn go(&mut self, level: Level, sel: usize, now: Instant) {
+        self.dark = false;
         self.out = level == Level::Top;
         self.level = level;
         self.level_at = now;
@@ -192,9 +195,22 @@ const R_SUB: f32 = 330.0;
 /// Seconds a knob step takes to turn the wheel, and a level change to slide.
 const SPIN: f32 = 0.16;
 const SLIDE: f32 = 0.26;
-/// The brightness dial runs up the arc from 5% (bottom) to Auto (top), like the knob turns.
+/// The brightness dial runs up the arc from Off (bottom) through 5%…100% to Auto (top), like the
+/// knob turns. Off and Auto get a notch each at the ends.
 const DIAL_FROM: f32 = 120.0;
 const DIAL_SWEEP: f32 = 76.0;
+const DIAL_END: f32 = 0.07;
+
+/// Where on the dial (0 = Off, 1 = Auto) a setting sits.
+fn dial_frac(dark: bool, auto: bool, pct: u8) -> f32 {
+    if dark {
+        0.0
+    } else if auto {
+        1.0
+    } else {
+        DIAL_END + (1.0 - 2.0 * DIAL_END) * (pct as f32 - 5.0) / 95.0
+    }
+}
 
 /// The knob's centre: the wheel turns around it.
 fn knob(ui: &Ui) -> (f32, f32) {
@@ -348,10 +364,20 @@ impl Ui {
         }
     }
 
+    /// One knob step on the brightness dial: Off · 5% … 100% · Auto. Off isn't a setting; it
+    /// darkens the screen while the dial sits there (press: screen off, Back: undo).
     fn adjust_brightness(&mut self, d: i32, now: Instant) {
+        let dark = self.radial.as_ref().is_some_and(|r| r.dark);
         let before = self.prefs.clone();
         let p = &mut self.prefs;
-        if p.auto_brightness {
+        let mut now_dark = dark;
+        if dark {
+            if d > 0 {
+                now_dark = false;
+                p.auto_brightness = false;
+                p.brightness = 5;
+            }
+        } else if p.auto_brightness {
             if d < 0 {
                 p.auto_brightness = false;
                 p.brightness = 100;
@@ -360,13 +386,23 @@ impl Ui {
             let b = p.brightness as i32 + d.signum() * 5;
             if b > 100 {
                 p.auto_brightness = true;
+            } else if b < 5 {
+                now_dark = true;
             } else {
-                p.brightness = b.clamp(5, 100) as u8;
+                p.brightness = b as u8;
             }
+        }
+        if let Some(r) = self.radial.as_mut() {
+            r.dark = now_dark;
         }
         if self.prefs != before {
             self.prefs_changed(&before, now);
         }
+    }
+
+    /// The brightness dial is on Off: perchd keeps the screen dark (and still takes input).
+    pub fn dial_dark(&self) -> bool {
+        self.radial.as_ref().is_some_and(|r| r.level == Level::Brightness && r.dark)
     }
 
     /// Keys while the menu is open: it takes all of them.
@@ -391,6 +427,17 @@ impl Ui {
             }
             (Level::Brightness, Key::Knob(d)) => {
                 self.adjust_brightness(d, now);
+                Vec::new()
+            }
+            (Level::Brightness, Key::Press) if r.dark => {
+                // Off: the screen goes off until the next touch, at the brightness from before
+                let before = self.prefs.clone();
+                (self.prefs.brightness, self.prefs.auto_brightness) = r.was;
+                if self.prefs != before {
+                    self.prefs_changed(&before, now);
+                }
+                self.close_radial();
+                self.want_sleep = true;
                 Vec::new()
             }
             (Level::Brightness, Key::Press) => {
@@ -698,7 +745,7 @@ pub fn draw(f: &mut Fonts, ui: &Ui, pm: &mut Pixmap, now: Instant) {
             let p = &ui.prefs;
             let rr = R_HUB + (R_SUB - R_HUB) * depth;
             let a = depth * open;
-            let frac = if p.auto_brightness { 1.0 } else { (p.brightness as f32 - 5.0) / 95.0 };
+            let frac = dial_frac(r.dark, p.auto_brightness, p.brightness);
             let fill_c = if p.auto_brightness { mix(t.accent, t.dim, 0.45) } else { t.accent };
             if let Some(path) = arc_path(k.0, k.1, rr, DIAL_FROM, DIAL_SWEEP) {
                 stroke(pm, &path, mix(t.bg, t.raised, a), 255, 16.0, true);
@@ -710,18 +757,25 @@ pub fn draw(f: &mut Fonts, ui: &Ui, pm: &mut Pixmap, now: Instant) {
             let (hx, hy) = (k.0 + rr * ang.cos(), k.1 + rr * ang.sin());
             circle(pm, hx, hy, 15.0, t.bg, (255.0 * a) as u8);
             circle(pm, hx, hy, 11.0, mix(t.bg, fill_c, a), 255);
-            for (deg, label) in [(DIAL_FROM, "5%"), (DIAL_FROM + DIAL_SWEEP, "Auto")] {
+            for (deg, label) in [(DIAL_FROM, "Off"), (DIAL_FROM + DIAL_SWEEP * DIAL_END, "5%"), (DIAL_FROM + DIAL_SWEEP * (1.0 - DIAL_END), "100%"), (DIAL_FROM + DIAL_SWEEP, "Auto")] {
                 let r2 = deg.to_radians();
                 let (lx, ly) = (k.0 + rr * r2.cos(), k.1 + rr * r2.sin());
                 let lw = f.width(SANS, 14.0, label);
                 f.draw(pm, SANS, 14.0, label, lx - 24.0 - lw, ly + 5.0, mix(t.bg, t.faint, a));
             }
-            let big = if p.auto_brightness { "Auto".to_string() } else { format!("{}%", p.brightness) };
+            let big = if r.dark { "Off".to_string() } else if p.auto_brightness { "Auto".to_string() } else { format!("{}%", p.brightness) };
             f.draw(pm, BOLD, 64.0, &big, 24.0, 166.0, t.text);
-            let sub = if p.auto_brightness { "light sensor · turn back for manual" } else { "changes as you turn" };
+            let sub = if r.dark {
+                "press: screen off until you touch it"
+            } else if p.auto_brightness {
+                "follows the room's light · turn back for manual"
+            } else {
+                "changes as you turn"
+            };
             f.draw(pm, SANS, 17.0, sub, 24.0, 198.0, t.dim);
             let was = if r.was.1 { "Back: undo (was Auto)".to_string() } else { format!("Back: undo (was {}%)", r.was.0) };
-            f.draw(pm, SANS, 13.0, &format!("Press: keep  ·  {was}"), 24.0, hint_y, t.faint);
+            let press = if r.dark { "Press: screen off" } else { "Press: keep" };
+            f.draw(pm, SANS, 13.0, &format!("{press}  ·  {was}"), 24.0, hint_y, t.faint);
         }
     }
 }
@@ -781,6 +835,25 @@ mod tests {
         assert_eq!(ui.radial.as_ref().unwrap().level, Level::Top);
         ui.key(Key::Preset(4), now);
         assert!(ui.radial.is_none());
+
+        // below 5% is Off: dark while the dial sits there, up again brings it back
+        ui.prefs.brightness = 10;
+        ui.open_radial(now);
+        while ui.radial.as_ref().unwrap().sel != 0 || ui.radial.as_ref().unwrap().top != 0 {
+            ui.key(Key::Knob(-1), now);
+        }
+        ui.key(Key::Press, now);
+        ui.key(Key::Knob(-1), now);
+        assert_eq!(ui.prefs.brightness, 5);
+        assert!(!ui.dial_dark());
+        ui.key(Key::Knob(-1), now);
+        assert!(ui.dial_dark() && ui.prefs.brightness == 5);
+        ui.key(Key::Knob(1), now);
+        assert!(!ui.dial_dark());
+        ui.key(Key::Knob(-1), now);
+        ui.key(Key::Press, now); // screen off, back to 10% for when it wakes
+        assert!(ui.radial.is_none() && ui.want_sleep && ui.prefs.brightness == 10);
+        ui.want_sleep = false;
 
         // quiet for an hour ends by itself
         ui.open_radial(now);

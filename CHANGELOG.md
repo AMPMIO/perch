@@ -6,6 +6,9 @@ commits that shipped them.
 ## Unreleased
 
 ### Added
+- The quick menu's brightness dial has **Off** below 5%: the screen goes dark while the dial
+  sits there, turning back up brings it back, pressing turns the screen off until the next
+  touch (at the brightness from before), Back undoes.
 - Top buttons can page: a preset of `prev` or `next` goes to the previous or next screen,
   like turning the knob. The example config (and Perch for Mac's pickers) put previous on
   button 1 and next on button 4.
@@ -71,6 +74,12 @@ commits that shipped them.
   fill the Notification Center.
 
 ### Fixed
+- Brightness ran backwards: the Car Thing's panel takes 0 as full brightness and 255 as dark,
+  so 95% looked dark, 5% brightest, and dim-when-idle and screen-off made it brighter. The
+  scale is flipped.
+- Automatic brightness turned the screen almost off in a dim room (the stock light-sensor
+  service on this panel). Automatic is now Perch's own, from the same sensor: 30% in the dark,
+  full brightness in daylight, gliding between readings. perchd keeps the stock service stopped.
 - The Car Thing has five top buttons, not four: the one above the knob (`mute` in the device
   tree, key 50) was ignored. It's now button 5 and opens the quick menu when held (the
   default `menu_button`); preset 4 is a plain preset again and reacts on press.
