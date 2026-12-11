@@ -121,6 +121,27 @@ def save_state(st):
         pass
 
 
+def describe(name, raw, extra=()):
+    """What a tool is about to do, in a few lines: the command, the file, the start of what it
+    writes. For the approval popup."""
+    lines = []
+    if isinstance(raw, dict):
+        for k in ("command", "cmd"):
+            if raw.get(k):
+                lines.append(f"$ {raw[k]}")
+        for k in ("file_path", "path", "filename", "url", "pattern", "query"):
+            if raw.get(k) and str(raw[k]) not in lines:
+                lines.append(str(raw[k]))
+        for k in ("content", "new_string", "new_text", "text"):
+            if isinstance(raw.get(k), str) and raw[k].strip():
+                lines.append(raw[k].strip()[:300])
+                break
+    lines += [x for x in extra if x]
+    if not lines and raw:
+        lines.append(json.dumps(raw, ensure_ascii=False)[:300])
+    return ("\n".join(lines))[:700]
+
+
 def plain(text):
     """Markdown off for a small screen: no **, #, backticks or list bullets."""
     text = re.sub(r"```[a-zA-Z0-9]*\n?", "", text)
@@ -291,9 +312,16 @@ class Acp(Backend):
         p = m.get("params") or {}
         opts = p.get("options") or []
         call = p.get("toolCall") or {}
-        title = call.get("title") or "use a tool"
+        title = call.get("title") or "Use a tool?"
+        extra = []
+        for c in call.get("content") or []:
+            if c.get("type") == "diff":
+                extra += [c.get("path") or "", (c.get("newText") or "").strip()[:300]]
+            elif c.get("type") == "content":
+                extra.append(((c.get("content") or {}).get("text") or "").strip()[:300])
+        extra += [loc.get("path", "") for loc in call.get("locations") or [] if loc.get("path") not in extra]
         labels = [o.get("name") or o.get("optionId") for o in opts][:4] or ["Allow", "Deny"]
-        choice = self.ask(f"{self.bot['name']} wants to: {title}"[:90], labels)
+        choice = self.ask(title[:90], describe(call.get("kind", ""), call.get("rawInput"), extra), labels)
         picked = next((o for o in opts if (o.get("name") or o.get("optionId")) == choice), None)
         if picked is None:  # dismissed or no answer: refuse, but keep the turn going
             picked = next((o for o in opts if str(o.get("kind", "")).startswith("reject")), None)
@@ -346,10 +374,26 @@ class Claude(Backend):
         if new:
             self.sid = None
 
+    def approvals(self):
+        """An MCP config that gives Claude Code Perch's approval tool, so its permission prompts
+        pop up on the Car Thing instead of being refused (claude -p can't ask otherwise)."""
+        path = os.path.join(self.bot["cwd"], "perch-approvals.json")
+        server = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "mcp", "perch_mcp.py")
+        cfg = {"mcpServers": {"perch": {"command": sys.executable, "args": [os.path.abspath(server)],
+                                        "env": {"PERCH_MCP_APPROVE": "1", "PERCH_MCP_LABEL": self.bot["name"]}}}}
+        try:
+            with open(path, "w") as f:
+                json.dump(cfg, f, indent=1)
+        except OSError:
+            return []
+        return ["--mcp-config", path, "--permission-prompt-tool", "mcp__perch__approve_tool"]
+
     def prompt(self, text):
         cmd = ["claude", "-p", text, "--output-format", "stream-json", "--verbose", "--include-partial-messages"]
         if self.sid:
             cmd += ["--resume", self.sid]
+        if not self.bot.get("host"):
+            cmd += self.approvals()
         if self.bot.get("brief", True):
             cmd += ["--append-system-prompt", BRIEF.strip("()")]
         self.proc = subprocess.Popen(self.argv(cmd), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
@@ -674,8 +718,11 @@ class App:
     def flash(self, text):
         self.p.notify(text, tone="warn", keep=False)
 
-    def ask_on_device(self, title, options):
-        return self.p.ask(title, "", options, source="Bots", timeout=300)
+    def ask_on_device(self, title, detail, options):
+        """A tool approval from the bot on screen (or any bot): the answer, or None."""
+        b = self.cur()
+        d = self.p.ask(title, detail, options, source=b.cfg["name"] if b else "Bots", timeout=300)
+        return d
 
     def widget(self):
         b = self.cur()

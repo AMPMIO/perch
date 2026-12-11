@@ -12,6 +12,9 @@ commits that shipped them.
   each, resumed after restarts; tool permission requests pop up on the device), Claude Code via
   `claude -p` with resume, or any command; agents on other machines over ssh. Configured in
   `~/.config/perch/bots.toml`; reads your login shell's environment so API keys set there work.
+- Bots: tool approvals show what the tool is about to do (command, file, start of the new
+  text) under the bot's name. Claude Code's permission prompts reach the Car Thing through a
+  new `approve_tool` in Perch's MCP server (only listed with `PERCH_MCP_APPROVE=1`).
 - `perch say "…"`: typed words to the screen that's showing, as if spoken (`voice` from clients).
 - Protocol: `bot` widget with a device-animated `state`; screens can take `swipe: "capture"` and
   `voice: true` (push-to-talk words go to the screen's owner); `input` kind `swipe`; widget and

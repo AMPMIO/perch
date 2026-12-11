@@ -397,9 +397,13 @@ one). `perch say "…"` types to it from the Mac.
 With no config it finds Hermes, Claude Code and Grok on the Mac:
 
 * **Hermes** and **Grok** speak ACP (the [Agent Client Protocol](https://agentclientprotocol.com)):
-  each keeps one live session that survives restarts, and when the agent wants to use a tool
-  the request pops up on the Car Thing to approve or deny.
-* **Claude Code** runs once per message (`claude -p`) and resumes the same conversation.
+  each keeps one live session that survives restarts, and when the agent asks to use a tool the
+  request pops up on the Car Thing with what it's about to do (the file, the command) to allow
+  or deny. Hermes asks before it edits files or runs a command it thinks is risky; reading,
+  searching and harmless commands go ahead.
+* **Claude Code** runs once per message (`claude -p`) and resumes the same conversation. Its
+  permission prompts come to the Car Thing too, through Perch's MCP server (`approve_tool`).
+* Dismissing an approval (button 1), or no answer within five minutes, denies it.
 * The first message of a conversation asks for short answers, since the screen is small
   (`brief = false` turns that off).
 
