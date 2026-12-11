@@ -486,6 +486,23 @@ frames.
 
 ## Roadmap
 
+Next, in this order:
+
+* **Themes**: full theme packages (tokens, widget styles, decoration layers, motion), the
+  existing screens ported, and an original anime mecha-terminal demo theme
+* **Standby mode**: calm full-screen faces when nothing's happening: clocks, weather, a Ken
+  Burns photo frame (photos uploaded in Perch for Mac), full-bleed album art, ambient loops
+* **Deck mode**: a programmable button grid (8 or 16, mixed sizes, beside live stats) with
+  shortcuts, scripts, macros, OBS and streaming controls, the knob as a dial, and presets that
+  follow the app in front (Photoshop, Lightroom, Resolve, Figma, Blender, Logic…)
+* **Work mode**: a focus timer next to the one Linear issue you picked, an agent board,
+  meeting countdowns, voice capture into a daily note
+* **Gaming mode**: FPS and frame times, temperatures, ping and packet loss, Discord, and live
+  data from games that publish it locally (CS2, Dota 2, League of Legends)
+* **An Easter egg game** for the knob: Breakout first, then a tube shooter
+
+Later:
+
 * Bots: show tool calls and plans as they run, images in answers, more than one conversation
   per bot
 * Dirty-region rendering (most frames touch a few percent of the screen)
