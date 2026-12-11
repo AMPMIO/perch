@@ -108,7 +108,7 @@ def ask(addr, t, why):
             hc("keys", addr, "esc")  # leave the menu, then say it
             time.sleep(0.4)
         hc("send", addr, d["text"].strip(), "--force")
-        p.notify(f"Sent to {name}", d["text"][:120], tone="ok", ttl=3)
+        p.notify(f"Sent to {name}", d["text"][:120], tone="ok", ttl=3, keep=False)
     elif d["via"] in ("knob", "touch") and menu:
         num = menu[min(d["index"], len(menu) - 1)][0]
         hc("keys", addr, num)

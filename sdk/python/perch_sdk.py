@@ -214,11 +214,32 @@ class Perch:
         self.send(msg)
 
     # ------------------------------------------------------------- humans
-    def notify(self, title, detail="", tone="", ttl=None):
+    def notify(self, title, detail="", tone="", ttl=None, keep=True, open=None, source=""):
+        """A banner on the device, kept in its Notification Center.
+
+        keep:   False = banner only ("Playing Strobe"), not worth keeping.
+        open:   what "Open" brings forward on the computer (URL, bundle id or app name).
+        source: who it's from (defaults to this module's name).
+        """
         msg = {"type": "notify", "title": title, "detail": detail, "tone": tone}
         if ttl:
             msg["ttl_s"] = ttl
+        if not keep:
+            msg["transient"] = True
+        if open:
+            msg["open"] = open
+        if source:
+            msg["source"] = source
         self.send(msg)
+
+    def settings(self, **prefs):
+        """Change device preferences: brightness (5-100), auto_brightness, dim_after_min,
+        off_after_min, dnd, center, knob_reverse. e.g. p.settings(dnd=True)"""
+        self.send(dict(type="settings", **prefs))
+
+    def show(self, screen):
+        """Bring a screen to the front: one of ours, or "device/inbox" / "device/settings"."""
+        self.send({"type": "screen.show", "id": screen})
 
     def request(self, title, detail="", options=None, source="", tone="", id=None, open=None, voice=True):
         """Show a popup without waiting. Returns its id; the answer arrives as a 'decision'.
@@ -251,7 +272,8 @@ class Perch:
 
         Returns the chosen label (None on timeout, dismissal or a spoken reply), or with
         full=True the whole decision: {"choice", "index", "via", "text"} where via is
-        knob / touch / voice / dismiss / open, and text is the transcribed spoken reply.
+        knob / touch / voice / dismiss / open (or off: questions are switched off in the hub),
+        and text is the transcribed spoken reply.
         """
         rid = id or uuid.uuid4().hex[:12]
         ev, slot = threading.Event(), []
@@ -265,7 +287,7 @@ class Perch:
         d = slot[0]
         if full:
             return {k: d.get(k, "") for k in ("choice", "index", "via", "text")}
-        return d.get("choice") if d.get("via") not in ("voice", "dismiss", "open") else None
+        return d.get("choice") if d.get("via") not in ("voice", "dismiss", "open", "off") else None
 
     # ------------------------------------------------------------- loops
     def every(self, seconds, fn, hidden_seconds=None):

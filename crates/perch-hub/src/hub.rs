@@ -12,7 +12,7 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use base64::Engine;
-use perch_proto::{Decision, Hello, ImagePut, Input, Msg, Order, Request, Screen, SourceInfo, Status, Voice, PROTOCOL_VERSION};
+use perch_proto::{Decision, Hello, ImagePut, Input, Msg, Notify, Order, Request, Screen, Settings, SourceInfo, Status, Voice, PROTOCOL_VERSION};
 use serde_json::Value;
 
 use crate::config::Config;
@@ -85,6 +85,19 @@ pub struct Hub {
     cfg_file: Option<(PathBuf, Option<std::time::SystemTime>)>,
     /// Sprite sheets of the active skin as (image id, base64 PNG); replayed on reconnect.
     skin: Vec<(String, String)>,
+    /// Recent notifications (oldest first), replayed quietly when the device reconnects so its
+    /// Notification Center survives a perchd restart.
+    recent: VecDeque<Notify>,
+    /// Makes notification ids unique across hub runs.
+    run_id: u64,
+    /// The device's preferences as it last reported them (for the Mac app).
+    device_settings: Option<Settings>,
+}
+
+const RECENT_MAX: usize = 50;
+
+fn now_epoch() -> f64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
 }
 
 pub fn hello() -> Msg {
@@ -134,6 +147,9 @@ impl Hub {
             tx,
             talks: HashMap::new(),
             skin: Vec::new(),
+            recent: VecDeque::new(),
+            run_id: now_epoch() as u64,
+            device_settings: None,
             cfg_file: crate::config::default_path().map(|p| {
                 let m = std::fs::metadata(&p).and_then(|m| m.modified()).ok();
                 (p, m)
@@ -240,6 +256,7 @@ impl Hub {
                 self.cfg.theme = theme;
                 self.cfg.voice = c.voice;
                 self.cfg.skin = c.skin;
+                self.cfg.notifications = c.notifications;
                 if skin_changed {
                     self.load_skin();
                     for (id, png) in &self.skin {
@@ -307,6 +324,9 @@ impl Hub {
             r.id = id.clone();
             self.to_device(Msg::Request(r));
         }
+        for n in &self.recent {
+            self.to_device(Msg::Notify(Notify { quiet: true, ..n.clone() }));
+        }
     }
 
     fn from_source(&mut self, src: u64, msg: Msg) {
@@ -338,7 +358,7 @@ impl Hub {
                     presets: self.cfg.presets.clone(),
                     theme: Some(self.cfg.theme.clone()),
                     accessibility: Some(crate::keys::trusted(false)),
-                    settings: None,
+                    settings: self.device_settings.clone(),
                 };
                 self.reply(src, Msg::Status(st));
             }
@@ -372,7 +392,10 @@ impl Hub {
                 self.arrival.retain(|x| x != &id);
                 self.to_device(Msg::ScreenRemove { id });
             }
+            // the device's own screens (device/inbox, device/settings) keep their ids
+            Msg::ScreenShow { id } if id.starts_with("device/") => self.to_device(Msg::ScreenShow { id }),
             Msg::ScreenShow { id } => self.to_device(Msg::ScreenShow { id: ns(&name, &id) }),
+            Msg::Settings(s) => self.to_device(Msg::Settings(s)),
             Msg::ImagePut(ip) => match images::normalize(&ip, &self.base) {
                 Ok(png) => {
                     let id = ns_image(&name, &ip.id);
@@ -388,6 +411,10 @@ impl Hub {
                 }
                 Err(e) => self.reply(src, Msg::Log { level: "warn".into(), msg: format!("image.put {}: {e}", ip.id) }),
             },
+            Msg::Request(r) if !self.cfg.notifications.requests => {
+                // questions are switched off: answer at once so the agent asks on the computer
+                self.reply(src, Msg::Decision(Decision { id: r.id, via: "off".into(), ..Default::default() }));
+            }
             Msg::Request(mut r) => {
                 self.seq += 1;
                 let orig = if r.id.is_empty() { format!("r{}", self.seq) } else { r.id.clone() };
@@ -406,7 +433,24 @@ impl Hub {
                     self.to_device(Msg::Cancel { id: dev_id });
                 }
             }
-            Msg::Notify(n) => self.to_device(Msg::Notify(n)),
+            Msg::Notify(_) if !self.cfg.notifications.enabled => {}
+            Msg::Notify(mut n) => {
+                self.seq += 1;
+                n.id = format!("n{}-{}", self.run_id, self.seq);
+                if n.source.is_empty() {
+                    n.source = name.clone();
+                }
+                if n.at == 0.0 {
+                    n.at = now_epoch();
+                }
+                if !n.transient {
+                    self.recent.push_back(Notify { quiet: false, ..n.clone() });
+                    while self.recent.len() > RECENT_MAX {
+                        self.recent.pop_front();
+                    }
+                }
+                self.to_device(Msg::Notify(n));
+            }
             Msg::Theme(t) => self.to_device(Msg::Theme(t)),
             Msg::Screenshot {} => self.to_device(Msg::Screenshot {}),
             Msg::Ping {} => {
@@ -420,6 +464,17 @@ impl Hub {
 
     fn from_device(&mut self, msg: Msg) {
         match msg {
+            Msg::Settings(s) => self.device_settings = Some(s),
+            // "Open" on a notification from the device's Notification Center
+            Msg::Decision(d) if d.id.starts_with("note:") => {
+                let id = &d.id["note:".len()..];
+                let target = self.recent.iter().find(|n| n.id == id).map(|n| n.open.clone()).unwrap_or_default();
+                if d.via == "open" && !target.is_empty() {
+                    if let Err(e) = crate::keys::open(&target) {
+                        eprintln!("perch-hub: open {target}: {e}");
+                    }
+                }
+            }
             Msg::Decision(d) => {
                 if d.via == "open" {
                     if let Some(p) = self.pending.get(&d.id) {

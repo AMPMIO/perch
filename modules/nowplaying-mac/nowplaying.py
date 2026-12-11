@@ -329,7 +329,7 @@ def play_item(it):
             sp.play(context_uri=uri)
     elif uri:
         control(f"play track {q(uri)}")
-    p.notify(f"Playing {it.get('label', '')}", it.get("sub", ""), ttl=3)
+    p.notify(f"Playing {it.get('label', '')}", it.get("sub", ""), ttl=3, keep=False)
     p.show("now")
 
 
@@ -370,9 +370,9 @@ def on_voice_text(text):
         res = osa('tell application "Music"\n set r to search library playlist 1 for ' + q(query) +
                   '\n if r is {} then return "none"\n play item 1 of r\n return name of item 1 of r\nend tell', timeout=10)
         if res and res != "none":
-            p.notify(f"Playing {res}", "Apple Music", ttl=3)
+            p.notify(f"Playing {res}", "Apple Music", ttl=3, keep=False)
         else:
-            p.notify("Nothing in your library for", query, tone="warn")
+            p.notify("Nothing in your library for", query, tone="warn", keep=False)
         return
     if not sp.ready:
         p.notify("Voice search needs the Spotify Web API", "Connect Spotify in Perch setup", tone="warn", ttl=6)
@@ -385,7 +385,7 @@ def on_voice_text(text):
     types = (kind,) if kind else ("track", "artist", "album", "playlist")
     results = sp.search(query, types=types, limit=10 if kind else 5)
     if not results:
-        p.notify("No results for", query, tone="warn")
+        p.notify("No results for", query, tone="warn", keep=False)
         return
     lib["search"] = results
     play_item(results[0])

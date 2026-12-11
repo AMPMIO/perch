@@ -21,6 +21,24 @@ pub struct Config {
     pub modules: Vec<ModuleCfg>,
     pub voice: VoiceCfg,
     pub skin: SkinCfg,
+    pub notifications: NotificationsCfg,
+}
+
+/// `[notifications]`: switch notifications and agent questions off for the whole hub.
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct NotificationsCfg {
+    /// Banners and the Notification Center (from modules, scripts, `perch notify`).
+    pub enabled: bool,
+    /// Agent questions (popups). Off: the hub answers them at once with `via: "off"`, so the
+    /// agent asks on the computer as usual.
+    pub requests: bool,
+}
+
+impl Default for NotificationsCfg {
+    fn default() -> Self {
+        NotificationsCfg { enabled: true, requests: true }
+    }
 }
 
 /// Classic .wsz skin for the retro player (bring your own).
@@ -120,6 +138,7 @@ impl Default for Config {
             modules: Vec::new(),
             voice: VoiceCfg::default(),
             skin: SkinCfg::default(),
+            notifications: NotificationsCfg::default(),
         }
     }
 }

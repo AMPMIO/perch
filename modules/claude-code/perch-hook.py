@@ -60,7 +60,7 @@ def main():
         suggestions = data.get("permission_suggestions") or []
         options = ["Approve", "Deny"] + (["Always"] if suggestions else [])
         d = p.ask(title, detail, options, source, timeout=TIMEOUT, open=terminal_app(), full=True)
-        if d is None or d["via"] in ("dismiss", "open"):
+        if d is None or d["via"] in ("dismiss", "open", "off"):
             return  # answer it at the computer
         choice = d["choice"]
         if d["via"] == "voice":

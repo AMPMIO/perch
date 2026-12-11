@@ -178,7 +178,7 @@ def confirm_and_run():
         return
     st["busy"] = f"{'Unloading' if loaded else 'Loading'} {name}…"
     publish()
-    p.notify(st["busy"], "Tiiny Pocket", tone="accent")
+    p.notify(st["busy"], "Tiiny Pocket", tone="accent", keep=False)
     _, err = cli_tty("unload" if loaded else "load", mid, "-y")
     st["busy"] = ""
     refresh()
@@ -186,7 +186,7 @@ def confirm_and_run():
     if err:
         p.notify(f"{verb} failed", f"{name}: {err}", tone="err", ttl=8)
     else:
-        p.notify(f"{name} {'unloaded' if loaded else 'loaded'}", "Tiiny Pocket", tone="ok")
+        p.notify(f"{name} {'unloaded' if loaded else 'loaded'}", "Tiiny Pocket", tone="ok", keep=False)
 
 
 @p.on("input")

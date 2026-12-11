@@ -31,7 +31,7 @@ def on_input(ev):
         count += 1
         p.patch("main", {"id": "count", "text": str(count), "tone": "accent" if count % 2 else ""})
     elif ev["kind"] == "tap":
-        p.notify(f"Tapped {ev.get('widget')}", "hello.py got your touch")
+        p.notify(f"Tapped {ev.get('widget')}", "hello.py got your touch", keep=False)
 
 
 p.run_forever()
