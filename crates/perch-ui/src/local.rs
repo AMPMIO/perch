@@ -210,7 +210,35 @@ impl Ui {
                 let (p, _) = self.snoozed.remove(i);
                 self.reopen(p, now);
             }
-            Entry::Note(i) => {
+            Entry::Note(i) => self.open_note(i, now),
+            Entry::ClearAll => {
+                self.inbox.clear();
+                self.flash = Some(("Cleared".into(), false, now));
+                self.refresh_inbox(now);
+                return vec![cleared("*")];
+            }
+        }
+        Vec::new()
+    }
+
+    /// A tap on the banner: the notification in full, with Open / Clear / Keep.
+    pub(crate) fn open_toast(&mut self, now: Instant) {
+        let Some((n, _)) = self.toast.take() else { return };
+        match self.inbox.iter().position(|x| x.id == n.id) {
+            Some(i) => self.open_note(i, now),
+            // a transient one: not kept, but still worth reading in full
+            None => {
+                self.inbox.push_front(Note { id: n.id.clone(), n, at: now, read: true });
+                self.open_note(0, now);
+                self.inbox.pop_front();
+            }
+        }
+    }
+
+    /// Show inbox entry `i` as a popup.
+    fn open_note(&mut self, i: usize, now: Instant) {
+        {
+            {
                 let note = self.inbox[i].clone();
                 self.inbox[i].read = true;
                 let n = &note.n;
@@ -234,14 +262,7 @@ impl Ui {
                 self.requests.push_front(Pending { req, origin: LOCAL, at: now });
                 self.refresh_inbox(now);
             }
-            Entry::ClearAll => {
-                self.inbox.clear();
-                self.flash = Some(("Cleared".into(), false, now));
-                self.refresh_inbox(now);
-                return vec![cleared("*")];
-            }
         }
-        Vec::new()
     }
 
     /// Bring a waiting question back up as a popup.

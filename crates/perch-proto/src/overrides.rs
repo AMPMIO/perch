@@ -46,13 +46,25 @@ pub struct WidgetOverride {
     pub label: Option<String>,
 }
 
+/// Widgets designed for the whole screen (the player, a bot's face and words). Squeezed into
+/// a grid cell they break, so screens holding one keep the layout their module gave them.
+pub fn whole_screen(kind: &str) -> bool {
+    matches!(kind, "nowplaying" | "bot")
+}
+
+/// True when the builder may change this screen's grid and placement.
+pub fn layout_editable(s: &Screen) -> bool {
+    !s.widgets.iter().any(|w| whole_screen(&w.kind))
+}
+
 /// The screen as the device should show it.
 pub fn apply_screen(o: &ScreenOverride, s: &Screen) -> Screen {
     let mut out = s.clone();
-    if let Some(c) = o.cols {
+    let editable = layout_editable(s);
+    if let Some(c) = o.cols.filter(|_| editable) {
         out.cols = c.clamp(1, 8);
     }
-    if let Some(r) = o.rows {
+    if let Some(r) = o.rows.filter(|_| editable) {
         out.rows = r.clamp(1, 6);
     }
     if let Some(t) = &o.title {
@@ -61,10 +73,10 @@ pub fn apply_screen(o: &ScreenOverride, s: &Screen) -> Screen {
     out.widgets.retain(|w| !o.widgets.get(&w.id).is_some_and(|wo| wo.hidden));
     for w in &mut out.widgets {
         if let Some(wo) = o.widgets.get(&w.id) {
-            if wo.at.is_some() {
+            if wo.at.is_some() && editable {
                 w.at = wo.at;
             }
-            if wo.span.is_some() {
+            if wo.span.is_some() && editable {
                 w.span = wo.span;
             }
             if let Some(st) = &wo.style {

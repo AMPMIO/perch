@@ -517,22 +517,93 @@ fn request_modal(f: &mut Fonts, ui: &Ui, pm: &mut Pixmap, now: Instant) {
     }
 }
 
+thread_local! {
+    static NP_BG: std::cell::RefCell<Option<(String, Pixmap)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The player's background: a glow in the album's colour from behind the artwork, in a few
+/// flat steps blended with a 4x4 ordered (Bayer) dither in 2-pixel dots. Made once per
+/// album and size, then copied row by row inside the rounded corners.
+fn dithered_glow(pm: &mut Pixmap, r: [f32; 4], radius: f32, centre: (f32, f32), surface: Rgb, dom: Rgb) {
+    const BAYER: [[f32; 4]; 4] = [[0.0, 8.0, 2.0, 10.0], [12.0, 4.0, 14.0, 6.0], [3.0, 11.0, 1.0, 9.0], [15.0, 7.0, 13.0, 5.0]];
+    let (x0, y0) = (r[0].round().max(0.0) as i32, r[1].round().max(0.0) as i32);
+    let (w, h) = (r[2].round() as i32, r[3].round() as i32);
+    if w < 8 || h < 8 {
+        return;
+    }
+    let key = format!("{w}x{h}{surface:?}{dom:?}{:.0}{:.0}", centre.0 - x0 as f32, centre.1 - y0 as f32);
+    NP_BG.with(|cell| {
+        let mut cache = cell.borrow_mut();
+        if cache.as_ref().map(|(k, _)| k != &key).unwrap_or(true) {
+            let Some(mut layer) = Pixmap::new(w as u32, h as u32) else { return };
+            let steps = 5.0f32;
+            let (cx, cy) = (centre.0 - x0 as f32, centre.1 - y0 as f32);
+            let reach = w as f32 * 0.8;
+            let cols: Vec<Rgb> = (0..=steps as usize).map(|k| mix(mix(surface, dom, 0.10), dom, 0.22 * k as f32 / steps)).collect();
+            let data = layer.data_mut();
+            for py in 0..h {
+                for px in 0..w {
+                    let d = ((px as f32 - cx).powi(2) + (py as f32 - cy).powi(2)).sqrt();
+                    let v = (1.0 - d / reach).clamp(0.0, 1.0).powf(1.4) * steps;
+                    let threshold = (BAYER[((py / 2) & 3) as usize][((px / 2) & 3) as usize] + 0.5) / 16.0;
+                    let k = (v.floor() + if v.fract() > threshold { 1.0 } else { 0.0 }).min(steps) as usize;
+                    let c = cols[k];
+                    let i = ((py * w + px) * 4) as usize;
+                    data[i..i + 4].copy_from_slice(&[c[0], c[1], c[2], 255]);
+                }
+            }
+            *cache = Some((key, layer));
+        }
+        let Some((_, layer)) = cache.as_ref() else { return };
+        let (pw, ph) = (pm.width() as i32, pm.height() as i32);
+        let src = layer.data();
+        let dst = pm.data_mut();
+        let rad = radius.max(0.0);
+        for py in 0..h {
+            let gy = y0 + py;
+            if gy < 0 || gy >= ph {
+                continue;
+            }
+            // inset at the rounded corners (one pixel in, so the anti-aliased edge stays)
+            let dy = if (py as f32) < rad { rad - py as f32 - 0.5 } else if (py as f32) > h as f32 - rad { py as f32 + 0.5 - (h as f32 - rad) } else { 0.0 };
+            let inset = if dy > 0.0 { (rad - (rad * rad - dy * dy).max(0.0).sqrt()).ceil() as i32 + 1 } else { 0 };
+            let (a, b) = (inset.max(0), (w - inset).min(pw - x0));
+            if b <= a {
+                continue;
+            }
+            let s0 = ((py * w + a) * 4) as usize;
+            let d0 = ((gy * pw + x0 + a) * 4) as usize;
+            let n = ((b - a) * 4) as usize;
+            dst[d0..d0 + n].copy_from_slice(&src[s0..s0 + n]);
+        }
+    });
+}
+
+/// Where a banner settles (and where a tap opens it).
+pub const TOAST_Y: f32 = 60.0;
+pub const TOAST_H: f32 = 76.0;
+
 fn toast(f: &mut Fonts, ui: &Ui, pm: &mut Pixmap, now: Instant) {
     let t = &ui.theme;
     let Some((n, at)) = &ui.toast else { return };
     let age = now.saturating_duration_since(*at).as_secs_f32();
     let ttl = n.ttl_s.unwrap_or(5.0).clamp(1.0, 60.0);
     let fade = ((ttl - age) / 0.4).clamp(0.0, 1.0);
-    let y = -80.0 + ease_out(age / 0.28) * 140.0;
+    let y = -80.0 + ease_out(age / 0.28) * (TOAST_Y + 80.0);
     let a = (fade * 250.0) as u8;
     let tone = t.tone_or(&n.tone, t.accent);
-    fill_rrect(pm, 110.0, y, 580.0, 76.0, 16.0, t.raised, a);
-    fill_rrect(pm, 110.0, y, 6.0, 76.0, 3.0, tone, a);
-    let title = f.fit(BOLD, 20.0, &n.title, 530.0);
+    // full width, up to where the knob starts
+    let (x, w) = (16.0, t.right_limit(TOAST_Y, TOAST_Y + TOAST_H) - 16.0 - 16.0);
+    fill_rrect(pm, x, y, w, TOAST_H, t.radius.min(16.0), t.raised, a);
+    fill_rrect(pm, x, y, 6.0, TOAST_H, 3.0f32.min(t.radius), tone, a);
     let clip = (0, 0, W as i32, H as i32);
-    f.draw_ex(pm, BOLD, 20.0, &title, 134.0, y + 32.0, t.text, a, clip);
-    let detail = f.fit(SANS, 16.0, &n.detail, 530.0);
-    f.draw_ex(pm, SANS, 16.0, &detail, 134.0, y + 58.0, t.dim, a, clip);
+    let hint = "tap to open";
+    let hw = f.width(SANS, 13.0, hint);
+    let title = f.fit(BOLD, 20.0, &n.title, w - 48.0 - hw - 16.0);
+    f.draw_ex(pm, BOLD, 20.0, &title, x + 24.0, y + 32.0, t.text, a, clip);
+    f.draw_ex(pm, SANS, 13.0, hint, x + w - 20.0 - hw, y + 31.0, t.faint, a, clip);
+    let detail = f.fit(SANS, 16.0, &n.detail, w - 48.0);
+    f.draw_ex(pm, SANS, 16.0, &detail, x + 24.0, y + 58.0, t.dim, a, clip);
 }
 
 fn flash(f: &mut Fonts, ui: &Ui, pm: &mut Pixmap, now: Instant) {
@@ -960,6 +1031,8 @@ fn nowplaying(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, r: [f32; 4], pm: &m
     let secs = now.saturating_duration_since(ui.started).as_secs_f32();
 
     fill_rrect(pm, x, y, wd, ht, t.radius + 4.0, mix(t.surface, dom, 0.12), 255);
+    let [ax0, ay0, art0, _] = g.art;
+    dithered_glow(pm, [x, y, wd, ht], t.radius + 4.0, (ax0 + art0 / 2.0, ay0 + art0 / 2.0), t.surface, dom);
 
     // artwork
     let [ax, ay, art, _] = g.art;

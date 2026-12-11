@@ -810,6 +810,13 @@ impl Ui {
             return self.request_key(k, now);
         }
         let cur = self.current.clone().unwrap_or_default();
+        // a tap on the banner opens that notification
+        if let (Key::Tap(_, y), Some((_, at))) = (k, &self.toast) {
+            if now.saturating_duration_since(*at).as_secs_f32() > 0.15 && (crate::render::TOAST_Y..crate::render::TOAST_Y + crate::render::TOAST_H).contains(&y) {
+                self.open_toast(now);
+                return Vec::new();
+            }
+        }
         if let Some(out) = self.local_key(&cur, k, now) {
             return out;
         }

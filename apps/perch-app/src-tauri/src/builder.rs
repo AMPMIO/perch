@@ -62,6 +62,8 @@ pub struct Preview {
     pub customised: bool,
     pub content: [f32; 4],
     pub keepout: [f32; 3],
+    /// Why the grid and placement can't change on this screen, when they can't.
+    pub fixed: String,
 }
 
 fn screen<'a>(snap: &'a Snapshot, id: &str) -> Result<&'a Screen, String> {
@@ -183,6 +185,7 @@ pub fn preview(renderer: &mut Renderer, snap: &Snapshot, ov: &Overrides, id: &st
         customised: o.is_some_and(|o| *o != ScreenOverride::default()),
         content: CONTENT,
         keepout: theme.keepout,
+        fixed: fixed_reason(raw),
     })
 }
 
@@ -204,12 +207,23 @@ fn overlaps(a: (u8, u8, u8, u8), b: (u8, u8, u8, u8)) -> bool {
     a.0 < b.0 + b.2 && b.0 < a.0 + a.2 && a.1 < b.1 + b.3 && b.1 < a.1 + a.3
 }
 
+fn fixed_reason(s: &perch_proto::Screen) -> String {
+    match s.widgets.iter().find(|w| perch_proto::overrides::whole_screen(&w.kind)).map(|w| w.kind.as_str()) {
+        Some("nowplaying") => "The player is made for the whole screen, so its size and place are fixed. You can still rename it and pick its style.".into(),
+        Some(_) => "A bot’s face and words are made for the whole screen, so its size and place are fixed.".into(),
+        None => String::new(),
+    }
+}
+
 /// Apply one builder edit to the overrides for `id`.
 pub fn edit(snap: &Snapshot, ov: &mut Overrides, id: &str, e: Edit) -> Result<(), String> {
     let raw = screen(snap, id)?.clone();
     if matches!(e, Edit::Reset) {
         ov.remove(id);
         return Ok(());
+    }
+    if matches!(e, Edit::Move { .. } | Edit::Resize { .. } | Edit::Grid { .. }) && !perch_proto::overrides::layout_editable(&raw) {
+        return Err(fixed_reason(&raw));
     }
     let theme = theme_of(snap);
     let cur = shown(snap, ov, &raw);
