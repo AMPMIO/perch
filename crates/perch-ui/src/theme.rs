@@ -112,7 +112,7 @@ impl Theme {
             "err" | "error" | "bad" => self.err,
             "accent" => self.accent,
             "dim" => self.dim,
-            _ => fallback,
+            _ => parse_hex(tone).unwrap_or(fallback),
         }
     }
 }

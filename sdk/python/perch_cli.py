@@ -8,6 +8,7 @@
   perch settings --level important                         # banners only for what matters
   perch show inbox                                         # inbox | settings | menu | <module>/<screen>
   perch play https://youtu.be/...                          # video on the Car Thing, sound here
+  perch say "what's on tomorrow?"                          # type to the bot on screen
 
 ask prints the answer (the option, or the transcribed spoken reply) and exits
   0  answered            (--json prints {"choice", "index", "via", "text"})
@@ -18,6 +19,7 @@ import argparse
 import json
 import os
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from perch_sdk import HubUnavailable, Perch  # noqa: E402
@@ -53,6 +55,9 @@ def main(argv=None):
     st.add_argument("--dim-after", type=int, metavar="MIN", help="dim after MIN idle minutes (0 = never)")
     st.add_argument("--off-after", type=int, metavar="MIN", help="screen off after MIN idle minutes (0 = never)")
     st.add_argument("--center", choices=onoff, help="Notification Center screen")
+    sy = sub.add_parser("say", help="send words to the screen that's showing, as if spoken (e.g. to a bot)")
+    sy.add_argument("text", nargs="+")
+    sy.add_argument("--screen", default="", help="full screen id, e.g. bots/main (default: the one showing)")
     pl = sub.add_parser("play", help="play a video on the Car Thing (sound on this Mac)")
     pl.add_argument("url", help="YouTube or any yt-dlp site, a file, or a stream URL")
     pl.add_argument("--mute", action="store_true", help="picture only")
@@ -93,6 +98,11 @@ def main(argv=None):
             print("perch: nothing to change (see perch settings -h)", file=sys.stderr)
             return 1
         p.settings(**prefs)
+        p.close()
+        return 0
+    if args.cmd == "say":
+        p.send({"type": "voice", "stream": "", "screen": args.screen, "text": " ".join(args.text)})
+        time.sleep(0.3)
         p.close()
         return 0
     if args.cmd == "show":

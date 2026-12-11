@@ -114,6 +114,13 @@ class w:
         return w._mk("video", id, label, image=image, text=waiting, style="full" if full else None, **kw)
 
     @staticmethod
+    def bot(id, name, state="idle", reply="", said="", color=None, roster=(), sel=0, **kw):
+        """An agent's face: state idle | starting | listening | thinking | talking | error (the
+        device animates it), its latest reply, and what you said (or what it's doing). roster:
+        dicts {label, sub, tone: "#rrggbb"} for every bot, drawn as dots; sel = which is this."""
+        return w._mk("bot", id, name, text=reply, sub=said, tone=color, state=state, items=list(roster), sel=sel, **kw)
+
+    @staticmethod
     def menu(id, items=(), tabs=None, tab=None, sel=None, empty=None, **kw):
         """A touch/knob list. Items: dicts or (label, sub, value) tuples. The device keeps the
         highlight; turning the knob moves it, pressing or tapping sends
@@ -207,14 +214,20 @@ class Perch:
         return self.visible == screen_id
 
     # ------------------------------------------------------------- screens
-    def screen(self, id, widgets, title="", cols=3, rows=2, knob=None, hidden=False):
+    def screen(self, id, widgets, title="", cols=3, rows=2, knob=None, hidden=False, swipe=None, voice=False):
         """Create/replace a screen. `hidden=True` keeps it out of the pager: open it with
-        show(), and Back returns to where the user came from."""
+        show(), and Back returns to where the user came from. knob="capture" / swipe="capture"
+        send turns / left-right swipes here as `input` (value +1 = next) instead of paging;
+        voice=True sends push-to-talk words on this screen here as a `voice` message."""
         msg = {"type": "screen.set", "id": id, "title": title, "cols": cols, "rows": rows, "widgets": list(widgets)}
         if knob:
             msg["knob"] = knob
         if hidden:
             msg["hidden"] = True
+        if swipe:
+            msg["swipe"] = swipe
+        if voice:
+            msg["voice"] = True
         self.send(msg)
 
     def patch(self, id, *widgets, title=None):

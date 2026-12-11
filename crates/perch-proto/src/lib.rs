@@ -201,6 +201,14 @@ pub struct Screen {
     /// `screen.show` and Back returns to wherever the user came from.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
+    /// "capture": left/right swipes go to the screen's owner (`input` kind `swipe`, value +1 =
+    /// next) instead of paging between screens.
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub swipe: String,
+    /// Push-to-talk on this screen sends the words to its owner (a `voice` message), whatever
+    /// the hub's voice target is.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub voice: bool,
     #[serde(default)]
     pub widgets: Vec<Widget>,
 }
@@ -264,6 +272,9 @@ pub struct Widget {
     /// `menu`: selected row. Setting it (or changing `items`/`tab`) moves the highlight.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sel: Option<u32>,
+    /// `bot`: idle | starting | listening | thinking | talking | error (the device animates it).
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub state: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]

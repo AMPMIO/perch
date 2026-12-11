@@ -398,6 +398,18 @@ impl Hub {
             Msg::ScreenShow { id } if id.contains('/') => self.to_device(Msg::ScreenShow { id }),
             Msg::ScreenShow { id } => self.to_device(Msg::ScreenShow { id: ns(&name, &id) }),
             Msg::Settings(s) => self.to_device(Msg::Settings(s)),
+            // typed words, delivered as if spoken on a screen (default: the one showing)
+            Msg::Voice(mut v) if !v.text.trim().is_empty() => {
+                if v.screen.is_empty() {
+                    v.screen = self.visible.clone();
+                }
+                v.via = "module".into();
+                if v.stream.is_empty() {
+                    let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+                    v.stream = format!("typed-{ms}");
+                }
+                self.voice(v);
+            }
             Msg::ImagePut(ip) => match images::normalize(&ip, &self.base) {
                 Ok(png) => {
                     let id = ns_image(&name, &ip.id);
@@ -554,6 +566,9 @@ impl Hub {
         let route = if !a.request.is_empty() {
             Route::Reply
         } else if owner == "media" && vc.music_commands {
+            Route::Module
+        } else if self.screens.get(&a.screen).is_some_and(|s| s.voice) {
+            // the screen asked for the words itself (a bot, a search box)
             Route::Module
         } else {
             match vc.target.as_str() {

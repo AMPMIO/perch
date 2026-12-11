@@ -431,6 +431,9 @@ impl Ui {
             if w.kind == "nowplaying" && w.playing == Some(true) {
                 mode = Anim::Ambient;
             }
+            if w.kind == "bot" && crate::bot::animating(w) {
+                return Anim::Active;
+            }
         }
         mode
     }
@@ -784,13 +787,14 @@ impl Ui {
                 return self.show(INBOX, 1, now);
             }
         }
-        let (capture, knob_nav, menu) = match self.screens.get(&cur) {
+        let (capture, knob_nav, menu, swipes) = match self.screens.get(&cur) {
             Some(s) => (
                 s.knob == "capture",
                 s.knob == "nav",
                 s.widgets.iter().find(|w| w.kind == "menu").map(|w| w.id.clone()),
+                s.swipe == "capture",
             ),
-            None => (false, false, None),
+            None => (false, false, None, false),
         };
         match k {
             Key::Knob(d) if menu.is_some() && !knob_nav => {
@@ -799,6 +803,7 @@ impl Ui {
             }
             Key::Knob(d) if capture => vec![input(&cur, "knob", "", d)],
             Key::Knob(d) => self.step(d.signum(), now),
+            Key::Swipe(d) if swipes => vec![input(&cur, "swipe", "", -d.signum())],
             Key::Swipe(d) => self.step(-d.signum(), now),
             Key::SwipeV(d) => {
                 if let Some(m) = &menu {

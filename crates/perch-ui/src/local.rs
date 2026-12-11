@@ -64,6 +64,8 @@ fn menu_screen(id: &str, title: &str, empty: &str) -> Screen {
         rows: 1,
         knob: String::new(),
         hidden: false,
+        swipe: String::new(),
+        voice: false,
         widgets: vec![Widget { id: "m".into(), kind: "menu".into(), text: empty.into(), ..Default::default() }],
     }
 }

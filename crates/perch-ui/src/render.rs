@@ -18,7 +18,7 @@ pub const GAP: f32 = 10.0;
 
 /// Widgets that keep their own content clear of the knob get their whole cell.
 fn keepout_aware(kind: &str) -> bool {
-    matches!(kind, "nowplaying" | "menu" | "list" | "video")
+    matches!(kind, "nowplaying" | "menu" | "list" | "video" | "bot")
 }
 
 /// Grid placement: (widget index, [x, y, w, h]). Explicit `at` first-come, others auto-flow.
@@ -385,7 +385,7 @@ fn draw_screen(f: &mut Fonts, ui: &Ui, s: &Screen, pm: &mut Pixmap, now: Instant
 
 fn widget(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, r: [f32; 4], pm: &mut Pixmap, now: Instant) {
     let t = &ui.theme;
-    if !matches!(w.kind.as_str(), "nowplaying" | "image" | "menu") {
+    if !matches!(w.kind.as_str(), "nowplaying" | "image" | "menu" | "bot") {
         fill_rrect(pm, r[0], r[1], r[2], r[3], t.radius, t.surface, 255);
     }
     match w.kind.as_str() {
@@ -398,6 +398,7 @@ fn widget(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, r: [f32; 4], pm: &mut P
         "clock" => clock_w(f, ui, w, r, pm, now),
         "image" => image_w(f, ui, w, r, pm),
         "video" => video_w(f, ui, w, r, pm, now, false),
+        "bot" => crate::bot::draw(f, ui, w, r, pm, now),
         "menu" => menu(f, ui, sid, w, r, pm),
         "nowplaying" if w.style == "retro" && crate::skin::active(ui) => crate::skin::draw(f, ui, sid, w, r, pm, now),
         "nowplaying" if w.style == "retro" => crate::retro::draw(f, ui, sid, w, r, pm, now),
