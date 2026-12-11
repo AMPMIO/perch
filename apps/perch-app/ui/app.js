@@ -364,6 +364,187 @@ function orderCard() {
   return card;
 }
 
+// ------------------------------------------------------------------ buttons & quick menu
+// The Car Thing drawn as in the quick-menu mockup: click a control to choose what it does.
+const ICONS = {
+  brightness: 'M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8z M12 2v2 M12 20v2 M4.9 4.9l1.4 1.4 M17.7 17.7l1.4 1.4 M2 12h2 M20 12h2 M4.9 19.1l1.4-1.4 M17.7 6.3l1.4-1.4',
+  notifications: 'M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z M10 20a2 2 0 0 0 4 0',
+  quiet: 'M12 7v5l3 2 M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z',
+  inbox: 'M3 13l3-8h12l3 8v6H3z M3 13h5l1 3h6l1-3h5',
+  dictate: 'M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0z M5 11a7 7 0 0 0 14 0 M12 18v3',
+  nowplaying: 'M9 18V5l11-2v13 M9 18a3 3 0 1 1-6 0a3 3 0 1 1 6 0z M20 16a3 3 0 1 1-6 0a3 3 0 1 1 6 0z',
+  screenoff: 'M12 3v8 M6.3 6.3a8 8 0 1 0 11.4 0',
+  settings: 'M4 7h10 M18 7h2 M4 17h4 M12 17h8 M16 5v4 M10 15v4',
+};
+const MENU_ITEMS = [
+  ['brightness', 'Brightness', 'A dial: turn to change it, press to keep, Back to undo'],
+  ['notifications', 'Notifications', 'A second ring: All, Important only, Quiet 1 h, Do not disturb'],
+  ['quiet', 'Quiet 1 h', 'Do not disturb for an hour, then back to normal'],
+  ['inbox', 'Inbox', 'Opens the Notification Center'],
+  ['dictate', 'Dictate', 'Mic on until you press Back'],
+  ['nowplaying', 'Now Playing', 'Jumps to the player'],
+  ['screenoff', 'Screen off', 'Dark now; any touch or button wakes it'],
+  ['settings', 'Settings', 'The Settings screen on the Car Thing'],
+];
+const SVGNS = 'http://www.w3.org/2000/svg';
+function svg(tag, attrs, ...kids) {
+  const el = document.createElementNS(SVGNS, tag);
+  for (const [k, v] of Object.entries(attrs || {})) el.setAttribute(k, v);
+  kids.flat().forEach((k) => k != null && el.append(k));
+  return el;
+}
+const icon = (id, size, color) => {
+  const s = h('span', { class: 'ico' });
+  s.append(svg('svg', { width: size, height: size, viewBox: '0 0 24 24', 'aria-hidden': 'true' },
+    svg('path', { d: ICONS[id], fill: 'none', stroke: color || 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })));
+  return s;
+};
+
+// the quick menu as the Car Thing draws it: a wheel round the knob, the first item picked
+function wheelPreview(ids) {
+  const kx = 912, ky = 148, R = 300, STEP = 26, n = ids.length;
+  const root = svg('svg', { viewBox: '0 0 800 480', class: 'wheel', 'aria-hidden': 'true' });
+  root.append(svg('rect', { width: 800, height: 480, fill: '#0b0c0f' }));
+  root.append(svg('circle', { cx: kx, cy: ky, r: R, fill: 'none', stroke: '#23262d', 'stroke-width': 2 }));
+  const label = (MENU_ITEMS.find((m) => m[0] === ids[0]) || [])[1] || '';
+  root.append(svg('text', { x: 24, y: 34, fill: '#8d909c', 'font-size': 14, 'font-weight': 700 }, 'QUICK MENU'));
+  root.append(svg('text', { x: 24, y: 152, fill: '#eeeef4', 'font-size': 50, 'font-weight': 700 }, label));
+  for (let i = 0; i < n; i++) {
+    let k = i % n; if (k > n / 2) k -= n;
+    const a = (180 - k * STEP) * Math.PI / 180;
+    const x = kx + R * Math.cos(a), y = ky + R * Math.sin(a);
+    if (y < -40 || y > 520 || x > 840) continue;
+    const sel = k === 0, r = sel ? 42 : 28, s = sel ? 34 : 22;
+    if (sel) root.append(svg('circle', { cx: x, cy: y, r: r + 7, fill: 'rgba(255,168,56,0.22)' }));
+    root.append(svg('circle', { cx: x, cy: y, r, fill: sel ? '#ffa838' : '#16181d', stroke: sel ? 'none' : '#2a2d35' }));
+    root.append(svg('svg', { x: x - s / 2, y: y - s / 2, width: s, height: s, viewBox: '0 0 24 24' },
+      svg('path', { d: ICONS[ids[i]], fill: 'none', stroke: sel ? '#0b0c0f' : '#c9cbd3', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })));
+    if (!sel) {
+      const t = (MENU_ITEMS.find((m) => m[0] === ids[i]) || [])[1];
+      root.append(svg('text', { x: x - r - 14, y: y + 5, fill: '#8d909c', 'font-size': 15, 'text-anchor': 'end' }, t));
+    }
+  }
+  return root;
+}
+
+pages.buttons = async () => {
+  main.append(h('h1', {}, 'Buttons & quick menu'), h('p', { class: 'lede' },
+    'Click a control on the Car Thing to choose what it does. Hold the quick-menu button and a wheel of actions opens round the knob; pick what it shows on the right.'));
+  const box = h('div', { class: 'btnpage' });
+  main.append(box);
+  let sel = null;
+  let d = null, st = null, vs = null, screens = [];
+  const load = async () => {
+    [d, st, vs] = await Promise.all([deviceSettings(), invoke('settings').catch(() => null), invoke('voice_setup').catch(() => null)]);
+    try { screens = (await invoke('screens')).filter((s) => !s.hidden); } catch (e) { screens = []; }
+    if (sel == null) sel = 'b' + ((d && d.menu_button) || 4);
+  };
+  const menuIds = () => ((d && d.menu && d.menu.length) ? d.menu : MENU_ITEMS.map((m) => m[0]));
+  const holdBtn = () => (d && d.menu_button != null ? d.menu_button : 4);
+  const setDev = async (patch, msg) => {
+    if (!d) return toast('Connect the Car Thing to change this', true);
+    Object.assign(d, patch);
+    draw();
+    await setDevice(patch, msg);
+  };
+
+  const draw = () => {
+    box.innerHTML = '';
+    const hold = holdBtn();
+    const ids = menuIds();
+
+    // 1 · 2 · 3, as on the device
+    const step = (n, text) => h('div', { class: 'step' }, h('span', { class: 'n' }, n), h('span', {}, text));
+    box.append(h('div', { class: 'steps' },
+      step(1, hold ? `Hold button ${hold} for half a second` : 'No button opens it (see Button 1–4)'),
+      step(2, 'Turn the knob to move round the wheel'),
+      step(3, 'Press the knob to choose; Back closes')));
+
+    // the Car Thing
+    const S = 0.74;
+    const at = (x, y, w, hgt) => ({ left: (x - 40) * S + 'px', top: (y - 96) * S + 'px', width: w * S + 'px', height: hgt * S + 'px' });
+    const thing = h('div', { class: 'cthing', style: { width: 800 * S + 'px', height: 420 * S + 'px' } });
+    thing.append(h('div', { class: 'body', style: at(40, 144, 800, 360) }));
+    const screen = h('div', { class: 'scr', style: at(64, 168, 520, 312) });
+    screen.append(wheelPreview(ids));
+    thing.append(screen);
+    const ctl = (id, cls, style, text, title) => h('button', { class: cls + (sel === id ? ' sel' : ''), style, title,
+      onclick: () => { sel = id; draw(); } }, text);
+    [[1, 110], [2, 250], [3, 390], [4, 617]].forEach(([n, x]) => {
+      thing.append(ctl('b' + n, 'hbtn' + (n === hold ? ' hold' : ''), at(x, 124, 80, 22), String(n), `Button ${n}`));
+      if (n === hold) thing.append(h('span', { class: 'holdtag', style: at(x - 30, 100, 140, 18) }, 'hold ½ s'));
+    });
+    thing.append(ctl('knob', 'hknob', at(543, 150, 228, 228), h('span', {}, 'TURN', h('small', {}, 'press')), 'The knob'));
+    thing.append(ctl('back', 'hback', at(680, 418, 40, 40), '', 'Back'));
+    thing.append(h('span', { class: 'backtag', style: at(730, 428, 120, 20) }, 'Back'));
+
+    // what the picked control does
+    const panel = h('div', { class: 'card ctlpanel' });
+    const line = (label, note, control) => h('div', { class: 'spread', style: { margin: '12px 0' } },
+      h('div', {}, h('b', {}, label), note ? h('div', { class: 'small muted' }, note) : null), control);
+    if (sel && sel[0] === 'b') {
+      const n = Number(sel.slice(1));
+      const presets = st ? [0, 1, 2, 3].map((i) => st.presets[i] || '') : ['', '', '', ''];
+      const order = st && st.order.length ? st.order : screens.map((s) => s.id);
+      const pick = h('select', {}, h('option', { value: '' }, 'Nothing'),
+        screens.map((s) => h('option', { value: s.id }, `${s.title}  (${s.id})`)));
+      pick.value = presets[n - 1];
+      pick.addEventListener('change', () => {
+        presets[n - 1] = pick.value;
+        // keep the button numbers: set_order takes the four in order, blanks included
+        attempt(() => invoke('set_order', { order, presets }), pick.value ? `Button ${n} opens ${pick.value}` : `Button ${n} does nothing`)
+          .then(load).then(draw);
+      });
+      panel.append(h('h2', {}, `Button ${n}`),
+        line('Press', 'A quick press opens this screen.', pick),
+        line('Hold for the quick menu', n === hold ? 'Hold it half a second to open the wheel; a quick press still opens its screen.'
+          : hold ? `Button ${hold} opens it now. Turn this on to move it here.` : 'No button opens the quick menu.',
+          sw(n === hold, (on) => setDev({ menu_button: on ? n : 0 }, on ? `Hold button ${n} for the quick menu` : 'No button opens the quick menu'))));
+    } else if (sel === 'knob') {
+      panel.append(h('h2', {}, 'The knob'),
+        h('p', {}, 'Turn: the next or previous screen (or what the screen uses it for, like volume or a list). Press: the screen’s action. In the quick menu: turn to move round the wheel, press to choose.'),
+        line('Reverse direction', 'Turn the other way, everywhere.', sw(d && d.knob_reverse, (on) => setDev({ knob_reverse: on }, on ? 'Knob reversed' : 'Knob normal'))));
+    } else if (sel === 'back') {
+      const enabled = vs && vs.settings ? vs.settings.enabled : false;
+      panel.append(h('h2', {}, 'Back'),
+        h('p', {}, 'Press: back to the last screen, or up a level in the quick menu.'),
+        line('Hold to talk', 'Hold Back and speak; double-press keeps the mic on until the next press. Set up on the Voice page.',
+          sw(enabled, (on) => attempt(() => invoke('set_voice', { on }), on ? 'Push-to-talk on' : 'Push-to-talk off').then(load).then(draw))));
+    }
+    if (!d) panel.append(h('p', { class: 'small' }, 'The Car Thing isn’t connected: button presses still save, the rest needs the device.'));
+
+    // the quick menu's items
+    const menu = h('div', { class: 'card' }, h('h2', {}, 'Quick menu'),
+      h('p', {}, 'On the wheel in this order. The first one is picked when it opens the first time.'));
+    const rows = ids.map((id) => [id, true]).concat(MENU_ITEMS.map((m) => m[0]).filter((id) => !ids.includes(id)).map((id) => [id, false]));
+    rows.forEach(([id, on], i) => {
+      const [, label, note] = MENU_ITEMS.find((m) => m[0] === id);
+      const move = (dir) => {
+        const next = ids.slice();
+        const j = i + dir;
+        if (j < 0 || j >= next.length) return;
+        [next[i], next[j]] = [next[j], next[i]];
+        setDev({ menu: next });
+      };
+      menu.append(h('div', { class: 'mrow' + (on ? '' : ' off') },
+        sw(on, (v) => {
+          if (!v && ids.length === 1) { toast('The quick menu needs at least one item', true); draw(); return; }
+          setDev({ menu: v ? ids.concat(id) : ids.filter((x) => x !== id) }, v ? `${label} added` : `${label} removed`);
+        }),
+        icon(id, 20),
+        h('div', { class: 'grow' }, h('b', {}, label), h('div', { class: 'small muted' }, note)),
+        on ? h('div', { class: 'row' },
+          h('button', { class: 'mini', disabled: i === 0, onclick: () => move(-1), title: 'Earlier' }, '↑'),
+          h('button', { class: 'mini', disabled: i === ids.length - 1, onclick: () => move(1), title: 'Later' }, '↓')) : null));
+    });
+    menu.append(h('p', { class: 'small', style: { marginTop: '12px' } }, 'perch show menu opens it from a script.'));
+
+    box.append(h('div', { class: 'btncols' }, h('div', {}, thing, panel), menu));
+  };
+  await load();
+  draw();
+};
+
 // ------------------------------------------------------------------ modules
 pages.modules = async () => {
   main.append(h('h1', {}, 'Modules'), h('p', { class: 'lede' }, 'Modules are small programs that put screens on the Car Thing. Turning one on or off restarts the hub.'));

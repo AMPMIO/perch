@@ -53,6 +53,11 @@ commits that shipped them.
   message for device preferences; `device/inbox` and `device/settings` screens.
 
 ### Changed
+- Perch for Mac: a **Buttons** page drawn like the Car Thing. Click a control to set what it
+  does (the screen a button opens, which button holds for the quick menu, knob direction, Back
+  for push-to-talk) and pick the quick menu's items and their order, with a live preview.
+- The quick menu's items and the button that opens it are device settings (`menu`,
+  `menu_button`), saved on the Car Thing.
 - The quick menu is a wheel round the knob (option C of the mockups): it turns with the knob so
   the pick sits next to it. Brightness and Notifications slide the pick in beside the knob and
   open their dial or ring one layer further out.

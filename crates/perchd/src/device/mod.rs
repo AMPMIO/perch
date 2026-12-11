@@ -31,8 +31,9 @@ pub enum Ev {
     Key(Key),
     /// Back button down (true) / up (false): short press = Back, hold = push-to-talk.
     Back(bool),
-    /// Preset 4 down / up: short press = preset 4, hold = quick menu.
-    Menu(bool),
+    /// A top button (1-4) down / up. The one chosen for the quick menu (`menu_button`, 4 by
+    /// default): short press = that preset, hold = quick menu. The others act when pressed.
+    Preset(u8, bool),
     /// 100 ms of mono mic audio from the push-to-talk recorder.
     Audio { stream: String, pcm: Vec<u8>, level: f32 },
     Touch(Option<(f32, f32)>),
@@ -185,8 +186,9 @@ fn run(rot: u32, port: u16) -> R<()> {
     let mut save_due: Option<Instant> = None;
     // after waking the screen, swallow the touch / press that woke it
     let mut wake_guard: Option<Instant> = None;
-    // preset 4 held: when it went down, and whether the hold already opened the menu
-    let mut menu_down: Option<(Instant, bool)> = None;
+    // the quick-menu button held: when it went down, whether the hold already opened the menu,
+    // and which button it is
+    let mut menu_down: Option<(Instant, bool, u8)> = None;
     // "Screen off" from the quick menu: dark until the next touch or button
     let mut force_off = false;
     // video frames that arrived this turn: only the newest per stream gets decoded
@@ -207,14 +209,14 @@ fn run(rot: u32, port: u16) -> R<()> {
         };
         let since = now.saturating_duration_since(last_draw);
         let mut wait = interval.saturating_sub(since).min(Duration::from_millis(250));
-        if ptt.pending() || menu_down.is_some_and(|(_, opened)| !opened) {
+        if ptt.pending() || menu_down.is_some_and(|(_, opened, _)| !opened) {
             wait = wait.min(Duration::from_millis(25));
         }
         let mut dirty = false;
         let screen_off = bl.level == backlight::Level::Off;
         let mut handle = |ev: Ev, ui: &mut Ui, dirty: &mut bool| {
             let now = Instant::now();
-            if matches!(ev, Ev::Key(_) | Ev::Touch(_) | Ev::Back(_) | Ev::Menu(_)) {
+            if matches!(ev, Ev::Key(_) | Ev::Touch(_) | Ev::Back(_) | Ev::Preset(..)) {
                 force_off = false;
                 if screen_off && wake_guard.is_none() {
                     wake_guard = Some(now + Duration::from_millis(600));
@@ -240,16 +242,24 @@ fn run(rot: u32, port: u16) -> R<()> {
                     let a = if down { ptt.down(now) } else { ptt.up(now) };
                     run_act(a, &mut ptt, ui, &hubs, &peers, &tx, now)
                 }
-                Ev::Menu(true) => {
-                    menu_down = Some((now, false));
+                Ev::Preset(n, true) if n == ui.prefs.menu_button => {
+                    menu_down = Some((now, false, n));
                     Vec::new()
                 }
-                Ev::Menu(false) => match menu_down.take() {
+                Ev::Preset(n, true) => {
+                    eprintln!("perchd: input Preset({n}) on {}", ui.current.as_deref().unwrap_or("-"));
+                    ui.key(perch_ui::Key::Preset(n), now)
+                }
+                Ev::Preset(n, false) => match menu_down.take() {
                     // a hold already opened the menu: letting go leaves it open
-                    Some((_, true)) => Vec::new(),
-                    _ => {
-                        eprintln!("perchd: input Preset(4) on {}", ui.current.as_deref().unwrap_or("-"));
-                        ui.key(perch_ui::Key::Preset(4), now)
+                    Some((_, true, _)) => Vec::new(),
+                    Some((_, false, m)) if m == n => {
+                        eprintln!("perchd: input Preset({n}) on {}", ui.current.as_deref().unwrap_or("-"));
+                        ui.key(perch_ui::Key::Preset(n), now)
+                    }
+                    other => {
+                        menu_down = other;
+                        Vec::new()
                     }
                 },
                 Ev::Audio { stream, pcm, level } => {
@@ -320,9 +330,9 @@ fn run(rot: u32, port: u16) -> R<()> {
             }
             dirty = true;
         }
-        if let Some((at, false)) = menu_down {
+        if let Some((at, false, n)) = menu_down {
             if now.saturating_duration_since(at) >= Duration::from_millis(450) {
-                menu_down = Some((at, true));
+                menu_down = Some((at, true, n));
                 if ui.radial.is_some() {
                     ui.close_radial();
                 } else {

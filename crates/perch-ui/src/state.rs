@@ -68,12 +68,27 @@ pub struct Prefs {
     pub important_only: bool,
     pub center: bool,
     pub knob_reverse: bool,
+    /// Quick menu items by id, in order (see `radial::Item::id`).
+    pub menu: Vec<String>,
+    /// Top button held for the quick menu (1-4), 0 = none.
+    pub menu_button: u8,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
         // the stock behaviour: light sensor on, nothing dims or sleeps
-        Prefs { brightness: 80, auto_brightness: true, dim_after_min: 0, off_after_min: 0, dnd: false, important_only: false, center: true, knob_reverse: false }
+        Prefs {
+            brightness: 80,
+            auto_brightness: true,
+            dim_after_min: 0,
+            off_after_min: 0,
+            dnd: false,
+            important_only: false,
+            center: true,
+            knob_reverse: false,
+            menu: crate::radial::ITEMS.iter().map(|i| i.id().to_string()).collect(),
+            menu_button: 4,
+        }
     }
 }
 
@@ -105,6 +120,21 @@ impl Prefs {
         if let Some(v) = s.knob_reverse {
             self.knob_reverse = v;
         }
+        if let Some(v) = &s.menu {
+            // known ids only, each once; an empty menu isn't a menu, so that's ignored
+            let mut ids: Vec<String> = Vec::new();
+            for id in v {
+                if crate::radial::Item::from_id(id).is_some() && !ids.contains(id) {
+                    ids.push(id.clone());
+                }
+            }
+            if !ids.is_empty() {
+                self.menu = ids;
+            }
+        }
+        if let Some(v) = s.menu_button {
+            self.menu_button = v.min(4);
+        }
         *self != before
     }
 
@@ -118,6 +148,8 @@ impl Prefs {
             important_only: Some(self.important_only),
             center: Some(self.center),
             knob_reverse: Some(self.knob_reverse),
+            menu: Some(self.menu.clone()),
+            menu_button: Some(self.menu_button),
         }
     }
 }

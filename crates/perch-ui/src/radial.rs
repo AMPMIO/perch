@@ -44,6 +44,24 @@ pub const ITEMS: [Item; 8] = [
 ];
 
 impl Item {
+    /// The id used in settings (`menu`).
+    pub fn id(self) -> &'static str {
+        match self {
+            Item::Brightness => "brightness",
+            Item::Notifications => "notifications",
+            Item::Quiet => "quiet",
+            Item::Inbox => "inbox",
+            Item::Dictate => "dictate",
+            Item::NowPlaying => "nowplaying",
+            Item::ScreenOff => "screenoff",
+            Item::Settings => "settings",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Item> {
+        ITEMS.iter().copied().find(|i| i.id() == id)
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Item::Brightness => "Brightness",
@@ -199,8 +217,14 @@ fn wrap(k: f32, n: usize) -> f32 {
 }
 
 impl Ui {
+    /// The quick menu's items, as chosen in settings (all of them if none are).
+    pub fn menu_items(&self) -> Vec<Item> {
+        let v: Vec<Item> = self.prefs.menu.iter().filter_map(|id| Item::from_id(id)).collect();
+        if v.is_empty() { ITEMS.to_vec() } else { v }
+    }
+
     pub fn open_radial(&mut self, now: Instant) {
-        let top = self.radial_last;
+        let top = self.radial_last.min(self.menu_items().len() - 1);
         self.radial = Some(Radial::new(top, (self.prefs.brightness, self.prefs.auto_brightness), now));
         self.last_active = now;
     }
@@ -274,10 +298,11 @@ impl Ui {
     }
 
     fn radial_choose(&mut self, now: Instant) -> Vec<Out> {
+        let items = self.menu_items();
         let level = self.notify_level();
         let was = (self.prefs.brightness, self.prefs.auto_brightness);
         let Some(r) = self.radial.as_mut() else { return Vec::new() };
-        let item = ITEMS[r.top];
+        let item = items[r.top.min(items.len() - 1)];
         match item {
             Item::Brightness => {
                 r.go(Level::Brightness, 0, now);
@@ -347,6 +372,7 @@ impl Ui {
     /// Keys while the menu is open: it takes all of them.
     pub(crate) fn radial_key(&mut self, k: Key, now: Instant) -> Vec<Out> {
         let Some(r) = self.radial.clone() else { return Vec::new() };
+        let n_items = self.menu_items().len();
         match (r.level, k) {
             (_, Key::Preset(_)) => {
                 self.close_radial();
@@ -354,7 +380,7 @@ impl Ui {
             }
             (Level::Top, Key::Knob(d)) => {
                 if let Some(m) = self.radial.as_mut() {
-                    m.step(d, ITEMS.len(), now);
+                    m.step(d, n_items, now);
                 }
                 Vec::new()
             }
@@ -408,7 +434,7 @@ impl Ui {
                 match level {
                     Level::Top => {
                         let wheel = r.sel as f32;
-                        if let Some(i) = (0..ITEMS.len()).find(|i| near(slot(k, R_TOP, wrap(*i as f32 - wheel, ITEMS.len())), 40.0)) {
+                        if let Some(i) = (0..n_items).find(|i| near(slot(k, R_TOP, wrap(*i as f32 - wheel, n_items)), 40.0)) {
                             if let Some(m) = self.radial.as_mut() {
                                 m.pick(i, now);
                             }
@@ -613,7 +639,8 @@ pub fn draw(f: &mut Fonts, ui: &Ui, pm: &mut Pixmap, now: Instant) {
     f.draw(pm, BOLD, 13.0, &crumb, 24.0, 34.0, t.dim);
 
     // the first wheel: frozen on the pick while a second level is open, fading as it goes
-    let top_items: Vec<(Icon, &str)> = ITEMS.iter().map(|i| (i.icon(), i.label())).collect();
+    let menu = ui.menu_items();
+    let top_items: Vec<(Icon, &str)> = menu.iter().map(|i| (i.icon(), i.label())).collect();
     let top_wheel = if r.level == Level::Top { r.wheel(now) } else { r.top as f32 };
     let ring_a = (1.0 - depth) * open;
     if ring_a > 0.02 {
@@ -624,7 +651,7 @@ pub fn draw(f: &mut Fonts, ui: &Ui, pm: &mut Pixmap, now: Instant) {
         let (x0, y0) = slot(k, R_TOP, 0.0);
         let (x1, y1) = slot(k, R_HUB, 0.0);
         let pos = (x0 + (x1 - x0) * depth, y0 + (y1 - y0) * depth);
-        disc(pm, ui, ITEMS[r.top].icon(), pos, 1.0, 1.0, 1.0 - 0.3 * depth);
+        disc(pm, ui, menu[r.top.min(menu.len() - 1)].icon(), pos, 1.0, 1.0, 1.0 - 0.3 * depth);
     } else {
         // a short tick ties the pick to the knob
         let (x, y) = slot(k, R_TOP, 0.0);
@@ -637,7 +664,7 @@ pub fn draw(f: &mut Fonts, ui: &Ui, pm: &mut Pixmap, now: Instant) {
     let hint_y = H as f32 - 20.0;
     match r.level {
         Level::Top => {
-            let item = ITEMS[r.sel];
+            let item = menu[r.sel.min(menu.len() - 1)];
             let size = f.shrink_to_fit(BOLD, 50.0, 28.0, item.label(), 400.0);
             f.draw(pm, BOLD, size, item.label(), 24.0, 152.0, t.text);
             let note = f.fit(SANS, 18.0, &ui.radial_note(item), 400.0);
@@ -702,6 +729,27 @@ pub fn draw(f: &mut Fonts, ui: &Ui, pm: &mut Pixmap, now: Instant) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn menu_items_from_settings() {
+        let now = Instant::now();
+        let mut ui = Ui::new();
+        ui.install_local(now);
+        let s = perch_proto::Settings { menu: Some(vec!["inbox".into(), "nope".into(), "brightness".into(), "inbox".into()]), menu_button: Some(9), ..Default::default() };
+        assert!(ui.prefs.merge(&s));
+        assert_eq!(ui.menu_items(), vec![Item::Inbox, Item::Brightness]);
+        assert_eq!(ui.prefs.menu_button, 4);
+        // an empty list changes nothing
+        assert!(!ui.prefs.merge(&perch_proto::Settings { menu: Some(vec![]), ..Default::default() }));
+        ui.open_radial(now);
+        ui.key(Key::Knob(1), now);
+        ui.key(Key::Press, now);
+        assert_eq!(ui.radial.as_ref().unwrap().level, Level::Brightness);
+        // the wheel wraps round two items
+        ui.key(Key::Back, now);
+        ui.key(Key::Knob(1), now);
+        assert_eq!(ui.radial.as_ref().unwrap().sel, 0);
+    }
 
     #[test]
     fn menu_levels_and_brightness() {

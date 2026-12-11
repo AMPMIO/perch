@@ -259,6 +259,13 @@ the same knob. Back goes up a level.
 
 `perch show menu` opens it from a script, which is handy for testing.
 
+**Perch for Mac → Buttons** draws the Car Thing: click a button to choose the screen it opens,
+which top button opens the quick menu when held (or none), the knob's direction and whether
+holding Back is push-to-talk. On the right, switch quick-menu items on or off and put them in
+order; the little screen shows the wheel as the Car Thing will.
+
+![Buttons page in Perch for Mac](docs/img/app-buttons.png)
+
 ## Settings on the Car Thing
 
 The last screen in the pager (turn the knob left from the first one) is **Settings**:

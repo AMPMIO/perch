@@ -94,10 +94,10 @@ fn read_loop(path: &str, role: Role, tx: Sender<Ev>, rot: u32) -> std::io::Resul
             (Role::Knob, EV_REL) => send(Ev::Key(Key::Knob(value.signum()))),
             // Back is held for push-to-talk, so the loop decides on release what it meant.
             (Role::Keys, EV_KEY) if code == 1 && value != 2 => send(Ev::Back(value == 1)),
-            // Preset 4 (above the knob) is held for the quick menu: the loop decides on release.
-            (Role::Keys, EV_KEY) if code == 5 && value != 2 => send(Ev::Menu(value == 1)),
+            // The top buttons go down and up separately: the one chosen for the quick menu is
+            // held to open it, so the loop decides what a press meant.
+            (Role::Keys, EV_KEY) if (2..=5).contains(&code) && value != 2 => send(Ev::Preset((code - 1) as u8, value == 1)),
             (Role::Keys, EV_KEY) if value == 1 => match code {
-                2..=5 => send(Ev::Key(Key::Preset((code - 1) as u8))),
                 28 => send(Ev::Key(Key::Press)),
                 other => {
                     eprintln!("perchd: unmapped key {other}");

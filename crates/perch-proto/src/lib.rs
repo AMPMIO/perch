@@ -465,6 +465,13 @@ pub struct Settings {
     /// Turn the knob the other way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub knob_reverse: Option<bool>,
+    /// The quick menu's items, in order: any of brightness, notifications, quiet, inbox,
+    /// dictate, nowplaying, screenoff, settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub menu: Option<Vec<String>>,
+    /// The top button (1-4) that opens the quick menu when held; 0 = none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub menu_button: Option<u8>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
