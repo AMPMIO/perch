@@ -46,7 +46,7 @@ pub fn main() {
     let rot = std::env::var("PERCH_ROT").ok().and_then(|v| v.parse().ok()).unwrap_or(1);
     let port = std::env::var("PERCH_PORT").ok().and_then(|v| v.parse().ok()).unwrap_or(DEVICE_PORT);
     let res = match args.get(1).map(String::as_str) {
-        Some("bench") => bench(rot, args.get(2).and_then(|v| v.parse().ok()).unwrap_or(240)),
+        Some("bench") => bench(rot, args.get(2).and_then(|v| v.parse().ok()).unwrap_or(240), args.get(3).map(String::as_str)),
         Some("shot") => display::scanout_png(args.get(2).map(String::as_str).unwrap_or("/tmp/scanout.png")),
         Some("info") => display::info(),
         Some("--version") | Some("version") => {
@@ -504,7 +504,8 @@ fn run_act(a: talk::Act, ptt: &mut talk::Ptt, ui: &mut Ui, hubs: &HashSet<u64>, 
     }
 }
 
-fn bench(rot: u32, frames: usize) -> R<()> {
+/// `perchd bench [frames] [theme]`: full redraws of a busy screen with a question on top.
+fn bench(rot: u32, frames: usize, theme: Option<&str>) -> R<()> {
     let mut disp = Display::open(rot)?;
     let mut renderer = Renderer::new();
     let mut pm = Pixmap::new(W, H).ok_or("pixmap")?;
@@ -513,6 +514,9 @@ fn bench(rot: u32, frames: usize) -> R<()> {
     ui.apply(Msg::ScreenSet(Stats::screen()), 0, now);
     let mut stats = Stats { cpu_prev: (0, 0), frames: vec![8.0; 30] };
     ui.apply(stats.patch(), 0, now);
+    if let Some(t) = theme.and_then(perch_proto::themes::builtin) {
+        ui.apply(Msg::Theme(t), 0, now);
+    }
     ui.apply(
         Msg::Request(perch_proto::Request {
             id: "bench".into(),

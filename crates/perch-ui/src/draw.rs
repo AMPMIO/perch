@@ -23,6 +23,12 @@ pub fn stroke(pm: &mut Pixmap, path: &Path, c: Rgb, a: u8, width: f32, round: bo
     pm.stroke_path(path, &paint(c, a), &s, Transform::identity(), None);
 }
 
+/// A dashed stroke (segmented gauges): one call instead of one path per segment.
+pub fn stroke_dashed(pm: &mut Pixmap, path: &Path, c: Rgb, a: u8, width: f32, dash: f32, gap: f32) {
+    let s = Stroke { width, dash: tiny_skia::StrokeDash::new(vec![dash, gap], 0.0), ..Stroke::default() };
+    pm.stroke_path(path, &paint(c, a), &s, Transform::identity(), None);
+}
+
 pub fn rect(pm: &mut Pixmap, x: f32, y: f32, w: f32, h: f32, c: Rgb, a: u8) {
     if let Some(r) = Rect::from_xywh(x, y, w.max(0.0), h.max(0.0)) {
         let mut p = paint(c, a);

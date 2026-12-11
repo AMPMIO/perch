@@ -104,14 +104,16 @@ impl Renderer {
         Renderer { fonts: Fonts::new(), layer: None, deco: None }
     }
 
-    /// The theme's decoration layer (hex grid, grid, dots, or scanlines), cached per theme.
+    /// The background with the theme's pattern (hex grid, grid, dots) already on it, made once
+    /// per theme and copied each frame (a copy is far cheaper than blending a layer).
     fn deco_layer(&mut self, t: &Theme) -> Option<&Pixmap> {
-        if t.deco == Deco::None {
+        if matches!(t.deco, Deco::None | Deco::Scanlines) {
             return None;
         }
         let key = format!("{:?}{:?}{:?}{:?}", t.deco, t.line, t.bg, t.faint);
         if self.deco.as_ref().map(|(k, _)| k != &key).unwrap_or(true) {
             let mut layer = Pixmap::new(W, H)?;
+            layer.fill(Color::from_rgba8(t.bg[0], t.bg[1], t.bg[2], 255));
             draw_deco(&mut layer, t);
             self.deco = Some((key, layer));
         }
@@ -119,11 +121,11 @@ impl Renderer {
     }
 
     pub fn render(&mut self, ui: &Ui, pm: &mut Pixmap, now: Instant) {
-        let t = &ui.theme;
-        pm.fill(Color::from_rgba8(t.bg[0], t.bg[1], t.bg[2], 255));
-        if t.deco != Deco::Scanlines {
-            if let Some(layer) = self.deco_layer(&ui.theme) {
-                pm.draw_pixmap(0, 0, layer.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+        match self.deco_layer(&ui.theme) {
+            Some(layer) if layer.data().len() == pm.data().len() => pm.data_mut().copy_from_slice(layer.data()),
+            _ => {
+                let t = &ui.theme;
+                pm.fill(Color::from_rgba8(t.bg[0], t.bg[1], t.bg[2], 255));
             }
         }
         let t = &ui.theme;
@@ -168,8 +170,10 @@ impl Renderer {
         }
         // scanlines sit over everything, like the glass of a CRT
         if ui.theme.deco == Deco::Scanlines {
-            if let Some(layer) = self.deco_layer(&ui.theme) {
-                pm.draw_pixmap(0, 0, layer.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+            let mut y = 0.0;
+            while y < H as f32 {
+                rect(pm, 0.0, y, W as f32, 1.0, [0, 0, 0], 46);
+                y += 3.0;
             }
         }
     }
@@ -179,14 +183,7 @@ impl Renderer {
 fn draw_deco(pm: &mut Pixmap, t: &Theme) {
     let (w, h) = (W as f32, H as f32);
     match t.deco {
-        Deco::None => {}
-        Deco::Scanlines => {
-            let mut y = 0.0;
-            while y < h {
-                rect(pm, 0.0, y, w, 1.0, [0, 0, 0], 46);
-                y += 3.0;
-            }
-        }
+        Deco::None | Deco::Scanlines => {}
         Deco::Grid => {
             let mut x = 0.0;
             while x < w {
@@ -244,22 +241,34 @@ pub fn panel(pm: &mut Pixmap, t: &Theme, x: f32, y: f32, w: f32, h: f32) {
         Panel::Card => fill_rrect(pm, x, y, w, h, t.radius, t.surface, 255),
         Panel::Flat => {}
         Panel::Frame => {
-            fill_rrect(pm, x, y, w, h, t.radius, t.surface, 214);
-            stroke_rrect(pm, x + 0.5, y + 0.5, w - 1.0, h - 1.0, t.radius, t.line, 255, 1.0);
-            let l = 14.0f32.min(w / 4.0).min(h / 4.0);
-            for (cx, cy, sx, sy) in [(x, y, 1.0, 1.0), (x + w, y, -1.0, 1.0), (x, y + h, 1.0, -1.0), (x + w, y + h, -1.0, -1.0)] {
-                if let Some(p) = polyline(&[(cx + sx * l, cy + sy * 1.0), (cx + sx * 1.0, cy + sy * 1.0), (cx + sx * 1.0, cy + sy * l)]) {
-                    stroke(pm, &p, t.accent, 255, 2.0, false);
-                }
+            let (x, y, w, h) = (x.round(), y.round(), w.round(), h.round());
+            if t.radius < 0.5 {
+                rect(pm, x, y, w, h, t.surface, 255);
+                rect(pm, x, y, w, 1.0, t.line, 255);
+                rect(pm, x, y + h - 1.0, w, 1.0, t.line, 255);
+                rect(pm, x, y, 1.0, h, t.line, 255);
+                rect(pm, x + w - 1.0, y, 1.0, h, t.line, 255);
+            } else {
+                fill_rrect(pm, x, y, w, h, t.radius, t.surface, 255);
+                stroke_rrect(pm, x + 0.5, y + 0.5, w - 1.0, h - 1.0, t.radius, t.line, 255, 1.0);
             }
-            if t.codes {
-                let mut tx = x + 24.0;
-                let mut k = 0;
-                while tx < x + w - 24.0 {
-                    let th = if k % 5 == 0 { 6.0 } else { 3.0 };
-                    rect(pm, tx, y + h - th - 2.0, 1.0, th, t.faint, 255);
-                    tx += 8.0;
-                    k += 1;
+            let l = 14.0f32.min(w / 4.0).min(h / 4.0);
+            for (bx, by, bw, bh) in [
+                (x, y, l, 2.0),
+                (x, y, 2.0, l),
+                (x + w - l, y, l, 2.0),
+                (x + w - 2.0, y, 2.0, l),
+                (x, y + h - 2.0, l, 2.0),
+                (x, y + h - l, 2.0, l),
+                (x + w - l, y + h - 2.0, l, 2.0),
+                (x + w - 2.0, y + h - l, 2.0, l),
+            ] {
+                rect(pm, bx, by, bw, bh, t.accent, 255);
+            }
+            if t.codes && w > 120.0 {
+                for k in 0..9 {
+                    let th = if k % 4 == 0 { 6.0 } else { 3.0 };
+                    rect(pm, x + w - 24.0 - k as f32 * 6.0, y + h - th - 4.0, 1.0, th, t.faint, 255);
                 }
             }
         }
@@ -421,7 +430,12 @@ fn request_modal(f: &mut Fonts, ui: &Ui, pm: &mut Pixmap, now: Instant) {
     let src = if p.req.source.is_empty() { "AGENT".to_string() } else { p.req.source.to_uppercase() };
     if t.alarm {
         // the alarm: a red wash, hazard stripes along the card, the title in the display face
-        rect(pm, 0.0, HEADER_H, W as f32, H as f32 - HEADER_H, t.err, (18.0 + 22.0 * pulse) as u8);
+        let edge = (60.0 + 120.0 * pulse) as u8;
+        let (sw_, sh_) = (W as f32, H as f32);
+        rect(pm, 0.0, HEADER_H, sw_, 4.0, t.err, edge);
+        rect(pm, 0.0, sh_ - 4.0, sw_, 4.0, t.err, edge);
+        rect(pm, 0.0, HEADER_H + 4.0, 4.0, sh_ - HEADER_H - 8.0, t.err, edge);
+        rect(pm, sw_ - 4.0, HEADER_H + 4.0, 4.0, sh_ - HEADER_H - 8.0, t.err, edge);
         fill_rrect(pm, px, py, cw, ph, t.radius, t.surface, 255);
         hazard(pm, px, py, cw, 14.0, t.warn, t.bg);
         stroke_rrect(pm, px, py, cw, ph, t.radius, t.err, (120.0 + 135.0 * pulse) as u8, 3.0);
@@ -615,12 +629,17 @@ fn gauge(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, r: [f32; 4], pm: &mut Pi
     let sw = (rad * 0.17).clamp(6.0, 14.0);
     let col = t.tone_or(&w.tone, t.accent);
     if t.segments {
-        let n = 27;
-        let lit = (frac * n as f32).round() as usize;
-        let each = 270.0 / n as f32;
-        for k in 0..n {
-            if let Some(p) = arc_path(cx, cy, rad, 135.0 + k as f32 * each, each - 3.0) {
-                stroke(pm, &p, if k < lit { col } else { t.raised }, 255, sw, false);
+        let n = 27.0;
+        let lit = (frac * n).round();
+        let each = 270.0 / n;
+        let seg = rad * each.to_radians();
+        let gap = rad * 3f32.to_radians();
+        if let Some(p) = arc_path(cx, cy, rad, 135.0, 270.0) {
+            stroke_dashed(pm, &p, t.raised, 255, sw, seg - gap, gap);
+        }
+        if lit > 0.0 {
+            if let Some(p) = arc_path(cx, cy, rad, 135.0, each * lit) {
+                stroke_dashed(pm, &p, col, 255, sw, seg - gap, gap);
             }
         }
     } else {
