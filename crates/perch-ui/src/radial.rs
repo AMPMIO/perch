@@ -30,10 +30,11 @@ pub enum Item {
     QuickNote,
     NowPlaying,
     ScreenOff,
+    Standby,
     Settings,
 }
 
-pub const ITEMS: [Item; 9] = [
+pub const ITEMS: [Item; 10] = [
     Item::Brightness,
     Item::Notifications,
     Item::Quiet,
@@ -42,6 +43,7 @@ pub const ITEMS: [Item; 9] = [
     Item::QuickNote,
     Item::NowPlaying,
     Item::ScreenOff,
+    Item::Standby,
     Item::Settings,
 ];
 
@@ -57,6 +59,7 @@ impl Item {
             Item::QuickNote => "note",
             Item::NowPlaying => "nowplaying",
             Item::ScreenOff => "screenoff",
+            Item::Standby => "standby",
             Item::Settings => "settings",
         }
     }
@@ -75,6 +78,7 @@ impl Item {
             Item::QuickNote => "Quick note",
             Item::NowPlaying => "Now Playing",
             Item::ScreenOff => "Screen off",
+            Item::Standby => "Standby",
             Item::Settings => "Settings",
         }
     }
@@ -88,6 +92,7 @@ impl Item {
             Item::QuickNote => Icon::Pencil,
             Item::NowPlaying => Icon::Note,
             Item::ScreenOff => Icon::Moon,
+            Item::Standby => Icon::Frame,
             Item::Settings => Icon::Sliders,
         }
     }
@@ -311,6 +316,7 @@ impl Ui {
             Item::QuickNote => "say it, it's saved".into(),
             Item::NowPlaying => "open the player".into(),
             Item::ScreenOff => "any touch wakes it".into(),
+            Item::Standby => "clocks, weather, photos · knob flips".into(),
             Item::Settings => "everything else".into(),
         }
     }
@@ -356,6 +362,11 @@ impl Ui {
             }
             Item::QuickNote => {
                 self.want_note = true;
+                Vec::new()
+            }
+            Item::Standby => {
+                self.close_radial();
+                self.standby_start(false, now);
                 Vec::new()
             }
             Item::NowPlaying => match self.player_screen() {
@@ -538,6 +549,7 @@ enum Icon {
     Moon,
     Sliders,
     Pencil,
+    Frame,
 }
 
 /// Line icons on a 24-unit grid, `s` pixels per unit, centred on (cx, cy). `bg` is the
@@ -587,6 +599,15 @@ fn icon(pm: &mut Pixmap, kind: Icon, cx: f32, cy: f32, s: f32, c: Rgb, bg: Rgb) 
         Icon::Inbox => {
             line(pm, &[(3.0, 13.0), (6.0, 5.0), (18.0, 5.0), (21.0, 13.0), (21.0, 19.0), (3.0, 19.0), (3.0, 13.0)]);
             line(pm, &[(3.0, 13.0), (8.0, 13.0), (9.0, 16.0), (15.0, 16.0), (16.0, 13.0), (21.0, 13.0)]);
+        }
+        Icon::Frame => {
+            let (x, y) = p(3.0, 5.0);
+            if let Some(path) = rrect_path(x, y, 18.0 * s, 14.0 * s, 2.0 * s) {
+                stroke(pm, &path, c, 255, w, false);
+            }
+            line(pm, &[(5.0, 17.0), (10.0, 11.0), (13.0, 14.0), (15.0, 12.0), (19.0, 17.0)]);
+            let (a, b) = p(16.0, 9.0);
+            circle(pm, a, b, 1.6 * s, c, 255);
         }
         Icon::Pencil => {
             // a pencil on a slant over a short writing line

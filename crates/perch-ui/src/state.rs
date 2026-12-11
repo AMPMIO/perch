@@ -76,6 +76,10 @@ pub struct Prefs {
     pub menu: Vec<String>,
     /// Top button held for the quick menu (1-5; 5 is the one above the knob), 0 = none.
     pub menu_button: u8,
+    pub standby_after_min: u32,
+    pub standby_locked: bool,
+    pub standby_rotate_min: u32,
+    pub standby_faces: Vec<String>,
 }
 
 impl Default for Prefs {
@@ -92,6 +96,10 @@ impl Default for Prefs {
             knob_reverse: false,
             menu: crate::radial::ITEMS.iter().map(|i| i.id().to_string()).collect(),
             menu_button: 5,
+            standby_after_min: 0,
+            standby_locked: true,
+            standby_rotate_min: 0,
+            standby_faces: crate::standby::FACES.iter().map(|f| f.to_string()).collect(),
         }
     }
 }
@@ -134,9 +142,13 @@ impl Prefs {
             }
             // new quick-menu items join a menu that had every item there was before them
             let before_note = ["brightness", "notifications", "quiet", "inbox", "dictate", "nowplaying", "screenoff", "settings"];
-            if before_note.iter().all(|i| ids.iter().any(|x| x == i)) && !ids.iter().any(|x| x == "note") {
-                let at = ids.iter().position(|x| x == "dictate").map_or(ids.len(), |i| i + 1);
-                ids.insert(at, "note".into());
+            if before_note.iter().all(|i| ids.iter().any(|x| x == i)) {
+                for (new, after) in [("note", "dictate"), ("standby", "screenoff")] {
+                    if !ids.iter().any(|x| x == new) {
+                        let at = ids.iter().position(|x| x == after).map_or(ids.len(), |i| i + 1);
+                        ids.insert(at, new.into());
+                    }
+                }
             }
             if !ids.is_empty() {
                 self.menu = ids;
@@ -144,6 +156,21 @@ impl Prefs {
         }
         if let Some(v) = s.menu_button {
             self.menu_button = v.min(5);
+        }
+        if let Some(v) = s.standby_after_min {
+            self.standby_after_min = v.min(24 * 60);
+        }
+        if let Some(v) = s.standby_locked {
+            self.standby_locked = v;
+        }
+        if let Some(v) = s.standby_rotate_min {
+            self.standby_rotate_min = v.min(24 * 60);
+        }
+        if let Some(v) = &s.standby_faces {
+            let f: Vec<String> = v.iter().filter(|x| crate::standby::FACES.contains(&x.as_str())).cloned().collect();
+            if !f.is_empty() {
+                self.standby_faces = f;
+            }
         }
         *self != before
     }
@@ -160,6 +187,10 @@ impl Prefs {
             knob_reverse: Some(self.knob_reverse),
             menu: Some(self.menu.clone()),
             menu_button: Some(self.menu_button),
+            standby_after_min: Some(self.standby_after_min),
+            standby_locked: Some(self.standby_locked),
+            standby_rotate_min: Some(self.standby_rotate_min),
+            standby_faces: Some(self.standby_faces.clone()),
         }
     }
 }
@@ -275,6 +306,8 @@ pub struct Ui {
     pub noting: bool,
     /// A saved quick note on screen: words, where they went, the stream (for undo), when.
     pub note: Option<(String, String, String, Instant)>,
+    /// Standby faces are showing.
+    pub standby: Option<crate::standby::Standby>,
     pub want_sleep: bool,
     seq: u64,
 }
@@ -356,6 +389,7 @@ impl Ui {
             note_next: false,
             noting: false,
             note: None,
+            standby: None,
             want_sleep: false,
             seq: 0,
         }
@@ -471,6 +505,17 @@ impl Ui {
             Some(VoiceUi::Heard { at, .. }) if recent(at, 3.6) => return Anim::Active,
             _ if self.note.as_ref().is_some_and(|n| recent(&n.3, NOTE_SHOWN.as_secs_f32())) => return Anim::Active,
             _ => {}
+        }
+        if let Some(sb) = &self.standby {
+            if recent(&sb.face_at, 1.8) {
+                return Anim::Active;
+            }
+            let faces = self.standby_faces();
+            return match faces.get(sb.face.min(faces.len().saturating_sub(1))) {
+                // the photo frame pans; the rest only change once a second
+                Some(&"photos") => Anim::Ambient,
+                _ => Anim::Idle,
+            };
         }
         if self.nav_at.as_ref().is_some_and(|t| recent(t, 0.3)) || self.flash.as_ref().is_some_and(|f| recent(&f.2, 0.8)) {
             return Anim::Active;
@@ -655,6 +700,14 @@ impl Ui {
                 }
                 self.voice = None;
             }
+            Msg::Standby { on } => {
+                if on && self.prefs.standby_locked {
+                    self.standby_start(true, now);
+                } else if !on && self.standby.as_ref().is_some_and(|s| s.locked) {
+                    self.standby_stop();
+                    self.last_active = now;
+                }
+            }
             Msg::Voice(v) if v.via == "note" => {
                 self.noting = false;
                 if v.error.is_empty() && !v.saved.is_empty() {
@@ -734,6 +787,10 @@ impl Ui {
     /// Call once per loop; send what it returns.
     pub fn tick(&mut self, now: Instant) -> Vec<Out> {
         let mut out = Vec::new();
+        if self.standby.is_some() && !self.requests.is_empty() {
+            self.standby_stop();
+        }
+        self.standby_tick(now);
         if self.dnd_until.is_some_and(|t| now >= t) {
             let before = self.prefs.clone();
             self.dnd_until = None;
@@ -841,6 +898,14 @@ impl Ui {
         }
         if !self.requests.is_empty() {
             return self.request_key(k, now);
+        }
+        // standby: the knob flips faces, anything else brings Perch back (and does nothing else)
+        if self.standby.is_some() {
+            match k {
+                Key::Knob(d) => self.standby_turn(d, now),
+                _ => self.standby_stop(),
+            }
+            return Vec::new();
         }
         // a quick note just saved: Back takes it back, anything else just closes the card
         if let Some((_, _, stream, at)) = self.note.clone() {

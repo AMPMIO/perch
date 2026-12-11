@@ -206,3 +206,9 @@ h3.section { margin: 26px 0 10px; font-size: 13px; color: var(--dim); text-trans
 .tile-row .small { flex: 1; }
 .tile-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
 .tile-dot.on { background: var(--ok); } .tile-dot.unfit { background: var(--warn, #ffca48); }
+
+/* standby */
+.faces { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; margin-top: 10px; }
+.face { border: 1px solid var(--line); border-radius: 12px; padding: 8px; display: flex; flex-direction: column; gap: 6px; background: var(--bg); }
+.face.off { opacity: .55; }
+.face img { width: 100%; aspect-ratio: 5 / 3; border-radius: 6px; background: #000; object-fit: cover; }

@@ -348,6 +348,7 @@ impl Ui {
             row("Automatic brightness", "Uses the Car Thing's light sensor", on_off(p.auto_brightness), ""),
             row("Dim when idle", "Drops to 10% until you touch it", mins(p.dim_after_min), ""),
             row("Screen off when idle", "Any button or touch wakes it", mins(p.off_after_min), ""),
+            row("Standby when idle", "Clocks, weather, photos · knob flips, anything else wakes", mins(p.standby_after_min), ""),
             row("Notifications", "All · Important only (questions, warnings, errors) · Do not disturb", self.level_name(), if p.dnd { "accent" } else { "" }),
             row("Notification Center", "The Notifications screen and the badge up top", on_off(p.center), ""),
             row("Knob direction", "Which way scrolls forward", if p.knob_reverse { "Reversed".into() } else { "Normal".into() }, ""),
@@ -372,7 +373,8 @@ impl Ui {
             1 => p.auto_brightness = !p.auto_brightness,
             2 => p.dim_after_min = next_step(&DIM_STEPS, p.dim_after_min),
             3 => p.off_after_min = next_step(&OFF_STEPS, p.off_after_min),
-            4 => {
+            4 => p.standby_after_min = next_step(&[0, 2, 5, 10, 15, 30], p.standby_after_min),
+            5 => {
                 // All -> Important only -> Do not disturb -> All
                 let next = match self.notify_level() {
                     0 => 1,
@@ -382,9 +384,9 @@ impl Ui {
                 self.set_notify_level(next, now);
                 return Vec::new();
             }
-            5 => p.center = !p.center,
-            6 => p.knob_reverse = !p.knob_reverse,
-            8 => {
+            6 => p.center = !p.center,
+            7 => p.knob_reverse = !p.knob_reverse,
+            9 => {
                 self.want_restart = true;
                 self.flash = Some(("Restarting".into(), false, now));
                 return Vec::new();

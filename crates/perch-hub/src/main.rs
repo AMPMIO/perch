@@ -11,6 +11,7 @@ mod hub;
 mod notes;
 mod images;
 mod keys;
+mod lock;
 mod layouts;
 mod sources;
 mod sysmon;

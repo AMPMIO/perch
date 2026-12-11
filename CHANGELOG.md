@@ -6,6 +6,11 @@ commits that shipped them.
 ## Unreleased
 
 ### Added
+- **Standby**: six full-screen faces (big clock, album art, weather, photo frame, analog clock,
+  word clock). Starts after idle minutes, while the Mac is locked, or from the quick menu (a new
+  Standby item); the knob flips faces, anything else wakes. A `standby` module brings the weather
+  (Open-Meteo) and your photos; Perch for Mac has a Standby page with previews of every face.
+  Protocol: `standby {on}` (hub → device, the Mac's lock state) and `standby_*` settings.
 - **Quick note**: a quick-menu item. Say it, and it's saved as a timestamped line in today's
   Obsidian daily note (the vault's own Daily notes folder and date format), a Markdown file per
   day, or Apple Notes, picked on Perch for Mac's Voice page (`[notes]` in hub.toml). "todo …"

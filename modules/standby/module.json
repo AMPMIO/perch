@@ -1,0 +1,8 @@
+{
+  "name": "standby",
+  "title": "Standby",
+  "description": "The weather and your photos for the Car Thing's standby faces (clocks, album art, weather, photo frame). Standby starts after idle minutes, when the Mac locks, or from the quick menu.",
+  "script": "standby.py",
+  "env": { "PERCH_WEATHER_CITY": "", "PERCH_PHOTOS_DIR": "" },
+  "setup": "Set your city and drop photos in on Perch for Mac's Standby page. Weather comes from Open-Meteo (no account)."
+}

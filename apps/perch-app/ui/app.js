@@ -383,6 +383,7 @@ const ICONS = {
   inbox: 'M3 13l3-8h12l3 8v6H3z M3 13h5l1 3h6l1-3h5',
   dictate: 'M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0z M5 11a7 7 0 0 0 14 0 M12 18v3',
   note: 'M5 19l1-4L16 5l3 3L9 18z M14 7l3 3 M12 21h8',
+  standby: 'M3 5h18v14H3z M5 17l5-6 3 3 2-2 4 5 M16 9h.01',
   nowplaying: 'M9 18V5l11-2v13 M9 18a3 3 0 1 1-6 0a3 3 0 1 1 6 0z M20 16a3 3 0 1 1-6 0a3 3 0 1 1 6 0z',
   screenoff: 'M12 3v8 M6.3 6.3a8 8 0 1 0 11.4 0',
   settings: 'M4 7h10 M18 7h2 M4 17h4 M12 17h8 M16 5v4 M10 15v4',
@@ -394,6 +395,7 @@ const MENU_ITEMS = [
   ['inbox', 'Inbox', 'Opens the Notification Center'],
   ['dictate', 'Dictate', 'Mic on until you press Back'],
   ['note', 'Quick note', 'Say it; saved to your notes'],
+  ['standby', 'Standby', 'Clocks, weather, photos'],
   ['nowplaying', 'Now Playing', 'Jumps to the player'],
   ['screenoff', 'Screen off', 'Dark now; any touch or button wakes it'],
   ['settings', 'Settings', 'The Settings screen on the Car Thing'],
@@ -926,6 +928,98 @@ pages.appearance = async () => {
   const refresh = async () => { try { img.src = await invoke('live', { outline: outline() }); } catch (e) {} };
   refresh();
   every(1500, refresh);
+};
+
+// ------------------------------------------------------------------ standby
+const FACES = [
+  ['clock', 'Big clock', 'Hours and minutes on two cards, the date under them.'],
+  ['album', 'Album art', 'The cover of what’s playing, in its colours. Shows only while music plays.'],
+  ['weather', 'Weather', 'Now, today’s high and low, the next 12 hours. Needs your city below.'],
+  ['photos', 'Photo frame', 'Slow pan and zoom over your photos. Needs photos below.'],
+  ['analog', 'Analog clock', 'A watch face with a ticking second hand.'],
+  ['words', 'Word clock', '“It’s twenty past nine.”'],
+];
+
+pages.standby = async () => {
+  main.append(h('h1', {}, 'Standby'), h('p', { class: 'lede' },
+    'Calm full-screen faces when nothing’s going on. The knob flips between them; any other button or a touch brings Perch back. Questions from agents still pop up.'));
+  const body = h('div', { class: 'voice' });
+  main.append(body);
+  const draw = async () => {
+    const [d, st] = await Promise.all([deviceSettings(), invoke('standby_state').catch(() => null)]);
+    const next = h('div', { class: 'voice' });
+    if (!d) {
+      next.append(h('div', { class: 'card' }, h('p', {}, 'The Car Thing isn’t connected, so its standby settings can’t be read right now.')));
+      body.replaceChildren(...next.childNodes);
+      return;
+    }
+    const faces = (d.standby_faces && d.standby_faces.length ? d.standby_faces : FACES.map((f) => f[0]));
+    const sel = (val, opts, fn) => { const s = h('select', {}, opts.map(([v, l]) => h('option', { value: v }, l))); s.value = String(val); s.addEventListener('change', () => fn(+s.value)); return s; };
+    next.append(h('div', { class: 'card' }, h('h2', {}, 'When'),
+      h('div', { class: 'spread', style: { margin: '6px 0' } }, h('div', {}, h('b', {}, 'After the Car Thing sits idle'), h('div', { class: 'small muted' }, 'No touch or button for this long.')),
+        sel(d.standby_after_min || 0, [[0, 'Never'], [2, '2 min'], [5, '5 min'], [10, '10 min'], [15, '15 min'], [30, '30 min']], (v) => setDevice({ standby_after_min: v }, 'Saved'))),
+      h('div', { class: 'divider' }),
+      h('div', { class: 'spread', style: { margin: '6px 0' } }, h('div', {}, h('b', {}, 'While the Mac is locked'), h('div', { class: 'small muted' }, 'And back to work when you unlock it.')),
+        sw(d.standby_locked !== false, (on) => setDevice({ standby_locked: on }, on ? 'Standby follows the Mac' : 'Off'))),
+      h('div', { class: 'divider' }),
+      h('div', { class: 'spread', style: { margin: '6px 0' } }, h('div', {}, h('b', {}, 'Change face'), h('div', { class: 'small muted' }, 'Or stay on one until you turn the knob.')),
+        sel(d.standby_rotate_min || 0, [[0, 'Don’t'], [1, 'Every minute'], [5, 'Every 5 min'], [15, 'Every 15 min'], [60, 'Every hour']], (v) => setDevice({ standby_rotate_min: v }, 'Saved'))),
+      h('p', { class: 'small muted', style: { marginTop: '8px' } }, 'You can also start it from the quick menu (Standby) or the Car Thing’s Settings.')));
+
+    // faces: on/off and order, each with a preview
+    const order = faces.concat(FACES.map((f) => f[0]).filter((f) => !faces.includes(f)));
+    const list = h('div', { class: 'faces' });
+    const save = (ids) => setDevice({ standby_faces: ids }, 'Faces saved').then(draw);
+    order.forEach((id, i) => {
+      const meta = FACES.find((f) => f[0] === id) || [id, id, ''];
+      const on = faces.includes(id);
+      const img = h('img', { alt: '' });
+      invoke('standby_preview', { face: id }).then((src) => (img.src = src)).catch(() => {});
+      list.append(h('div', { class: 'face' + (on ? '' : ' off') }, img,
+        h('div', { class: 'spread' }, h('b', {}, meta[1]), sw(on, (v) => save(v ? faces.concat([id]) : faces.filter((x) => x !== id).length ? faces.filter((x) => x !== id) : faces))),
+        h('div', { class: 'small muted' }, meta[2]),
+        on && h('div', { class: 'row', style: { marginTop: '6px' } },
+          h('button', { disabled: faces.indexOf(id) === 0, onclick: () => { const f = faces.slice(); const k = f.indexOf(id); [f[k - 1], f[k]] = [f[k], f[k - 1]]; save(f); } }, '← Earlier'),
+          h('button', { disabled: faces.indexOf(id) === faces.length - 1, onclick: () => { const f = faces.slice(); const k = f.indexOf(id); [f[k + 1], f[k]] = [f[k], f[k + 1]]; save(f); } }, 'Later →'))));
+    });
+    next.append(h('div', { class: 'card' }, h('h2', {}, 'Faces'), h('p', { class: 'small muted' }, 'In the order the knob goes through them. Faces with nothing to show are skipped.'), list));
+
+    if (st) {
+      const city = h('input', { type: 'text', value: st.city, placeholder: 'e.g. Zürich', style: { width: '220px' } });
+      next.append(h('div', { class: 'card' }, h('div', { class: 'spread' }, h('h2', {}, 'Weather'), st.module_running ? pill('running', 'ok') : st.module_on ? pill('starting…') : pill('off')),
+        h('div', { class: 'form-row' }, h('label', {}, h('span', { class: 'small muted' }, 'City'), city),
+          h('button', { class: 'primary', onclick: () => attempt(() => invoke('set_weather_city', { city: city.value }), 'Saved; the hub restarts').then(() => setTimeout(draw, 3000)) }, 'Save')),
+        h('p', { class: 'small muted' }, 'From Open-Meteo, every 15 minutes. No account.')));
+
+      const fileIn = h('input', { type: 'file', accept: 'image/*', multiple: true, style: { display: 'none' } });
+      fileIn.addEventListener('change', async () => {
+        for (const f of fileIn.files) {
+          const buf = new Uint8Array(await f.arrayBuffer());
+          let bin = '';
+          for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+          await attempt(() => invoke('photo_add', { path: null, name: f.name, data: btoa(bin) }), `Added ${f.name}`);
+        }
+        draw();
+      });
+      const drop = h('div', { class: 'card drop' }, h('div', { class: 'spread' }, h('h2', {}, 'Photos'), pill(`${st.photos} photo${st.photos === 1 ? '' : 's'}`, st.photos ? 'ok' : '')),
+        h('p', {}, 'Drop photos here, or put them in the folder. Up to 12 at a time go to the Car Thing, a fresh set every hour.'),
+        h('div', { class: 'row' }, fileIn, h('button', { onclick: () => fileIn.click() }, 'Choose photos…'),
+          h('button', { onclick: () => attempt(() => invoke('open_photos')) }, 'Open the folder'), h('span', { class: 'small muted' }, st.photos_dir)),
+        !st.module_on && h('p', { class: 'small', style: { color: 'var(--warn)' } }, 'Weather and photos come from the Standby module: saving a city switches it on.'));
+      next.append(drop);
+      dropHandler = async (ev, p) => {
+        if (ev === 'tauri://drag-enter') drop.classList.add('hot');
+        else if (ev === 'tauri://drag-leave') drop.classList.remove('hot');
+        else {
+          drop.classList.remove('hot');
+          for (const path of (p.paths || [])) await attempt(() => invoke('photo_add', { path, name: null, data: null }), 'Photo added');
+          draw();
+        }
+      };
+    }
+    body.replaceChildren(...next.childNodes);
+  };
+  await draw();
 };
 
 // ------------------------------------------------------------------ notifications

@@ -158,6 +158,32 @@ pub fn render_png(renderer: &mut Renderer, snap: &Snapshot, ov: &Overrides, scre
     Ok(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)))
 }
 
+/// One standby face, as the Car Thing would draw it now.
+pub fn render_standby(renderer: &mut Renderer, snap: &Snapshot, face: &str) -> Result<String, String> {
+    let mut ui = Ui::new();
+    let now = Instant::now();
+    let hello = snap.hello.clone().unwrap_or(Hello { v: 1, role: "hub".into(), epoch: unix_now(), ..Default::default() });
+    ui.apply(Msg::Hello(Hello { role: "hub".into(), epoch: unix_now(), ..hello }), 0, now);
+    if let Some(t) = &snap.status.theme {
+        ui.apply(Msg::Theme(t.clone()), 0, now);
+    }
+    for (id, png) in &snap.images {
+        ui.apply(Msg::ImagePut(ImagePut { id: id.clone(), png: png.clone(), ..Default::default() }), 0, now);
+    }
+    for s in &snap.status.screens {
+        ui.apply(Msg::ScreenSet(s.clone()), 0, now);
+    }
+    ui.prefs.standby_faces = vec![face.to_string()];
+    ui.standby_start(false, now);
+    if let Some(sb) = ui.standby.as_mut() {
+        sb.face_at = now - Duration::from_secs(5);
+    }
+    let mut pm = Pixmap::new(W, H).ok_or("pixmap")?;
+    renderer.render(&ui, &mut pm, now + Duration::from_secs(3));
+    let png = pm.encode_png().map_err(|e| e.to_string())?;
+    Ok(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)))
+}
+
 pub fn preview(renderer: &mut Renderer, snap: &Snapshot, ov: &Overrides, id: &str, outline: bool) -> Result<Preview, String> {
     let raw = screen(snap, id)?;
     let s = shown(snap, ov, raw);

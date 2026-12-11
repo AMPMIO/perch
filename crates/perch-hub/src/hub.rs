@@ -83,6 +83,8 @@ pub struct Hub {
     tx: Sender<Ev>,
     /// Push-to-talk streams in progress.
     talks: HashMap<String, Talk>,
+    /// The Mac's screen is locked (standby follows it).
+    locked: bool,
     /// The last quick note, so the device can take it back.
     last_note: Option<(String, crate::notes::Saved)>,
     /// hub.toml and when we last read it: order, presets, theme and voice reload live.
@@ -151,6 +153,7 @@ impl Hub {
             tx,
             talks: HashMap::new(),
             last_note: None,
+            locked: false,
             skin: Vec::new(),
             recent: VecDeque::new(),
             run_id: now_epoch() as u64,
@@ -222,9 +225,18 @@ impl Hub {
             Ev::DeviceUp(tx) => {
                 self.device = Some(tx);
                 self.sync_device();
+                if self.locked {
+                    self.to_device(Msg::Standby { on: true });
+                }
             }
             Ev::DeviceDown => self.device = None,
             Ev::Tick => {
+                let locked = crate::lock::screen_locked();
+                if locked != self.locked {
+                    self.locked = locked;
+                    eprintln!("perch-hub: Mac {}", if locked { "locked" } else { "unlocked" });
+                    self.to_device(Msg::Standby { on: locked });
+                }
                 self.reload_config();
                 if self.layouts.reload_if_changed() {
                     for id in &self.arrival {

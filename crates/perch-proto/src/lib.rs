@@ -74,6 +74,10 @@ pub enum Msg {
     /// Device -> everyone: this screen is now on the display.
     #[serde(rename = "visible")]
     Visible { screen: String },
+    /// Hub -> device: the Mac locked (`on`) or unlocked. The device goes to standby if the
+    /// user wants that, and comes back when it unlocks.
+    #[serde(rename = "standby")]
+    Standby { on: bool },
     #[serde(rename = "ping")]
     Ping {},
     #[serde(rename = "pong")]
@@ -509,6 +513,18 @@ pub struct Settings {
     /// the knob, the default); 0 = none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub menu_button: Option<u8>,
+    /// Standby (calm full-screen faces) after this many idle minutes; 0 = never.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub standby_after_min: Option<u32>,
+    /// Standby while the Mac is locked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub standby_locked: Option<bool>,
+    /// Change face every this many minutes; 0 = stay on one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub standby_rotate_min: Option<u32>,
+    /// Faces in order: clock, album, weather, photos, analog, words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub standby_faces: Option<Vec<String>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]

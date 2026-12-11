@@ -67,6 +67,11 @@ impl Images {
         Ok(())
     }
 
+    /// Ids of every image held.
+    pub fn ids(&self) -> Vec<String> {
+        self.map.keys().cloned().collect()
+    }
+
     pub fn get(&self, id: &str) -> Option<&Img> {
         self.map.get(id)
     }

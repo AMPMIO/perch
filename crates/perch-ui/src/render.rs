@@ -129,6 +129,13 @@ impl Renderer {
             }
         }
         let t = &ui.theme;
+        if ui.standby.is_some() && ui.requests.is_empty() {
+            crate::standby::draw(&mut self.fonts, ui, pm, now);
+            toast(&mut self.fonts, ui, pm, now);
+            flash(&mut self.fonts, ui, pm, now);
+            voice(&mut self.fonts, ui, pm, now);
+            return;
+        }
         let trans = ui
             .nav_at
             .map(|a| now.saturating_duration_since(a).as_secs_f32() / 0.24)

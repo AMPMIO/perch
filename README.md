@@ -296,6 +296,21 @@ heading = "Captures"           # optional
 Back on the "saved" card (6 seconds) takes the note out again. Quick notes always use the Car
 Thing's mics and Whisper on the Mac, whatever push-to-talk is set to.
 
+## Standby
+
+![Standby faces: big clock, album art, weather, photo frame, analog clock, word clock](docs/img/standby.png)
+
+Calm full-screen faces for when nothing is going on: a big clock, the album art of what's
+playing, the weather, a photo frame (slow pan and zoom), an analog clock and a word clock
+("It's twenty past nine"). It starts after the idle time you pick, while the Mac is locked
+(and ends when you unlock it), or from the quick menu. The knob flips faces; any other button
+or a touch brings Perch back; agent questions still pop up.
+
+Set it up on the **Standby** page of Perch for Mac: when it starts, which faces in which order
+(with a preview of each), how often it changes face, your city for the weather (Open-Meteo, no
+account), and photos (drop them in; they live in `~/Pictures/Perch Standby`). The weather and
+photos come from the `standby` module.
+
 ## Settings on the Car Thing
 
 The last screen in the pager (turn the knob left from the first one) is **Settings**:
@@ -552,8 +567,6 @@ Next, in this order:
   (today's bars are animated, not measured)
 * **Overhaul mode** (later): one fully designed, not editable command-centre look for every
   screen, with heavy animation, inspired by 90s anime mecha interfaces (original art and names)
-* **Standby mode**: calm full-screen faces when nothing's happening: clocks, weather, a Ken
-  Burns photo frame (photos uploaded in Perch for Mac), full-bleed album art, ambient loops
 * **Deck mode**: a programmable button grid (8 or 16, mixed sizes, beside live stats) with
   shortcuts, scripts, macros, OBS and streaming controls, the knob as a dial, and presets that
   follow the app in front (Photoshop, Lightroom, Resolve, Figma, Blender, Logic…)

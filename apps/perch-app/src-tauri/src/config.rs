@@ -352,6 +352,40 @@ pub fn modules() -> Vec<ModuleState> {
 }
 
 /// Turn a module on or off in hub.toml, adding its `[[module]]` entry the first time.
+/// A module's environment from hub.toml (falling back to its module.json defaults).
+pub fn module_env(name: &str) -> std::collections::BTreeMap<String, String> {
+    let mut out = catalog().into_iter().find(|m| m.name == name).map(|m| m.env).unwrap_or_default();
+    let doc = read();
+    if let Some(t) = doc.get("module").and_then(Item::as_array_of_tables).and_then(|a| a.iter().find(|t| t.get("name").and_then(Item::as_str) == Some(name))) {
+        if let Some(env) = t.get("env").and_then(Item::as_inline_table) {
+            for (k, v) in env.iter() {
+                if let Some(s) = v.as_str() {
+                    out.insert(k.to_string(), s.to_string());
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Set one environment value for a module, switching it on if it isn't in hub.toml yet.
+pub fn set_module_env(name: &str, key: &str, val: &str) -> Result<(), String> {
+    let present = read().get("module").and_then(Item::as_array_of_tables).is_some_and(|a| a.iter().any(|t| t.get("name").and_then(Item::as_str) == Some(name)));
+    if !present {
+        set_module(name, true)?;
+    }
+    let mut doc = read();
+    let mods = modules_mut(&mut doc);
+    let t = mods.iter_mut().find(|t| t.get("name").and_then(Item::as_str) == Some(name)).ok_or("module missing")?;
+    if !t.contains_key("env") {
+        t["env"] = value(InlineTable::new());
+    }
+    if let Some(env) = t["env"].as_inline_table_mut() {
+        env.insert(key, val.trim().into());
+    }
+    write(&doc)
+}
+
 pub fn set_module(name: &str, on: bool) -> Result<(), String> {
     let m = catalog().into_iter().find(|m| m.name == name).ok_or_else(|| format!("unknown module {name}"))?;
     if m.kind != "module" {

@@ -186,6 +186,82 @@ fn module_log(name: String) -> String {
 }
 
 #[derive(Serialize)]
+struct StandbyState {
+    city: String,
+    photos_dir: String,
+    photos: usize,
+    module_on: bool,
+    module_running: bool,
+}
+
+fn photos_dir() -> std::path::PathBuf {
+    let env = config::module_env("standby");
+    let d = env.get("PERCH_PHOTOS_DIR").cloned().unwrap_or_default();
+    let d = if d.trim().is_empty() { "~/Pictures/Perch Standby".to_string() } else { d };
+    match d.strip_prefix("~/") {
+        Some(r) => paths::home().join(r),
+        None => std::path::PathBuf::from(d),
+    }
+}
+
+#[tauri::command(async)]
+fn standby_state() -> StandbyState {
+    let env = config::module_env("standby");
+    let dir = photos_dir();
+    let n = std::fs::read_dir(&dir)
+        .map(|r| r.flatten().filter(|e| e.file_name().to_str().is_some_and(|f| !f.starts_with('.') && [".jpg", ".jpeg", ".png", ".heic", ".webp", ".tif", ".tiff"].iter().any(|x| f.to_lowercase().ends_with(x)))).count())
+        .unwrap_or(0);
+    let m = config::modules().into_iter().find(|m| m.manifest.name == "standby");
+    let running = hubapi::snapshot(false).map(|s| s.status.sources.iter().any(|x| x.name == "standby")).unwrap_or(false);
+    StandbyState { city: env.get("PERCH_WEATHER_CITY").cloned().unwrap_or_default(), photos_dir: dir.display().to_string(), photos: n, module_on: m.map(|m| m.enabled).unwrap_or(false), module_running: running }
+}
+
+/// Weather city for the standby module; the hub restarts to pick it up.
+#[tauri::command(async)]
+fn set_weather_city(city: String) -> Result<(), String> {
+    config::set_module_env("standby", "PERCH_WEATHER_CITY", &city)?;
+    system::hub_restart()
+}
+
+/// Copy photos (paths from a drop, or bytes from the file picker) into the standby folder.
+#[tauri::command(async)]
+fn photo_add(path: Option<String>, name: Option<String>, data: Option<String>) -> Result<String, String> {
+    let dir = photos_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    match (path, data) {
+        (Some(p), _) => {
+            let src = std::path::PathBuf::from(&p);
+            let f = src.file_name().ok_or("no file name")?;
+            std::fs::copy(&src, dir.join(f)).map_err(|e| e.to_string())?;
+            Ok(f.to_string_lossy().into_owned())
+        }
+        (None, Some(b64)) => {
+            let bytes = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, b64.as_bytes()).map_err(|e| e.to_string())?;
+            let n = name.unwrap_or_else(|| "photo.jpg".into());
+            let n = std::path::Path::new(&n).file_name().map(|x| x.to_string_lossy().into_owned()).unwrap_or_else(|| "photo.jpg".into());
+            std::fs::write(dir.join(&n), bytes).map_err(|e| e.to_string())?;
+            Ok(n)
+        }
+        _ => Err("nothing to add".into()),
+    }
+}
+
+#[tauri::command(async)]
+fn open_photos() -> Result<(), String> {
+    let dir = photos_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    std::process::Command::new("open").arg(&dir).status().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn standby_preview(state: State<'_, AppState>, face: String) -> Result<String, String> {
+    let snap = snapshot(&state, Duration::from_millis(1500))?;
+    let mut r = state.renderer.lock().map_err(|e| e.to_string())?;
+    builder::render_standby(&mut r, &snap, &face)
+}
+
+#[derive(Serialize)]
 struct NotesState {
     settings: config::NotesSettings,
     vaults: Vec<config::Vault>,
@@ -539,6 +615,11 @@ pub fn run() {
             set_theme,
             notes_settings,
             save_notes,
+            standby_state,
+            set_weather_city,
+            photo_add,
+            open_photos,
+            standby_preview,
             agents,
             set_bot,
             edit_bots,
