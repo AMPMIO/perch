@@ -47,6 +47,10 @@ pub const LOCAL: u64 = u64::MAX;
 /// The device's own screens.
 pub const INBOX: &str = "device/inbox";
 pub const SETTINGS: &str = "device/settings";
+/// The pseudo-screen a quick note is recorded for (the hub saves what it hears).
+pub const NOTE: &str = "device/note";
+/// How long a saved quick note stays on screen (and Back can undo it).
+pub const NOTE_SHOWN: Duration = Duration::from_secs(6);
 
 /// A notification kept in the Notification Center.
 #[derive(Clone, Debug)]
@@ -127,6 +131,12 @@ impl Prefs {
                 if crate::radial::Item::from_id(id).is_some() && !ids.contains(id) {
                     ids.push(id.clone());
                 }
+            }
+            // new quick-menu items join a menu that had every item there was before them
+            let before_note = ["brightness", "notifications", "quiet", "inbox", "dictate", "nowplaying", "screenoff", "settings"];
+            if before_note.iter().all(|i| ids.iter().any(|x| x == i)) && !ids.iter().any(|x| x == "note") {
+                let at = ids.iter().position(|x| x == "dictate").map_or(ids.len(), |i| i + 1);
+                ids.insert(at, "note".into());
             }
             if !ids.is_empty() {
                 self.menu = ids;
@@ -257,6 +267,14 @@ pub struct Ui {
     pub auto_pick: bool,
     /// Quick menu asked the device to start dictation / turn the screen off.
     pub want_dictate: bool,
+    /// The quick menu asked for a quick note: perchd starts the mic for it.
+    pub want_note: bool,
+    /// The next recording is a quick note (consumed when it starts).
+    pub note_next: bool,
+    /// A quick note is being recorded or transcribed.
+    pub noting: bool,
+    /// A saved quick note on screen: words, where they went, the stream (for undo), when.
+    pub note: Option<(String, String, String, Instant)>,
     pub want_sleep: bool,
     seq: u64,
 }
@@ -334,6 +352,10 @@ impl Ui {
             resume: None,
             auto_pick: true,
             want_dictate: false,
+            want_note: false,
+            note_next: false,
+            noting: false,
+            note: None,
             want_sleep: false,
             seq: 0,
         }
@@ -447,6 +469,7 @@ impl Ui {
         match &self.voice {
             Some(VoiceUi::Listening { .. }) | Some(VoiceUi::Thinking { .. }) => return Anim::Active,
             Some(VoiceUi::Heard { at, .. }) if recent(at, 3.6) => return Anim::Active,
+            _ if self.note.as_ref().is_some_and(|n| recent(&n.3, NOTE_SHOWN.as_secs_f32())) => return Anim::Active,
             _ => {}
         }
         if self.nav_at.as_ref().is_some_and(|t| recent(t, 0.3)) || self.flash.as_ref().is_some_and(|f| recent(&f.2, 0.8)) {
@@ -632,6 +655,16 @@ impl Ui {
                 }
                 self.voice = None;
             }
+            Msg::Voice(v) if v.via == "note" => {
+                self.noting = false;
+                if v.error.is_empty() && !v.saved.is_empty() {
+                    self.note = Some((v.text, v.saved, v.stream, now));
+                    self.voice = None;
+                } else {
+                    let text = if v.error.is_empty() { "Didn't catch anything".to_string() } else { v.error };
+                    self.voice = Some(VoiceUi::Heard { text, error: true, at: now });
+                }
+            }
             Msg::Voice(v) => {
                 let error = !v.error.is_empty();
                 let text = if error { v.error } else { v.text };
@@ -808,6 +841,18 @@ impl Ui {
         }
         if !self.requests.is_empty() {
             return self.request_key(k, now);
+        }
+        // a quick note just saved: Back takes it back, anything else just closes the card
+        if let Some((_, _, stream, at)) = self.note.clone() {
+            if now.saturating_duration_since(at) < NOTE_SHOWN {
+                self.note = None;
+                if k == Key::Back {
+                    self.flash = Some(("Note removed".into(), true, now));
+                    return vec![Out { to: None, msg: Msg::Input(perch_proto::Input { screen: NOTE.into(), kind: "undo".into(), widget: stream, value: 0 }) }];
+                }
+                return Vec::new();
+            }
+            self.note = None;
         }
         let cur = self.current.clone().unwrap_or_default();
         // a tap on the banner opens that notification

@@ -59,14 +59,23 @@ def main(argv=None):
     sy.add_argument("text", nargs="+")
     sy.add_argument("--screen", default="", help="full screen id, e.g. bots/main (default: the one showing)")
     pl = sub.add_parser("play", help="play a video on the Car Thing (sound on this Mac)")
-    pl.add_argument("url", help="YouTube or any yt-dlp site, a file, or a stream URL")
+    pl.add_argument("url", nargs="?", default="", help="YouTube or any yt-dlp site, a file, or a stream URL (default: the link on the clipboard)")
     pl.add_argument("--mute", action="store_true", help="picture only")
     sh = sub.add_parser("show", help="bring a screen to the front")
     sh.add_argument("screen", help="inbox, settings, menu, or module/screen")
     args = ap.parse_args(argv)
     if args.cmd == "play":
         import perch_play
-        return perch_play.main([args.url] + (["--mute"] if args.mute else []))
+        url = args.url
+        if not url:
+            import subprocess
+            clip = subprocess.run(["pbpaste"], capture_output=True, text=True).stdout.strip() if sys.platform == "darwin" else ""
+            if not clip.startswith(("http://", "https://")):
+                print("perch play: give a link (in quotes in zsh: perch play 'https://…'), or copy one first", file=sys.stderr)
+                return 2
+            url = clip
+            print(f"perch play: {url}")
+        return perch_play.main([url] + (["--mute"] if args.mute else []))
 
     try:
         p = Perch(os.environ.get("PERCH_NAME", "cli"), timeout=1.5)

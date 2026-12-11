@@ -274,6 +274,28 @@ order; the little screen shows the wheel as the Car Thing will.
 
 ![Buttons page in Perch for Mac](docs/img/app-buttons.png)
 
+### Quick note
+
+Hold button 5, pick **Quick note**, say it, press Back. The words show on the Car Thing and
+land as a timestamped line (`- 14:05 call the landlord`; "todo …" becomes `- [ ] …`) in one of:
+
+* **Obsidian**: today's daily note in a vault you pick, named and placed the way the vault's
+  Daily notes setting says (or a folder you set), optionally under a heading
+* **Markdown files**: one `.md` per day in a folder (`~/Perch Notes` by default)
+* **Apple Notes**: a note per day in a Notes folder
+
+Pick on the Voice page of Perch for Mac, or in hub.toml:
+
+```toml
+[notes]
+target = "obsidian"            # obsidian | markdown | apple
+vault = "~/Obsidian/My Vault"
+heading = "Captures"           # optional
+```
+
+Back on the "saved" card (6 seconds) takes the note out again. Quick notes always use the Car
+Thing's mics and Whisper on the Mac, whatever push-to-talk is set to.
+
 ## Settings on the Car Thing
 
 The last screen in the pager (turn the knob left from the first one) is **Settings**:
@@ -478,7 +500,8 @@ CPU). Sound stays on the Mac.
 ![A video on the Car Thing](docs/img/video.png)
 <sub>*Big Buck Bunny* © Blender Foundation, CC BY 3.0</sub>
 
-**`perch play <url>`** puts a video on the Car Thing: YouTube or anything else
+**`perch play '<url>'`** (quote it in zsh, or let Perch for Mac add `alias perch='noglob perch'`;
+with no link it plays the one on your clipboard) puts a video on the Car Thing: YouTube or anything else
 [yt-dlp](https://github.com/yt-dlp/yt-dlp) knows, a file, or a stream URL. Press the knob to
 pause; turning it skips 10 s. Back leaves the video running behind the other screens, and a second
 `perch play` replaces the first. `--mute` is picture only. Needs `brew install ffmpeg yt-dlp`

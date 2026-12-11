@@ -600,9 +600,12 @@ pub struct Voice {
     /// Set when this answers a popup: the device previews it, then sends it as the reply.
     #[serde(default, skip_serializing_if = "is_empty")]
     pub request: String,
-    /// Where the words went: "reply" | "pasted" | "hotkey" | "module".
+    /// Where the words went: "reply" | "pasted" | "hotkey" | "module" | "note".
     #[serde(default, skip_serializing_if = "is_empty")]
     pub via: String,
+    /// A quick note: where it was saved ("Notes · 2026-12-11"); Back on the device undoes it.
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub saved: String,
 }
 
 #[cfg(test)]

@@ -382,6 +382,7 @@ const ICONS = {
   quiet: 'M12 7v5l3 2 M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z',
   inbox: 'M3 13l3-8h12l3 8v6H3z M3 13h5l1 3h6l1-3h5',
   dictate: 'M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0z M5 11a7 7 0 0 0 14 0 M12 18v3',
+  note: 'M5 19l1-4L16 5l3 3L9 18z M14 7l3 3 M12 21h8',
   nowplaying: 'M9 18V5l11-2v13 M9 18a3 3 0 1 1-6 0a3 3 0 1 1 6 0z M20 16a3 3 0 1 1-6 0a3 3 0 1 1 6 0z',
   screenoff: 'M12 3v8 M6.3 6.3a8 8 0 1 0 11.4 0',
   settings: 'M4 7h10 M18 7h2 M4 17h4 M12 17h8 M16 5v4 M10 15v4',
@@ -392,6 +393,7 @@ const MENU_ITEMS = [
   ['quiet', 'Quiet 1 h', 'Do not disturb for an hour, then back to normal'],
   ['inbox', 'Inbox', 'Opens the Notification Center'],
   ['dictate', 'Dictate', 'Mic on until you press Back'],
+  ['note', 'Quick note', 'Say it; saved to your notes'],
   ['nowplaying', 'Now Playing', 'Jumps to the player'],
   ['screenoff', 'Screen off', 'Dark now; any touch or button wakes it'],
   ['settings', 'Settings', 'The Settings screen on the Car Thing'],
@@ -686,7 +688,8 @@ pages.agents = async () => {
       h('div', { class: 'row', style: { marginTop: '10px' } }, cli.installed ? pill('installed', 'ok') : pill('not installed'),
         h('button', { class: cli.installed ? '' : 'primary', onclick: () => attempt(() => invoke('cli_install'), 'perch is ready: open a new Terminal window').then(() => draw()) }, cli.installed ? 'Reinstall' : 'Install'),
         h('span', { class: 'small muted' }, cli.path)),
-      cli.installed && !cli.on_path && h('p', { class: 'small', style: { color: 'var(--warn)' } }, '~/.local/bin isn’t on your PATH. Add export PATH="$HOME/.local/bin:$PATH" to ~/.zshrc.')));
+      cli.installed && !cli.on_path && h('p', { class: 'small', style: { color: 'var(--warn)' } }, '~/.local/bin isn’t on your PATH. Add export PATH="$HOME/.local/bin:$PATH" to ~/.zshrc.'),
+      cli.installed && !cli.noglob && h('p', { class: 'small muted' }, 'In zsh, put links in quotes (perch play \'https://…\'), or press Reinstall to let perch take them as they are.')));
     next.append(h('h3', { class: 'section' }, 'Questions and the command line'), more);
     cur.replaceWith(next);
     cur = next;
@@ -778,6 +781,53 @@ pages.voice = async () => {
       h('div', { class: 'divider' }),
       h('div', { class: 'spread' }, h('div', {}, h('b', {}, 'Music commands'), h('div', { class: 'small muted' }, 'On Now Playing, words are commands: “play Strobe”, “next”, “shuffle on”.')),
         sw(set.music_commands, (on) => save({ music_commands: on }, on ? 'Music commands on' : 'Music commands off')))));
+
+    // quick notes: where they go
+    const ns = await invoke('notes_settings').catch(() => null);
+    if (ns) {
+      const n = Object.assign({}, ns.settings);
+      const vaultSel = h('select', {}, h('option', { value: '' }, ns.vaults.length ? 'Choose a vault…' : 'No Obsidian vaults found'),
+        ns.vaults.map((v) => h('option', { value: v.path }, v.name)));
+      vaultSel.value = n.vault;
+      const vault = () => ns.vaults.find((v) => v.path === vaultSel.value);
+      const where = h('div', { class: 'small muted', style: { marginTop: '6px' } });
+      const folder = h('input', { type: 'text', value: n.folder, placeholder: 'from the vault' });
+      const heading = h('input', { type: 'text', value: n.heading, placeholder: 'e.g. Captures (optional)' });
+      const dir = h('input', { type: 'text', value: n.dir, placeholder: '~/Perch Notes', style: { width: '320px' } });
+      const appleFolder = h('input', { type: 'text', value: n.apple_folder, placeholder: 'Perch' });
+      const showWhere = () => {
+        const v = vault();
+        const f = folder.value.trim() || (v && v.folder) || '';
+        where.textContent = v ? `Today’s note: ${v.name}/${f ? f + '/' : ''}${(n.format || (v && v.format) || 'YYYY-MM-DD')}.md` : '';
+      };
+      vaultSel.addEventListener('change', showWhere);
+      folder.addEventListener('input', showWhere);
+      showWhere();
+      const saveNotes = (patch, msg) => attempt(() => invoke('save_notes', { settings: Object.assign(n, patch) }), msg).then(draw);
+      const pick = (val, title, sub) => h('div', { class: 'choice' + (n.target === val ? ' on' : ''), onclick: () => n.target !== val && saveNotes({ target: val }, 'Quick notes: ' + title) },
+        h('span', { class: 'radio' }), h('div', {}, h('b', {}, title), h('div', { class: 'small muted' }, sub)));
+      const fields = n.target === 'obsidian'
+        ? h('div', {}, h('div', { class: 'form-row' },
+            h('label', {}, h('span', { class: 'small muted' }, 'Vault'), vaultSel),
+            h('label', {}, h('span', { class: 'small muted' }, 'Folder (blank: the vault’s daily notes setting)'), folder),
+            h('label', {}, h('span', { class: 'small muted' }, 'Under heading'), heading),
+            h('button', { class: 'primary', onclick: () => saveNotes({ vault: vaultSel.value, folder: folder.value, heading: heading.value }, 'Saved') }, 'Save')), where)
+        : n.target === 'apple'
+          ? h('div', { class: 'form-row' }, h('label', {}, h('span', { class: 'small muted' }, 'Notes folder'), appleFolder),
+              h('button', { class: 'primary', onclick: () => saveNotes({ apple_folder: appleFolder.value }, 'Saved') }, 'Save'),
+              h('span', { class: 'small muted' }, 'One note per day, “Quick notes 11 Dec 2026”. macOS asks once to let perch-hub use Notes.'))
+          : h('div', { class: 'form-row' }, h('label', {}, h('span', { class: 'small muted' }, 'Folder'), dir),
+              h('label', {}, h('span', { class: 'small muted' }, 'Under heading'), heading),
+              h('button', { class: 'primary', onclick: () => saveNotes({ dir: dir.value, heading: heading.value }, 'Saved') }, 'Save'),
+              h('span', { class: 'small muted' }, 'One Markdown file per day, e.g. 2026-12-11.md.'));
+      next.append(h('div', { class: 'card' }, h('h2', {}, 'Quick note'),
+        h('p', { class: 'small muted' }, 'Hold button 5, pick Quick note, say it, press Back. It shows on screen and lands as a timestamped line; “todo …” becomes a checkbox. Back on the saved card takes it out again.'),
+        h('div', { class: 'choices' },
+          pick('obsidian', 'Obsidian daily note', 'Today’s note in a vault, the way Obsidian’s Daily notes names it.'),
+          pick('markdown', 'Markdown files', 'A plain .md file per day in a folder you choose.'),
+          pick('apple', 'Apple Notes', 'A note per day in a Notes folder, synced with iCloud.')),
+        fields));
+    }
 
     const status = (ok, title, detail, action, log) => h('div', { class: 'status-row' },
       h('span', { class: 'tick' + (ok ? ' ok' : '') }, ok ? '✓' : '•'),

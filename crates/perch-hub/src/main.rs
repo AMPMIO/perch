@@ -8,6 +8,7 @@
 mod config;
 mod device;
 mod hub;
+mod notes;
 mod images;
 mod keys;
 mod layouts;

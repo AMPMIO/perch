@@ -64,6 +64,8 @@ pub struct CliState {
     pub installed: bool,
     pub path: String,
     pub on_path: bool,
+    /// zsh passes `perch play https://…?v=…` through without quotes (alias perch='noglob perch').
+    pub noglob: bool,
 }
 
 static FOUND: Mutex<Option<(Instant, Vec<(String, String, String)>)>> = Mutex::new(None);
@@ -255,7 +257,26 @@ pub fn cli_state() -> CliState {
     let on_path = std::env::var("PATH").unwrap_or_default().split(':').any(|p| p.ends_with("/.local/bin"))
         || std::fs::read_to_string(paths::home().join(".zshrc")).unwrap_or_default().contains(".local/bin")
         || std::fs::read_to_string(paths::home().join(".zprofile")).unwrap_or_default().contains(".local/bin");
-    CliState { installed: link.exists(), path: link.display().to_string(), on_path }
+    let noglob = std::fs::read_to_string(paths::home().join(".zshrc")).unwrap_or_default().contains("noglob perch");
+    CliState { installed: link.exists(), path: link.display().to_string(), on_path, noglob }
+}
+
+const ZSH_ALIAS: &str = "\n# Perch: let `perch play <url>` take links with ? and & without quotes\nalias perch='noglob perch'\n";
+
+/// zsh reads `?` in a link as a file pattern and stops before perch runs; this alias turns
+/// that off for perch alone.
+fn add_zsh_alias() -> Result<(), String> {
+    if !std::env::var("SHELL").unwrap_or_default().ends_with("zsh") {
+        return Ok(());
+    }
+    let rc = paths::home().join(".zshrc");
+    let text = std::fs::read_to_string(&rc).unwrap_or_default();
+    if text.contains("noglob perch") {
+        return Ok(());
+    }
+    use std::io::Write;
+    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&rc).map_err(|e| e.to_string())?;
+    f.write_all(ZSH_ALIAS.as_bytes()).map_err(|e| e.to_string())
 }
 
 /// `perch` on your PATH: a link in ~/.local/bin to the CLI that ships with the app.
@@ -280,5 +301,6 @@ pub fn cli_install() -> Result<CliState, String> {
         let _ = std::fs::remove_file(&link);
         std::os::unix::fs::symlink(&target, &link).map_err(|e| e.to_string())?;
     }
+    add_zsh_alias()?;
     Ok(cli_state())
 }

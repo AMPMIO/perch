@@ -27,17 +27,19 @@ pub enum Item {
     Quiet,
     Inbox,
     Dictate,
+    QuickNote,
     NowPlaying,
     ScreenOff,
     Settings,
 }
 
-pub const ITEMS: [Item; 8] = [
+pub const ITEMS: [Item; 9] = [
     Item::Brightness,
     Item::Notifications,
     Item::Quiet,
     Item::Inbox,
     Item::Dictate,
+    Item::QuickNote,
     Item::NowPlaying,
     Item::ScreenOff,
     Item::Settings,
@@ -52,6 +54,7 @@ impl Item {
             Item::Quiet => "quiet",
             Item::Inbox => "inbox",
             Item::Dictate => "dictate",
+            Item::QuickNote => "note",
             Item::NowPlaying => "nowplaying",
             Item::ScreenOff => "screenoff",
             Item::Settings => "settings",
@@ -69,6 +72,7 @@ impl Item {
             Item::Quiet => "Quiet 1 h",
             Item::Inbox => "Inbox",
             Item::Dictate => "Dictate",
+            Item::QuickNote => "Quick note",
             Item::NowPlaying => "Now Playing",
             Item::ScreenOff => "Screen off",
             Item::Settings => "Settings",
@@ -81,6 +85,7 @@ impl Item {
             Item::Quiet => Icon::Timer,
             Item::Inbox => Icon::Inbox,
             Item::Dictate => Icon::Mic,
+            Item::QuickNote => Icon::Pencil,
             Item::NowPlaying => Icon::Note,
             Item::ScreenOff => Icon::Moon,
             Item::Settings => Icon::Sliders,
@@ -303,6 +308,7 @@ impl Ui {
                 }
             }
             Item::Dictate => "talk until you press Back".into(),
+            Item::QuickNote => "say it, it's saved".into(),
             Item::NowPlaying => "open the player".into(),
             Item::ScreenOff => "any touch wakes it".into(),
             Item::Settings => "everything else".into(),
@@ -346,6 +352,10 @@ impl Ui {
             }
             Item::Dictate => {
                 self.want_dictate = true;
+                Vec::new()
+            }
+            Item::QuickNote => {
+                self.want_note = true;
                 Vec::new()
             }
             Item::NowPlaying => match self.player_screen() {
@@ -527,6 +537,7 @@ enum Icon {
     Note,
     Moon,
     Sliders,
+    Pencil,
 }
 
 /// Line icons on a 24-unit grid, `s` pixels per unit, centred on (cx, cy). `bg` is the
@@ -576,6 +587,12 @@ fn icon(pm: &mut Pixmap, kind: Icon, cx: f32, cy: f32, s: f32, c: Rgb, bg: Rgb) 
         Icon::Inbox => {
             line(pm, &[(3.0, 13.0), (6.0, 5.0), (18.0, 5.0), (21.0, 13.0), (21.0, 19.0), (3.0, 19.0), (3.0, 13.0)]);
             line(pm, &[(3.0, 13.0), (8.0, 13.0), (9.0, 16.0), (15.0, 16.0), (16.0, 13.0), (21.0, 13.0)]);
+        }
+        Icon::Pencil => {
+            // a pencil on a slant over a short writing line
+            line(pm, &[(5.0, 19.0), (6.0, 15.0), (16.0, 5.0), (19.0, 8.0), (9.0, 18.0), (5.0, 19.0)]);
+            line(pm, &[(14.0, 7.0), (17.0, 10.0)]);
+            line(pm, &[(12.0, 21.0), (20.0, 21.0)]);
         }
         Icon::Mic => {
             let (x, y) = p(9.0, 2.0);

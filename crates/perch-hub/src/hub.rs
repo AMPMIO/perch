@@ -57,6 +57,8 @@ enum Route {
     Paste,
     /// Hand the words to the module that owns the screen (music commands, ...).
     Module,
+    /// A quick note from the quick menu: transcribe and save it.
+    Note,
 }
 
 struct Pending {
@@ -81,6 +83,8 @@ pub struct Hub {
     tx: Sender<Ev>,
     /// Push-to-talk streams in progress.
     talks: HashMap<String, Talk>,
+    /// The last quick note, so the device can take it back.
+    last_note: Option<(String, crate::notes::Saved)>,
     /// hub.toml and when we last read it: order, presets, theme and voice reload live.
     cfg_file: Option<(PathBuf, Option<std::time::SystemTime>)>,
     /// Sprite sheets of the active skin as (image id, base64 PNG); replayed on reconnect.
@@ -146,6 +150,7 @@ impl Hub {
             layouts,
             tx,
             talks: HashMap::new(),
+            last_note: None,
             skin: Vec::new(),
             recent: VecDeque::new(),
             run_id: now_epoch() as u64,
@@ -515,6 +520,16 @@ impl Hub {
                     self.reply(p.src, Msg::Decision(Decision { id: p.orig, ..d }));
                 }
             }
+            Msg::Input(i) if i.screen == "device/note" && i.kind == "undo" => {
+                if let Some((stream, saved)) = self.last_note.take() {
+                    if stream == i.widget {
+                        match crate::notes::undo(&saved) {
+                            Ok(()) => eprintln!("perch-hub: note {stream} taken back"),
+                            Err(e) => eprintln!("perch-hub: note undo: {e}"),
+                        }
+                    }
+                }
+            }
             Msg::Input(i) => {
                 let Some((owner, _)) = i.screen.split_once('/') else { return };
                 for s in self.sources.values().filter(|s| s.name == owner) {
@@ -564,7 +579,9 @@ impl Hub {
         let vc = &self.cfg.voice;
         let owner = a.screen.split_once('/').map(|(o, _)| o).unwrap_or("");
         let app_hotkey = !vc.hotkey.trim().is_empty();
-        let route = if !a.request.is_empty() {
+        let route = if a.screen == "device/note" {
+            Route::Note
+        } else if !a.request.is_empty() {
             Route::Reply
         } else if owner == "media" && vc.music_commands {
             Route::Module
@@ -606,6 +623,7 @@ impl Hub {
         let via = match t.route {
             Route::Reply => "reply",
             Route::Paste => "pasted",
+            Route::Note => "note",
             _ => "module",
         };
         let base = Voice { stream: stream.into(), screen: t.screen, request: t.request, via: via.into(), ..Default::default() };
@@ -614,6 +632,18 @@ impl Hub {
 
     /// A transcript is ready: answer the popup, paste it, or hand it to the screen's module.
     fn voice(&mut self, mut v: Voice) {
+        if v.via == "note" && v.error.is_empty() {
+            match crate::notes::save(&self.cfg.notes, &v.text) {
+                Ok((where_, saved)) => {
+                    eprintln!("perch-hub: note saved to {where_}");
+                    v.saved = where_;
+                    self.last_note = Some((v.stream.clone(), saved));
+                }
+                Err(e) => v.error = format!("Note not saved: {e}"),
+            }
+            self.to_device(Msg::Voice(v));
+            return;
+        }
         if v.via == "pasted" && !v.text.is_empty() {
             if let Err(e) = crate::keys::paste(&format!("{} ", v.text.trim())) {
                 v.error = e;

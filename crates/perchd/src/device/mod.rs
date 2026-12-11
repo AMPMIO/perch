@@ -342,6 +342,13 @@ fn run(rot: u32, port: u16) -> R<()> {
                 dirty = true;
             }
         }
+        if std::mem::take(&mut ui.want_note) {
+            ui.note_next = true;
+            for o in run_act(talk::Act::Start { latch: true }, &mut ptt, &mut ui, &hubs, &peers, &tx, now) {
+                peers.send(o.to, &o.msg);
+            }
+            dirty = true;
+        }
         if std::mem::take(&mut ui.want_dictate) {
             for o in run_act(talk::Act::Start { latch: true }, &mut ptt, &mut ui, &hubs, &peers, &tx, now) {
                 peers.send(o.to, &o.msg);
@@ -457,8 +464,10 @@ fn run_act(a: talk::Act, ptt: &mut talk::Ptt, ui: &mut Ui, hubs: &HashSet<u64>, 
                 return Vec::new();
             }
             ptt.count += 1;
-            let screen = ui.current.clone().unwrap_or_default();
-            let request = ui.requests.front().filter(|p| !p.req.no_voice).map(|p| p.req.id.clone()).unwrap_or_default();
+            let note = std::mem::take(&mut ui.note_next);
+            ui.noting = note;
+            let screen = if note { perch_ui::state::NOTE.to_string() } else { ui.current.clone().unwrap_or_default() };
+            let request = if note { String::new() } else { ui.requests.front().filter(|p| !p.req.no_voice).map(|p| p.req.id.clone()).unwrap_or_default() };
             ui.reply = None;
             match talk::Talk::start(format!("t{}", ptt.count), screen, request, latch, tx.clone()) {
                 Ok(t) => {

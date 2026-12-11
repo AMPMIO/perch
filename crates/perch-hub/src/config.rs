@@ -20,6 +20,8 @@ pub struct Config {
     #[serde(rename = "module")]
     pub modules: Vec<ModuleCfg>,
     pub voice: VoiceCfg,
+    /// Quick notes from the Car Thing's quick menu: where they're saved.
+    pub notes: crate::notes::NotesCfg,
     pub skin: SkinCfg,
     pub notifications: NotificationsCfg,
 }
@@ -137,6 +139,7 @@ impl Default for Config {
             presets: Vec::new(),
             modules: Vec::new(),
             voice: VoiceCfg::default(),
+            notes: crate::notes::NotesCfg::default(),
             skin: SkinCfg::default(),
             notifications: NotificationsCfg::default(),
         }

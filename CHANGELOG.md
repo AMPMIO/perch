@@ -6,6 +6,14 @@ commits that shipped them.
 ## Unreleased
 
 ### Added
+- **Quick note**: a quick-menu item. Say it, and it's saved as a timestamped line in today's
+  Obsidian daily note (the vault's own Daily notes folder and date format), a Markdown file per
+  day, or Apple Notes, picked on Perch for Mac's Voice page (`[notes]` in hub.toml). "todo …"
+  becomes a checkbox; Back on the saved card takes it out again. Existing quick menus that had
+  every item get it after Dictate.
+- `perch play` with no link plays the one on the clipboard. Installing the `perch` command
+  from Perch for Mac also adds `alias perch='noglob perch'` to ~/.zshrc, so links with `?` work
+  unquoted.
 - Perch for Mac: an **Agents** page. Finds Claude Code, Hermes, Grok, Gemini CLI and Codex on
   this Mac, signs them in or installs them in a Terminal window with one click, chooses which get a
   face on the Bots screen (writes `~/.config/perch/bots.toml`, keeping your own entries), and holds

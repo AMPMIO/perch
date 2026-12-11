@@ -185,6 +185,22 @@ fn module_log(name: String) -> String {
     lines[lines.len().saturating_sub(12)..].join("\n")
 }
 
+#[derive(Serialize)]
+struct NotesState {
+    settings: config::NotesSettings,
+    vaults: Vec<config::Vault>,
+}
+
+#[tauri::command(async)]
+fn notes_settings() -> NotesState {
+    NotesState { settings: config::notes(), vaults: config::obsidian_vaults() }
+}
+
+#[tauri::command(async)]
+fn save_notes(settings: config::NotesSettings) -> Result<(), String> {
+    config::set_notes(&settings)
+}
+
 #[tauri::command]
 fn themes() -> Vec<config::ThemeRow> {
     config::themes()
@@ -521,6 +537,8 @@ pub fn run() {
             set_accent,
             themes,
             set_theme,
+            notes_settings,
+            save_notes,
             agents,
             set_bot,
             edit_bots,

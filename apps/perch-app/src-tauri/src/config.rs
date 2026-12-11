@@ -121,6 +121,79 @@ pub fn themes() -> Vec<ThemeRow> {
     rows
 }
 
+/// `[notes]`: where quick notes from the Car Thing are saved.
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+pub struct NotesSettings {
+    pub target: String,
+    pub vault: String,
+    pub folder: String,
+    pub format: String,
+    pub dir: String,
+    pub apple_folder: String,
+    pub heading: String,
+}
+
+pub fn notes() -> NotesSettings {
+    let doc = read();
+    let n = doc.get("notes");
+    let s = |k: &str, d: &str| n.and_then(|t| t.get(k)).and_then(Item::as_str).unwrap_or(d).to_string();
+    NotesSettings {
+        target: s("target", "markdown"),
+        vault: s("vault", ""),
+        folder: s("folder", ""),
+        format: s("format", ""),
+        dir: s("dir", "~/Perch Notes"),
+        apple_folder: s("apple_folder", "Perch"),
+        heading: s("heading", ""),
+    }
+}
+
+pub fn set_notes(n: &NotesSettings) -> Result<(), String> {
+    let mut doc = read();
+    let t = table(&mut doc, "notes");
+    for (k, v) in [("target", &n.target), ("vault", &n.vault), ("folder", &n.folder), ("format", &n.format), ("dir", &n.dir), ("apple_folder", &n.apple_folder), ("heading", &n.heading)] {
+        if v.trim().is_empty() && k != "target" {
+            t.remove(k);
+        } else {
+            t[k] = value(v.trim());
+        }
+    }
+    write(&doc)
+}
+
+#[derive(Serialize, Clone, Debug)]
+pub struct Vault {
+    pub path: String,
+    pub name: String,
+    /// The vault's own daily-notes settings.
+    pub folder: String,
+    pub format: String,
+}
+
+/// The vaults Obsidian knows about (its own list), with their daily-notes settings.
+pub fn obsidian_vaults() -> Vec<Vault> {
+    let list = paths::home().join("Library/Application Support/obsidian/obsidian.json");
+    let v: serde_json::Value = std::fs::read_to_string(list).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    let mut out: Vec<Vault> = v
+        .get("vaults")
+        .and_then(|x| x.as_object())
+        .map(|m| {
+            m.values()
+                .filter_map(|e| e.get("path").and_then(|p| p.as_str()).map(String::from))
+                .filter(|p| std::path::Path::new(p).is_dir())
+                .map(|p| {
+                    let dn: serde_json::Value = std::fs::read_to_string(std::path::Path::new(&p).join(".obsidian/daily-notes.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+                    let g = |k: &str| dn.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
+                    let name = std::path::Path::new(&p).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    Vault { name, folder: g("folder"), format: g("format"), path: p }
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    out
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 pub struct VoiceSettings {
     pub enabled: bool,

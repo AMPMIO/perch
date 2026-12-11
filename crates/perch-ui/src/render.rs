@@ -1290,7 +1290,39 @@ fn mic_glyph(pm: &mut Pixmap, cx: f32, cy: f32, c: Rgb) {
     fill_rrect(pm, cx - 12.0, cy + 25.0, 24.0, 4.0, 2.0, c, 255);
 }
 
+/// A quick note just saved: the words, where they went, and how to take them back.
+fn note_card(f: &mut Fonts, ui: &Ui, pm: &mut Pixmap, now: Instant) {
+    let t = &ui.theme;
+    let Some((text, saved, _, at)) = &ui.note else { return };
+    let age = now.saturating_duration_since(*at).as_secs_f32();
+    let shown = crate::state::NOTE_SHOWN.as_secs_f32();
+    if age > shown {
+        return;
+    }
+    let a = (((shown - age) / 0.4).clamp(0.0, 1.0) * ease_out(age / 0.2)).clamp(0.0, 1.0);
+    let al = |v: f32| (v * a) as u8;
+    rect(pm, 0.0, HEADER_H, W as f32, H as f32 - HEADER_H, t.bg, al(200.0));
+    let (x, w) = (40.0, t.right_limit(80.0, 400.0).min(W as f32) - 80.0);
+    let lines = f.wrap(BOLD, 26.0, &format!("“{}”", text.trim()), w - 56.0);
+    let lines = &lines[..lines.len().min(5)];
+    let h = 92.0 + lines.len() as f32 * 34.0 + 40.0;
+    let y = (HEADER_H + (H as f32 - HEADER_H - h) / 2.0).max(HEADER_H + 10.0);
+    fill_rrect(pm, x, y, w, h, t.radius.max(6.0), t.surface, al(255.0));
+    fill_rrect(pm, x, y, 6.0, h, 3.0f32.min(t.radius), t.ok, al(255.0));
+    let clip = (0, 0, W as i32, H as i32);
+    let head = f.fit(BOLD, 14.0, &format!("SAVED · {}", saved.to_uppercase()), w - 56.0);
+    f.draw_ex(pm, BOLD, 14.0, &head, x + 28.0, y + 38.0, t.ok, al(255.0), clip);
+    for (i, l) in lines.iter().enumerate() {
+        f.draw_ex(pm, BOLD, 26.0, l, x + 28.0, y + 84.0 + i as f32 * 34.0, t.text, al(255.0), clip);
+    }
+    // the time left to undo, as a shrinking line
+    let left = (1.0 - age / shown).clamp(0.0, 1.0);
+    rect(pm, x + 28.0, y + h - 30.0, (w - 56.0) * left, 3.0, t.ok, al(200.0));
+    f.draw_ex(pm, SANS, 14.0, "Back takes it back", x + 28.0, y + h - 10.0, t.dim, al(255.0), clip);
+}
+
 fn voice(f: &mut Fonts, ui: &Ui, pm: &mut Pixmap, now: Instant) {
+    note_card(f, ui, pm, now);
     let t = &ui.theme;
     let Some(v) = &ui.voice else { return };
     let secs = now.saturating_duration_since(ui.started).as_secs_f32();
@@ -1304,9 +1336,10 @@ fn voice(f: &mut Fonts, ui: &Ui, pm: &mut Pixmap, now: Instant) {
             circle(pm, cx, cy, 70.0 + lvl * 24.0, t.accent, 70);
             circle(pm, cx, cy, 62.0, t.accent, 255);
             mic_glyph(pm, cx, cy + 2.0, t.bg);
-            f.centered(pm, BOLD, 28.0, "Listening…", cx, cy + 140.0, t.text);
-            let to = ui.requests.front().map(|p| if p.req.source.is_empty() { "the agent".to_string() } else { p.req.source.clone() });
+            f.centered(pm, BOLD, 28.0, if ui.noting { "Quick note…" } else { "Listening…" }, cx, cy + 140.0, t.text);
+            let to = ui.requests.front().filter(|_| !ui.noting).map(|p| if p.req.source.is_empty() { "the agent".to_string() } else { p.req.source.clone() });
             let hint = match (to, *latched) {
+                (None, true) if ui.noting => "Say it, then press Back to save".to_string(),
                 (Some(s), true) => format!("Answering {s} · press Back when you're done"),
                 (Some(s), false) => format!("Answering {s} · let go of Back when you're done"),
                 (None, true) => "Press Back when you're done".to_string(),
