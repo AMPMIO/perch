@@ -53,6 +53,9 @@ commits that shipped them.
   message for device preferences; `device/inbox` and `device/settings` screens.
 
 ### Changed
+- The quick menu is a wheel round the knob (option C of the mockups): it turns with the knob so
+  the pick sits next to it. Brightness and Notifications slide the pick in beside the knob and
+  open their dial or ring one layer further out.
 - Short-lived notices ("Playing …", "Sent to …", Tiiny model loaded) are banner-only and don't
   fill the Notification Center.
 

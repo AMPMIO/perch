@@ -409,7 +409,7 @@ impl Ui {
         if !self.requests.is_empty() || self.toast.is_some() || self.touch.is_some() {
             return Anim::Active;
         }
-        if self.radial.as_ref().is_some_and(|r| recent(&r.at, 0.3)) {
+        if self.radial.as_ref().is_some_and(|r| r.moving(now)) {
             return Anim::Active;
         }
         match &self.voice {

@@ -237,17 +237,22 @@ Switches, from most to least drastic:
 
 ## Quick menu
 
-Hold the top-right button (preset 4, above the knob) for half a second: a ring of actions
-opens. Turn the knob to move around it and press the knob to choose. A short press of 4 is
-still preset 4, and 4 or Back closes the menu.
+Hold the top-right button (preset 4, above the knob) for half a second: a wheel of actions
+opens round the knob and turns with it, so the one you're on always sits right next to the
+knob, its name big on the left. Press the knob to choose. A short press of 4 is still preset 4,
+and 4 or Back closes the menu.
+
+Brightness and Notifications go a level in: the item you picked slides in beside the knob and
+stays there, the others fade, and a dial or a second ring opens one layer further out, round
+the same knob. Back goes up a level.
 
 | | | |
 |---|---|---|
 | ![Quick menu](docs/img/radial.png) | ![Notification level](docs/img/radial-notify.png) | ![Brightness dial](docs/img/radial-brightness.png) |
 
-* **Brightness** opens a dial: turn to change it live, turn past 100% for automatic, press to
-  keep, Back to undo
-* **Notifications** opens a smaller ring: All, Important only (banners just for agent
+* **Brightness** opens a dial up the arc: turn to change it live, turn past 100% for
+  automatic, press to keep, Back to undo
+* **Notifications** opens a second ring: All, Important only (banners just for agent
   questions, warnings and errors), Quiet for 1 hour, Do not disturb
 * **Quiet 1 h**, **Inbox**, **Dictate** (mic on until you press Back), **Now Playing**,
   **Screen off** (any touch wakes it) and **Settings** act at once

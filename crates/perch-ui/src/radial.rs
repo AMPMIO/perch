@@ -1,6 +1,9 @@
-//! The quick menu: hold preset 4, turn the knob around a ring of actions, press to choose.
-//! Some items act at once; Brightness opens a dial and Notifications a smaller ring, in the
-//! same place. Back goes up a level (and undoes an unfinished dial); 4 closes from anywhere.
+//! The quick menu: hold preset 4 and a wheel of actions turns around the physical knob as you
+//! turn it, so the pick always sits right next to the knob. Press to choose. Some items act at
+//! once; Brightness and Notifications go a level in: the pick slides in towards the knob (and
+//! stays there, so you can see where you are), the rest fade, and a dial or a second ring opens
+//! one layer further out, round the same knob. Back goes up a level (and undoes an unfinished
+//! dial); 4 closes from anywhere.
 
 use std::time::{Duration, Instant};
 
@@ -9,7 +12,7 @@ use tiny_skia::Pixmap;
 use crate::draw::*;
 use crate::state::{Key, Out, Ui, INBOX, SETTINGS};
 use crate::text::{Fonts, BOLD, SANS};
-use crate::theme::Rgb;
+use crate::theme::{mix, Rgb, KNOB};
 use crate::{ease_out, H, W};
 
 /// `screen.show` with this id opens the menu (`perch show menu`).
@@ -93,28 +96,112 @@ pub struct Radial {
     pub at: Instant,
     /// Brightness and automatic brightness before the dial opened, for Back.
     pub was: (u8, bool),
+    /// The wheel's turn (in items, not wrapped) before and after the last knob step, and when.
+    spin_from: f32,
+    spin_to: f32,
+    spin_at: Instant,
+    /// When the menu last went a level in or back out, and which way.
+    level_at: Instant,
+    out: bool,
 }
 
-const CX: f32 = 400.0;
-const CY: f32 = 264.0;
-const R: f32 = 140.0;
-const NCY: f32 = 250.0;
-const NR: f32 = 110.0;
+impl Radial {
+    fn new(top: usize, was: (u8, bool), now: Instant) -> Self {
+        Radial { level: Level::Top, sel: top, top, at: now, was, spin_from: top as f32, spin_to: top as f32, spin_at: now, level_at: now, out: false }
+    }
 
-fn top_pos(i: usize) -> (f32, f32) {
-    let a = (i as f32 * 45.0 - 90.0).to_radians();
-    (CX + R * a.cos(), CY + R * a.sin())
+    /// Where the wheel is right now, eased between knob steps.
+    fn wheel(&self, now: Instant) -> f32 {
+        let e = ease_out(now.saturating_duration_since(self.spin_at).as_secs_f32() / SPIN);
+        self.spin_from + (self.spin_to - self.spin_from) * e
+    }
+
+    /// One knob step on a wheel of `n` items.
+    fn step(&mut self, d: i32, n: usize, now: Instant) {
+        self.spin_from = self.wheel(now);
+        self.spin_to += d.signum() as f32;
+        self.spin_at = now;
+        self.sel = (self.spin_to.round() as i64).rem_euclid(n as i64) as usize;
+        if self.level == Level::Top {
+            self.top = self.sel;
+        }
+    }
+
+    /// Jump the wheel to item `i` (a tap).
+    fn pick(&mut self, i: usize, now: Instant) {
+        self.sel = i;
+        if self.level == Level::Top {
+            self.top = i;
+        }
+        self.spin_from = i as f32;
+        self.spin_to = i as f32;
+        self.spin_at = now;
+    }
+
+    /// Go a level in (or back out to the top).
+    fn go(&mut self, level: Level, sel: usize, now: Instant) {
+        self.out = level == Level::Top;
+        self.level = level;
+        self.level_at = now;
+        self.pick(sel, now);
+    }
+
+    /// 0 on the top ring, 1 on a second level, in between while sliding.
+    fn depth(&self, now: Instant) -> f32 {
+        let e = ease_out(now.saturating_duration_since(self.level_at).as_secs_f32() / SLIDE);
+        match (self.level, self.out) {
+            (Level::Top, true) => 1.0 - e,
+            (Level::Top, false) => 0.0,
+            _ => e,
+        }
+    }
+
+    /// Still moving: the device keeps redrawing.
+    pub fn moving(&self, now: Instant) -> bool {
+        let recent = |t: &Instant, secs: f32| now.saturating_duration_since(*t).as_secs_f32() < secs;
+        recent(&self.at, 0.3) || recent(&self.spin_at, SPIN + 0.05) || recent(&self.level_at, SLIDE + 0.05)
+    }
 }
 
-fn notify_pos(i: usize) -> (f32, f32) {
-    let a = (i as f32 * 90.0 - 90.0).to_radians();
-    (CX + NR * a.cos(), NCY + NR * a.sin())
+/// Degrees between neighbours on a wheel.
+const STEP: f32 = 26.0;
+/// The first ring's radius round the knob.
+const R_TOP: f32 = 300.0;
+/// Where the picked item waits on a second level, between the knob and the new ring.
+const R_HUB: f32 = 214.0;
+/// The second ring (or the brightness dial): one layer further out.
+const R_SUB: f32 = 330.0;
+/// Seconds a knob step takes to turn the wheel, and a level change to slide.
+const SPIN: f32 = 0.16;
+const SLIDE: f32 = 0.26;
+/// The brightness dial runs up the arc from 5% (bottom) to Auto (top), like the knob turns.
+const DIAL_FROM: f32 = 120.0;
+const DIAL_SWEEP: f32 = 76.0;
+
+/// The knob's centre: the wheel turns around it.
+fn knob(ui: &Ui) -> (f32, f32) {
+    let [x, y, r] = ui.theme.keepout;
+    if r > 0.0 { (x, y) } else { (KNOB[0], KNOB[1]) }
+}
+
+/// Item `k` places from the pick (+ = the next one, below; the pick sits straight left of the
+/// knob, so turning the knob clockwise moves the wheel up, like the knob's own edge).
+fn slot((kx, ky): (f32, f32), r: f32, k: f32) -> (f32, f32) {
+    let a = (180.0 - k * STEP).to_radians();
+    (kx + r * a.cos(), ky + r * a.sin())
+}
+
+/// `k` wrapped onto a wheel of `n`, as close to the pick as it gets.
+fn wrap(k: f32, n: usize) -> f32 {
+    let n = n as f32;
+    let v = k.rem_euclid(n);
+    if v > n / 2.0 { v - n } else { v }
 }
 
 impl Ui {
     pub fn open_radial(&mut self, now: Instant) {
         let top = self.radial_last;
-        self.radial = Some(Radial { level: Level::Top, sel: top, top, at: now, was: (self.prefs.brightness, self.prefs.auto_brightness) });
+        self.radial = Some(Radial::new(top, (self.prefs.brightness, self.prefs.auto_brightness), now));
         self.last_active = now;
     }
 
@@ -193,13 +280,12 @@ impl Ui {
         let item = ITEMS[r.top];
         match item {
             Item::Brightness => {
-                r.level = Level::Brightness;
+                r.go(Level::Brightness, 0, now);
                 r.was = was;
                 return Vec::new();
             }
             Item::Notifications => {
-                r.level = Level::Notify;
-                r.sel = level;
+                r.go(Level::Notify, level, now);
                 return Vec::new();
             }
             _ => {}
@@ -267,10 +353,8 @@ impl Ui {
                 Vec::new()
             }
             (Level::Top, Key::Knob(d)) => {
-                let s = (r.sel as i32 + d.signum()).rem_euclid(ITEMS.len() as i32) as usize;
                 if let Some(m) = self.radial.as_mut() {
-                    m.sel = s;
-                    m.top = s;
+                    m.step(d, ITEMS.len(), now);
                 }
                 Vec::new()
             }
@@ -294,14 +378,14 @@ impl Ui {
                     self.prefs_changed(&before, now);
                 }
                 if let Some(m) = self.radial.as_mut() {
-                    m.level = Level::Top;
-                    m.sel = m.top;
+                    let top = m.top;
+                    m.go(Level::Top, top, now);
                 }
                 Vec::new()
             }
             (Level::Notify, Key::Knob(d)) => {
                 if let Some(m) = self.radial.as_mut() {
-                    m.sel = (m.sel as i32 + d.signum()).rem_euclid(LEVELS.len() as i32) as usize;
+                    m.step(d, LEVELS.len(), now);
                 }
                 Vec::new()
             }
@@ -313,37 +397,42 @@ impl Ui {
             }
             (Level::Notify, Key::Back) => {
                 if let Some(m) = self.radial.as_mut() {
-                    m.level = Level::Top;
-                    m.sel = m.top;
+                    let top = m.top;
+                    m.go(Level::Top, top, now);
                 }
                 Vec::new()
             }
             (level, Key::Tap(x, y)) => {
                 let near = |(px, py): (f32, f32), rad: f32| (x - px).powi(2) + (y - py).powi(2) <= rad * rad;
+                let k = knob(self);
                 match level {
                     Level::Top => {
-                        if let Some(i) = (0..ITEMS.len()).find(|i| near(top_pos(*i), 44.0)) {
+                        let wheel = r.sel as f32;
+                        if let Some(i) = (0..ITEMS.len()).find(|i| near(slot(k, R_TOP, wrap(*i as f32 - wheel, ITEMS.len())), 40.0)) {
                             if let Some(m) = self.radial.as_mut() {
-                                m.sel = i;
-                                m.top = i;
+                                m.pick(i, now);
                             }
                             self.radial_choose(now)
-                        } else if near((CX, CY), 90.0) {
+                        } else if x < 440.0 && (80.0..240.0).contains(&y) {
+                            // the big name on the left is the pick too
                             self.radial_choose(now)
                         } else {
                             self.close_radial();
                             Vec::new()
                         }
                     }
-                    Level::Notify => match (0..LEVELS.len()).find(|i| near(notify_pos(*i), 48.0)) {
-                        Some(i) => {
-                            if let Some(m) = self.radial.as_mut() {
-                                m.sel = i;
+                    Level::Notify => {
+                        let wheel = r.sel as f32;
+                        match (0..LEVELS.len()).find(|i| near(slot(k, R_SUB, wrap(*i as f32 - wheel, LEVELS.len())), 40.0)) {
+                            Some(i) => {
+                                if let Some(m) = self.radial.as_mut() {
+                                    m.pick(i, now);
+                                }
+                                self.radial_key(Key::Press, now)
                             }
-                            self.radial_key(Key::Press, now)
+                            None => self.radial_key(Key::Back, now),
                         }
-                        None => self.radial_key(Key::Back, now),
-                    },
+                    }
                     Level::Brightness => self.radial_key(Key::Press, now),
                 }
             }
@@ -452,15 +541,43 @@ fn icon(pm: &mut Pixmap, kind: Icon, cx: f32, cy: f32, s: f32, c: Rgb, bg: Rgb) 
     }
 }
 
-fn hint_pills(f: &mut Fonts, pm: &mut Pixmap, ui: &Ui, labels: &[&str], y: f32) {
+/// One disc on a wheel. `near` is 1 for the pick and falls to 0 one place away, so a disc
+/// grows and lights up as the wheel turns it into place. `a` fades the whole thing in or out.
+fn disc(pm: &mut Pixmap, ui: &Ui, kind: Icon, (x, y): (f32, f32), near: f32, a: f32, small: f32) {
     let t = &ui.theme;
-    let widths: Vec<f32> = labels.iter().map(|l| f.width(SANS, 14.0, l) + 28.0).collect();
-    let total: f32 = widths.iter().sum::<f32>() + 10.0 * (labels.len() as f32 - 1.0);
-    let mut x = W as f32 / 2.0 - total / 2.0;
-    for (l, w) in labels.iter().zip(widths) {
-        fill_rrect(pm, x, y, w, 34.0, 17.0, t.surface, 255);
-        f.draw(pm, SANS, 14.0, l, x + 14.0, y + 22.0, t.dim);
-        x += w + 10.0;
+    let near = near.clamp(0.0, 1.0);
+    let rad = (28.0 + 14.0 * near) * small;
+    let fade = |c: Rgb| mix(t.bg, c, a);
+    if near > 0.05 {
+        circle(pm, x, y, rad + 7.0, t.accent, (56.0 * near * a) as u8);
+    }
+    circle(pm, x, y, rad + 1.0, fade(mix(t.line, t.accent, near)), 255);
+    let fill = fade(mix(t.surface, t.accent, near));
+    circle(pm, x, y, rad, fill, 255);
+    icon(pm, kind, x, y, (0.95 + 0.45 * near) * small, fade(mix(t.text, t.bg, near)), fill);
+}
+
+/// A wheel's discs and their labels (left of each disc; the pick's name is big on the left).
+fn wheel_items(f: &mut Fonts, pm: &mut Pixmap, ui: &Ui, k: (f32, f32), r: f32, items: &[(Icon, &str)], wheel: f32, a: f32, skip: Option<usize>) {
+    let t = &ui.theme;
+    for (i, (kind, label)) in items.iter().enumerate() {
+        if Some(i) == skip {
+            continue;
+        }
+        let off = wrap(i as f32 - wheel, items.len());
+        let (x, y) = slot(k, r, off);
+        if !(-50.0..H as f32 + 50.0).contains(&y) || x > W as f32 + 40.0 {
+            continue;
+        }
+        let near = 1.0 - off.abs().min(1.0);
+        disc(pm, ui, *kind, (x, y), near, a, 1.0);
+        // labels clear out in the first half of a level change and come back in the second,
+        // so the old ring's names never sit on top of the new ones
+        let la = ((a - 0.5) * 2.0).clamp(0.0, 1.0) * (1.0 - near).clamp(0.0, 1.0);
+        if la > 0.05 && y > 8.0 {
+            let lw = f.width(SANS, 15.0, label);
+            f.draw(pm, SANS, 15.0, label, x - 42.0 - lw, y + 5.0, mix(t.bg, t.dim, la));
+        }
     }
 }
 
@@ -468,109 +585,116 @@ fn hint_pills(f: &mut Fonts, pm: &mut Pixmap, ui: &Ui, labels: &[&str], y: f32) 
 pub fn draw(f: &mut Fonts, ui: &Ui, pm: &mut Pixmap, now: Instant) {
     let Some(r) = &ui.radial else { return };
     let t = &ui.theme;
-    let e = ease_out(now.saturating_duration_since(r.at).as_secs_f32() / 0.18);
-    rect(pm, 0.0, 0.0, W as f32, H as f32, t.bg, (150.0 + 95.0 * e) as u8);
-    rect(pm, 0.0, 0.0, W as f32, 48.0, t.bg, 255);
-    let title = match r.level {
-        Level::Top => "Quick menu".to_string(),
-        Level::Brightness => "Quick menu  ›  Brightness".to_string(),
-        Level::Notify => "Quick menu  ›  Notifications".to_string(),
-    };
-    f.draw(pm, BOLD, 18.0, &title, 24.0, 31.0, t.text);
-    let back = if r.level == Level::Top { "Back closes" } else { "Back: up a level" };
-    let bw = f.width(SANS, 14.0, back);
-    f.draw(pm, SANS, 14.0, back, t.right_limit(10.0, 38.0).min(W as f32 - 18.0) - bw, 30.0, t.dim);
+    let open = ease_out(now.saturating_duration_since(r.at).as_secs_f32() / 0.18);
+    rect(pm, 0.0, 0.0, W as f32, H as f32, t.bg, (175.0 + 80.0 * open) as u8);
+    let k = knob(ui);
+    let depth = r.depth(now);
+    let kr = ui.theme.keepout[2].max(0.0);
 
+    // the knob's edge, and a faint guide for the ring in use
+    if kr > 0.0 {
+        circle(pm, k.0, k.1, kr, mix(t.bg, t.surface, 0.55), 255);
+        if let Some(path) = arc_path(k.0, k.1, kr, 90.0, 180.0) {
+            stroke(pm, &path, t.line, 255, 1.5, false);
+        }
+    }
+    let guide = R_TOP + (R_SUB - R_TOP) * depth;
+    let guide_a = if r.level == Level::Brightness { 1.0 - depth } else { 1.0 };
+    if let Some(path) = arc_path(k.0, k.1, guide, 100.0, 160.0) {
+        stroke(pm, &path, mix(t.bg, t.line, 0.8 * guide_a), 255, 2.0, false);
+    }
+
+    // title row
+    let crumb = match r.level {
+        Level::Top => "QUICK MENU".to_string(),
+        Level::Brightness => "QUICK MENU  ›  BRIGHTNESS".to_string(),
+        Level::Notify => "QUICK MENU  ›  NOTIFICATIONS".to_string(),
+    };
+    f.draw(pm, BOLD, 13.0, &crumb, 24.0, 34.0, t.dim);
+
+    // the first wheel: frozen on the pick while a second level is open, fading as it goes
+    let top_items: Vec<(Icon, &str)> = ITEMS.iter().map(|i| (i.icon(), i.label())).collect();
+    let top_wheel = if r.level == Level::Top { r.wheel(now) } else { r.top as f32 };
+    let ring_a = (1.0 - depth) * open;
+    if ring_a > 0.02 {
+        wheel_items(f, pm, ui, k, R_TOP, &top_items, top_wheel, ring_a, if depth > 0.0 { Some(r.top) } else { None });
+    }
+    if depth > 0.0 {
+        // the pick slides in towards the knob and stays there, smaller, so you know where you are
+        let (x0, y0) = slot(k, R_TOP, 0.0);
+        let (x1, y1) = slot(k, R_HUB, 0.0);
+        let pos = (x0 + (x1 - x0) * depth, y0 + (y1 - y0) * depth);
+        disc(pm, ui, ITEMS[r.top].icon(), pos, 1.0, 1.0, 1.0 - 0.3 * depth);
+    } else {
+        // a short tick ties the pick to the knob
+        let (x, y) = slot(k, R_TOP, 0.0);
+        let edge = if kr > 0.0 { k.0 - kr - 6.0 } else { x + 70.0 };
+        if edge > x + 52.0 {
+            fill_rrect(pm, x + 50.0, y - 1.5, edge - x - 50.0, 3.0, 1.5, t.accent, (255.0 * open) as u8);
+        }
+    }
+
+    let hint_y = H as f32 - 20.0;
     match r.level {
         Level::Top => {
-            let grow = 0.82 + 0.18 * e;
-            if let Some(path) = arc_path(CX, CY, R * grow, 0.0, 360.0) {
-                stroke(pm, &path, t.line, 255, 2.0, true);
-            }
-            for (i, item) in ITEMS.iter().enumerate() {
-                let (px, py) = top_pos(i);
-                let (px, py) = (CX + (px - CX) * grow, CY + (py - CY) * grow);
-                if i == r.sel {
-                    circle(pm, px, py, 47.0, t.accent, 56);
-                    circle(pm, px, py, 40.0, t.accent, 255);
-                    icon(pm, item.icon(), px, py, 1.4, t.bg, t.accent);
-                } else {
-                    circle(pm, px, py, 31.0, t.line, 255);
-                    circle(pm, px, py, 30.0, t.surface, 255);
-                    icon(pm, item.icon(), px, py, 1.0, t.text, t.surface);
-                }
-            }
-            circle(pm, CX, CY, 88.0, t.surface, 255);
             let item = ITEMS[r.sel];
-            f.centered(pm, BOLD, 24.0, item.label(), CX, CY + 2.0, t.text);
-            let note = f.fit(SANS, 14.0, &ui.radial_note(item), 160.0);
-            f.centered(pm, SANS, 14.0, &note, CX, CY + 28.0, t.dim);
-            let hint = "Turn: move     Press: choose     4: close";
-            f.centered(pm, SANS, 13.0, hint, CX, 462.0, t.faint);
-        }
-        Level::Brightness => {
-            let (start, sweep, rad) = (135.0, 270.0, 150.0);
-            if let Some(path) = arc_path(CX, CY, rad, start, sweep) {
-                stroke(pm, &path, t.raised, 255, 18.0, true);
-            }
-            let p = &ui.prefs;
-            let frac = if p.auto_brightness { 1.0 } else { (p.brightness as f32 - 5.0) / 95.0 };
-            let fill_c = if p.auto_brightness { crate::theme::mix(t.accent, t.dim, 0.45) } else { t.accent };
-            if let Some(path) = arc_path(CX, CY, rad, start, (sweep * frac).max(1.0)) {
-                stroke(pm, &path, fill_c, 255, 18.0, true);
-            }
-            let a = (start + sweep * frac).to_radians();
-            let (hx, hy) = (CX + rad * a.cos(), CY + rad * a.sin());
-            circle(pm, hx, hy, 15.0, t.bg, 255);
-            circle(pm, hx, hy, 11.0, fill_c, 255);
-            let big = if p.auto_brightness { "Auto".to_string() } else { format!("{}%", p.brightness) };
-            f.centered(pm, BOLD, 64.0, &big, CX, CY + 12.0, t.text);
-            let sub = if p.auto_brightness { "light sensor" } else { "changes as you turn" };
-            f.centered(pm, SANS, 15.0, sub, CX, CY + 44.0, t.dim);
-            f.centered(pm, SANS, 13.0, "5%", CX - 106.0, CY + 134.0, t.faint);
-            f.centered(pm, SANS, 13.0, "Auto", CX + 106.0, CY + 134.0, t.faint);
-            let was = if r.was.1 { "Back: undo (was Auto)".to_string() } else { format!("Back: undo (was {}%)", r.was.0) };
-            hint_pills(f, pm, ui, &["Press: keep it", &was], 424.0);
+            let size = f.shrink_to_fit(BOLD, 50.0, 28.0, item.label(), 400.0);
+            f.draw(pm, BOLD, size, item.label(), 24.0, 152.0, t.text);
+            let note = f.fit(SANS, 18.0, &ui.radial_note(item), 400.0);
+            f.draw(pm, SANS, 18.0, &note, 24.0, 186.0, t.dim);
+            f.draw(pm, SANS, 13.0, "Turn: move  ·  Press: choose  ·  Back: close", 24.0, hint_y, t.faint);
         }
         Level::Notify => {
-            if let Some(path) = arc_path(CX, NCY, NR, 0.0, 360.0) {
-                stroke(pm, &path, t.line, 255, 2.0, true);
-            }
-            let current = ui.notify_level();
             let icons = [Icon::Bell, Icon::BellBang, Icon::Timer, Icon::Moon];
-            for i in 0..LEVELS.len() {
-                let (px, py) = notify_pos(i);
-                let sel = i == r.sel;
-                let rad = if sel { 42.0 } else { 32.0 };
-                if sel {
-                    circle(pm, px, py, rad + 7.0, t.accent, 56);
-                    circle(pm, px, py, rad, t.accent, 255);
-                    icon(pm, icons[i], px, py, 1.4, t.bg, t.accent);
-                } else {
-                    circle(pm, px, py, rad + 1.0, t.line, 255);
-                    circle(pm, px, py, rad, t.surface, 255);
-                    icon(pm, icons[i], px, py, 1.05, t.text, t.surface);
-                }
-                let c = if sel { t.accent } else { t.text };
-                let label = LEVELS[i];
-                match i {
-                    0 => f.centered(pm, BOLD, 16.0, label, px, py - rad - 14.0, c),
-                    1 => {
-                        f.draw(pm, BOLD, 16.0, label, px + rad + 16.0, py + 6.0, c);
-                    }
-                    2 => f.centered(pm, BOLD, 16.0, label, px, py + rad + 24.0, c),
-                    _ => {
-                        let w = f.width(BOLD, 16.0, label);
-                        f.draw(pm, BOLD, 16.0, label, px - rad - 16.0 - w, py + 6.0, c);
-                    }
-                }
+            let items: Vec<(Icon, &str)> = icons.iter().copied().zip(LEVELS.iter().copied()).collect();
+            // the second ring grows out from the pick, one layer further out
+            let rr = R_HUB + (R_SUB - R_HUB) * depth;
+            wheel_items(f, pm, ui, k, rr, &items, r.wheel(now), depth * open, None);
+            let current = ui.notify_level();
+            let (cx, cy) = slot(k, rr, wrap(current as f32 - r.wheel(now), LEVELS.len()));
+            if cy > 0.0 && cy < H as f32 {
+                circle(pm, cx + 26.0, cy - 26.0, 7.0, t.bg, (255.0 * depth) as u8);
+                circle(pm, cx + 26.0, cy - 26.0, 5.0, mix(t.bg, t.ok, depth), 255);
             }
-            circle(pm, CX, NCY, 50.0, t.surface, 255);
-            f.centered(pm, SANS, 12.0, "now", CX, NCY - 6.0, t.dim);
-            let cur = f.fit(BOLD, 15.0, ["All", "Important", "Quiet 1 h", "Off"][current], 90.0);
-            f.centered(pm, BOLD, 15.0, &cur, CX, NCY + 14.0, t.text);
-            let note = f.fit(SANS, 14.0, LEVEL_NOTES[r.sel], 720.0);
-            f.centered(pm, SANS, 14.0, &note, CX, 462.0, t.dim);
+            let size = f.shrink_to_fit(BOLD, 44.0, 26.0, LEVELS[r.sel], 400.0);
+            f.draw(pm, BOLD, size, LEVELS[r.sel], 24.0, 152.0, t.text);
+            let mut ny = 184.0;
+            for line in f.wrap(SANS, 17.0, LEVEL_NOTES[r.sel], 380.0).into_iter().take(3) {
+                f.draw(pm, SANS, 17.0, &line, 24.0, ny, t.dim);
+                ny += 24.0;
+            }
+            let now_txt = format!("Now: {}", LEVELS[current]);
+            f.draw(pm, SANS, 14.0, &now_txt, 24.0, ny + 8.0, t.faint);
+            f.draw(pm, SANS, 13.0, "Turn: pick  ·  Press: set  ·  Back: up a level", 24.0, hint_y, t.faint);
+        }
+        Level::Brightness => {
+            let p = &ui.prefs;
+            let rr = R_HUB + (R_SUB - R_HUB) * depth;
+            let a = depth * open;
+            let frac = if p.auto_brightness { 1.0 } else { (p.brightness as f32 - 5.0) / 95.0 };
+            let fill_c = if p.auto_brightness { mix(t.accent, t.dim, 0.45) } else { t.accent };
+            if let Some(path) = arc_path(k.0, k.1, rr, DIAL_FROM, DIAL_SWEEP) {
+                stroke(pm, &path, mix(t.bg, t.raised, a), 255, 16.0, true);
+            }
+            if let Some(path) = arc_path(k.0, k.1, rr, DIAL_FROM, (DIAL_SWEEP * frac).max(0.5)) {
+                stroke(pm, &path, mix(t.bg, fill_c, a), 255, 16.0, true);
+            }
+            let ang = (DIAL_FROM + DIAL_SWEEP * frac).to_radians();
+            let (hx, hy) = (k.0 + rr * ang.cos(), k.1 + rr * ang.sin());
+            circle(pm, hx, hy, 15.0, t.bg, (255.0 * a) as u8);
+            circle(pm, hx, hy, 11.0, mix(t.bg, fill_c, a), 255);
+            for (deg, label) in [(DIAL_FROM, "5%"), (DIAL_FROM + DIAL_SWEEP, "Auto")] {
+                let r2 = deg.to_radians();
+                let (lx, ly) = (k.0 + rr * r2.cos(), k.1 + rr * r2.sin());
+                let lw = f.width(SANS, 14.0, label);
+                f.draw(pm, SANS, 14.0, label, lx - 24.0 - lw, ly + 5.0, mix(t.bg, t.faint, a));
+            }
+            let big = if p.auto_brightness { "Auto".to_string() } else { format!("{}%", p.brightness) };
+            f.draw(pm, BOLD, 64.0, &big, 24.0, 166.0, t.text);
+            let sub = if p.auto_brightness { "light sensor · turn back for manual" } else { "changes as you turn" };
+            f.draw(pm, SANS, 17.0, sub, 24.0, 198.0, t.dim);
+            let was = if r.was.1 { "Back: undo (was Auto)".to_string() } else { format!("Back: undo (was {}%)", r.was.0) };
+            f.draw(pm, SANS, 13.0, &format!("Press: keep  ·  {was}"), 24.0, hint_y, t.faint);
         }
     }
 }
