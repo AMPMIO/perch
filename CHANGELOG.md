@@ -30,7 +30,8 @@ commits that shipped them.
   fill the Notification Center.
 
 ### Fixed
-- Perch for Mac: the Voice page's "Open Accessibility settings" button did nothing.
+- Perch for Mac: the Voice page's "Open Accessibility settings" button did nothing. It now also
+  offers to restart the hub, since macOS only applies a new Accessibility grant on restart.
 
 ## 2026-12-11 · Agents on the Car Thing (`0b5c447`)
 
