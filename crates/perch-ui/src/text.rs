@@ -1,5 +1,6 @@
-//! Text: three embedded DejaVu faces, rasterised lazily per (face, char, size) with ab_glyph
-//! and cached as coverage masks. Only glyphs actually drawn are ever parsed.
+//! Text: embedded faces (DejaVu, plus Archivo in two condensed widths for themes), rasterised
+//! lazily per (face, char, size) with ab_glyph and cached as coverage masks. Only glyphs
+//! actually drawn are ever parsed.
 
 use std::collections::HashMap;
 
@@ -11,10 +12,16 @@ use crate::theme::Rgb;
 pub const SANS: usize = 0;
 pub const BOLD: usize = 1;
 pub const MONO: usize = 2;
+/// Archivo ExtraBold at 62% width: tall, condensed display type (SIL Open Font License).
+pub const CONDENSED: usize = 3;
+/// Archivo ExtraBold at 75% width.
+pub const NARROW: usize = 4;
 
 static SANS_TTF: &[u8] = include_bytes!("../fonts/DejaVuSans.ttf");
 static BOLD_TTF: &[u8] = include_bytes!("../fonts/DejaVuSans-Bold.ttf");
 static MONO_TTF: &[u8] = include_bytes!("../fonts/DejaVuSansMono.ttf");
+static CONDENSED_TTF: &[u8] = include_bytes!("../fonts/Archivo-ExtraCondensed-ExtraBold.ttf");
+static NARROW_TTF: &[u8] = include_bytes!("../fonts/Archivo-Condensed-ExtraBold.ttf");
 
 struct Glyph {
     off: (i32, i32),
@@ -40,7 +47,7 @@ impl Default for Fonts {
 
 impl Fonts {
     pub fn new() -> Self {
-        let faces = [SANS_TTF, BOLD_TTF, MONO_TTF]
+        let faces = [SANS_TTF, BOLD_TTF, MONO_TTF, CONDENSED_TTF, NARROW_TTF]
             .iter()
             .map(|b| FontVec::try_from_vec(b.to_vec()).expect("embedded font"))
             .collect();

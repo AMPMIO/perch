@@ -7,8 +7,8 @@ use tiny_skia::{Color, Pixmap, PixmapPaint, Transform};
 
 use crate::draw::*;
 use crate::state::{Ui, VoiceUi};
-use crate::text::{Fonts, BOLD, MONO, SANS};
-use crate::theme::{mix, Rgb, Theme};
+use crate::text::{Fonts, BOLD, MONO, NARROW, SANS};
+use crate::theme::{mix, Deco, Panel, Rgb, Theme};
 use crate::{ease_out, H, W};
 
 pub const HEADER_H: f32 = 48.0;
@@ -89,6 +89,8 @@ fn fmt_time(s: f32) -> String {
 pub struct Renderer {
     pub fonts: Fonts,
     layer: Option<Pixmap>,
+    /// The theme's background (or scanline) layer, drawn once per theme and reused.
+    deco: Option<(String, Pixmap)>,
 }
 
 impl Default for Renderer {
@@ -99,12 +101,32 @@ impl Default for Renderer {
 
 impl Renderer {
     pub fn new() -> Self {
-        Renderer { fonts: Fonts::new(), layer: None }
+        Renderer { fonts: Fonts::new(), layer: None, deco: None }
+    }
+
+    /// The theme's decoration layer (hex grid, grid, dots, or scanlines), cached per theme.
+    fn deco_layer(&mut self, t: &Theme) -> Option<&Pixmap> {
+        if t.deco == Deco::None {
+            return None;
+        }
+        let key = format!("{:?}{:?}{:?}{:?}", t.deco, t.line, t.bg, t.faint);
+        if self.deco.as_ref().map(|(k, _)| k != &key).unwrap_or(true) {
+            let mut layer = Pixmap::new(W, H)?;
+            draw_deco(&mut layer, t);
+            self.deco = Some((key, layer));
+        }
+        self.deco.as_ref().map(|(_, p)| p)
     }
 
     pub fn render(&mut self, ui: &Ui, pm: &mut Pixmap, now: Instant) {
         let t = &ui.theme;
         pm.fill(Color::from_rgba8(t.bg[0], t.bg[1], t.bg[2], 255));
+        if t.deco != Deco::Scanlines {
+            if let Some(layer) = self.deco_layer(&ui.theme) {
+                pm.draw_pixmap(0, 0, layer.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+            }
+        }
+        let t = &ui.theme;
         let trans = ui
             .nav_at
             .map(|a| now.saturating_duration_since(a).as_secs_f32() / 0.24)
@@ -144,6 +166,124 @@ impl Renderer {
                 stroke(pm, &p, t.accent, 230, 2.0, false);
             }
         }
+        // scanlines sit over everything, like the glass of a CRT
+        if ui.theme.deco == Deco::Scanlines {
+            if let Some(layer) = self.deco_layer(&ui.theme) {
+                pm.draw_pixmap(0, 0, layer.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+            }
+        }
+    }
+}
+
+/// The background pattern a theme asks for.
+fn draw_deco(pm: &mut Pixmap, t: &Theme) {
+    let (w, h) = (W as f32, H as f32);
+    match t.deco {
+        Deco::None => {}
+        Deco::Scanlines => {
+            let mut y = 0.0;
+            while y < h {
+                rect(pm, 0.0, y, w, 1.0, [0, 0, 0], 46);
+                y += 3.0;
+            }
+        }
+        Deco::Grid => {
+            let mut x = 0.0;
+            while x < w {
+                rect(pm, x, 0.0, 1.0, h, t.line, 150);
+                x += 40.0;
+            }
+            let mut y = 0.0;
+            while y < h {
+                rect(pm, 0.0, y, w, 1.0, t.line, 150);
+                y += 40.0;
+            }
+        }
+        Deco::Dots => {
+            let mut y = 12.0;
+            while y < h {
+                let mut x = 12.0;
+                while x < w {
+                    circle(pm, x, y, 1.2, t.line, 255);
+                    x += 24.0;
+                }
+                y += 24.0;
+            }
+        }
+        Deco::Hex => {
+            // flat-topped hexagons, 22 px from centre to corner
+            let r = 22.0f32;
+            let (dx, dy) = (r * 1.5, r * 3f32.sqrt());
+            let mut col = 0;
+            let mut cx = 0.0;
+            while cx < w + r {
+                let mut cy = if col % 2 == 0 { 0.0 } else { dy / 2.0 };
+                while cy < h + r {
+                    let pts: Vec<(f32, f32)> = (0..=6)
+                        .map(|k| {
+                            let a = (k as f32 * 60.0).to_radians();
+                            (cx + r * a.cos(), cy + r * a.sin())
+                        })
+                        .collect();
+                    if let Some(p) = polyline(&pts) {
+                        stroke(pm, &p, t.line, 120, 1.0, false);
+                    }
+                    cy += dy;
+                }
+                cx += dx;
+                col += 1;
+            }
+        }
+    }
+}
+
+/// A widget's panel in the theme's style: a filled card, an outline frame with corner
+/// brackets (and ruler ticks when the theme shows codes), or nothing at all.
+pub fn panel(pm: &mut Pixmap, t: &Theme, x: f32, y: f32, w: f32, h: f32) {
+    match t.panel {
+        Panel::Card => fill_rrect(pm, x, y, w, h, t.radius, t.surface, 255),
+        Panel::Flat => {}
+        Panel::Frame => {
+            fill_rrect(pm, x, y, w, h, t.radius, t.surface, 214);
+            stroke_rrect(pm, x + 0.5, y + 0.5, w - 1.0, h - 1.0, t.radius, t.line, 255, 1.0);
+            let l = 14.0f32.min(w / 4.0).min(h / 4.0);
+            for (cx, cy, sx, sy) in [(x, y, 1.0, 1.0), (x + w, y, -1.0, 1.0), (x, y + h, 1.0, -1.0), (x + w, y + h, -1.0, -1.0)] {
+                if let Some(p) = polyline(&[(cx + sx * l, cy + sy * 1.0), (cx + sx * 1.0, cy + sy * 1.0), (cx + sx * 1.0, cy + sy * l)]) {
+                    stroke(pm, &p, t.accent, 255, 2.0, false);
+                }
+            }
+            if t.codes {
+                let mut tx = x + 24.0;
+                let mut k = 0;
+                while tx < x + w - 24.0 {
+                    let th = if k % 5 == 0 { 6.0 } else { 3.0 };
+                    rect(pm, tx, y + h - th - 2.0, 1.0, th, t.faint, 255);
+                    tx += 8.0;
+                    k += 1;
+                }
+            }
+        }
+    }
+}
+
+/// A short system code for a panel (stable per widget id): "3F".
+fn code_for(id: &str) -> String {
+    let h = id.bytes().fold(0x811c9dc5u32, |h, b| (h ^ b as u32).wrapping_mul(0x01000193));
+    format!("{:02X}", h & 0xff)
+}
+
+/// Diagonal hazard stripes filling a band.
+pub fn hazard(pm: &mut Pixmap, x: f32, y: f32, w: f32, h: f32, a: Rgb, b: Rgb) {
+    rect(pm, x, y, w, h, b, 255);
+    let step = 22.0;
+    let mut sx = x - h;
+    while sx < x + w {
+        let clamp = |v: f32| v.clamp(x, x + w);
+        let pts = [(clamp(sx), y + h), (clamp(sx + h), y), (clamp(sx + h + 11.0), y), (clamp(sx + 11.0), y + h), (clamp(sx), y + h)];
+        if let Some(p) = polyline(&pts) {
+            fill(pm, &p, a, 255);
+        }
+        sx += step;
     }
 }
 
@@ -154,8 +294,11 @@ fn header(f: &mut Fonts, ui: &Ui, pm: &mut Pixmap, now: Instant) {
     rect(pm, 0.0, 0.0, W as f32, HEADER_H, t.bg, 255);
     circle(pm, 22.0, 24.0, 5.0, if ui.hub { t.ok } else { t.faint }, 255);
     let title = ui.current_screen().map(|s| if s.title.is_empty() { s.id.clone() } else { s.title.clone() });
-    let title = f.fit(BOLD, 18.0, title.as_deref().unwrap_or("perch"), 380.0);
-    f.draw(pm, BOLD, 18.0, &title, 36.0, 31.0, t.text);
+    let title = title.as_deref().unwrap_or("perch").to_string();
+    let title = if t.caps { title.to_uppercase() } else { title };
+    let tsize = if t.display == BOLD { 18.0 } else { 21.0 };
+    let title = f.fit(t.display, tsize, &title, 380.0);
+    f.draw(pm, t.display, tsize, &title, 36.0, 31.0, t.text);
 
     // the clock and pager dots stop where the knob starts
     let mut right = t.right_limit(10.0, 38.0).min(W as f32 - 18.0);
@@ -194,7 +337,16 @@ fn header(f: &mut Fonts, ui: &Ui, pm: &mut Pixmap, now: Instant) {
         circle(pm, right - 10.0, 25.0, 8.0, t.dim, 255);
         circle(pm, right - 6.0, 21.5, 7.0, t.bg, 255);
     }
-    rect(pm, 0.0, HEADER_H - 1.0, W as f32, 1.0, t.line, 255);
+    if t.panel == Panel::Frame {
+        rect(pm, 0.0, HEADER_H - 2.0, W as f32, 2.0, t.accent, 200);
+        let mut x = 0.0;
+        while x < W as f32 {
+            rect(pm, x, HEADER_H - 7.0, 1.0, 5.0, t.accent, 160);
+            x += 40.0;
+        }
+    } else {
+        rect(pm, 0.0, HEADER_H - 1.0, W as f32, 1.0, t.line, 255);
+    }
 }
 
 /// A small bell for the notification badge.
@@ -266,16 +418,28 @@ fn request_modal(f: &mut Fonts, ui: &Ui, pm: &mut Pixmap, now: Instant) {
     let cw = t.right_limit(60.0, 368.0).min(782.0) - 18.0;
     let inner = cw - 48.0;
     let (px, py, ph) = (18.0, 60.0 + off, 308.0);
-    fill_rrect(pm, px, py, cw, ph, 18.0, t.surface, 255);
-    stroke_rrect(pm, px, py, cw, ph, 18.0, accent, (50.0 + 170.0 * pulse) as u8, 2.0);
     let src = if p.req.source.is_empty() { "AGENT".to_string() } else { p.req.source.to_uppercase() };
-    let src = f.fit(BOLD, 14.0, &src, inner - 100.0);
-    f.draw(pm, BOLD, 14.0, &src, 42.0, py + 34.0, accent);
+    if t.alarm {
+        // the alarm: a red wash, hazard stripes along the card, the title in the display face
+        rect(pm, 0.0, HEADER_H, W as f32, H as f32 - HEADER_H, t.err, (18.0 + 22.0 * pulse) as u8);
+        fill_rrect(pm, px, py, cw, ph, t.radius, t.surface, 255);
+        hazard(pm, px, py, cw, 14.0, t.warn, t.bg);
+        stroke_rrect(pm, px, py, cw, ph, t.radius, t.err, (120.0 + 135.0 * pulse) as u8, 3.0);
+        let tag = f.fit(NARROW, 16.0, &format!("ALERT // {src}"), inner - 100.0);
+        f.draw(pm, NARROW, 16.0, &tag, 42.0, py + 40.0, t.err);
+    } else {
+        fill_rrect(pm, px, py, cw, ph, 18.0, t.surface, 255);
+        stroke_rrect(pm, px, py, cw, ph, 18.0, accent, (50.0 + 170.0 * pulse) as u8, 2.0);
+        let src = f.fit(BOLD, 14.0, &src, inner - 100.0);
+        f.draw(pm, BOLD, 14.0, &src, 42.0, py + 34.0, accent);
+    }
     if ui.requests.len() > 1 {
         f.right(pm, SANS, 14.0, &format!("1 of {}", ui.requests.len()), 42.0 + inner, py + 34.0, t.dim);
     }
-    let title = f.fit(BOLD, 28.0, &p.req.title, inner);
-    f.draw(pm, BOLD, 28.0, &title, 42.0, py + 76.0, t.text);
+    let (tface, tsize) = if t.display == BOLD { (BOLD, 28.0) } else { (t.display, 34.0) };
+    let title_text = if t.alarm && t.caps { p.req.title.to_uppercase() } else { p.req.title.clone() };
+    let title = f.fit(tface, tsize, &title_text, inner);
+    f.draw(pm, tface, tsize, &title, 42.0, py + 76.0, t.text);
 
     // body: the message, or the spoken reply about to go out
     let (by, bh) = (py + 96.0, ph - 96.0 - 34.0);
@@ -386,7 +550,7 @@ fn draw_screen(f: &mut Fonts, ui: &Ui, s: &Screen, pm: &mut Pixmap, now: Instant
 fn widget(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, r: [f32; 4], pm: &mut Pixmap, now: Instant) {
     let t = &ui.theme;
     if !matches!(w.kind.as_str(), "nowplaying" | "image" | "menu" | "bot") {
-        fill_rrect(pm, r[0], r[1], r[2], r[3], t.radius, t.surface, 255);
+        panel(pm, t, r[0], r[1], r[2], r[3]);
     }
     match w.kind.as_str() {
         "gauge" => gauge(f, ui, sid, w, r, pm, now),
@@ -411,8 +575,15 @@ fn label(f: &mut Fonts, ui: &Ui, w: &Widget, r: [f32; 4], pm: &mut Pixmap) {
     if w.label.is_empty() {
         return;
     }
-    let s = f.fit(BOLD, 12.0, &w.label.to_uppercase(), r[2] - 32.0);
-    f.draw(pm, BOLD, 12.0, &s, r[0] + 16.0, r[1] + 26.0, ui.theme.dim);
+    let t = &ui.theme;
+    let (face, size) = if t.display == crate::text::CONDENSED { (NARROW, 14.0) } else { (BOLD, 12.0) };
+    let mut x = r[0] + 16.0;
+    if t.codes {
+        let code = format!("{} //", code_for(&w.id));
+        x += f.draw(pm, face, size, &code, x, r[1] + 26.0, t.accent) + 6.0;
+    }
+    let s = f.fit(face, size, &w.label.to_uppercase(), r[0] + r[2] - 16.0 - x);
+    f.draw(pm, face, size, &s, x, r[1] + 26.0, t.dim);
 }
 
 fn stat(f: &mut Fonts, ui: &Ui, w: &Widget, r: [f32; 4], pm: &mut Pixmap) {
@@ -420,9 +591,10 @@ fn stat(f: &mut Fonts, ui: &Ui, w: &Widget, r: [f32; 4], pm: &mut Pixmap) {
     let [x, y, wd, ht] = r;
     label(f, ui, w, r, pm);
     let avail = wd - 32.0;
-    let size = f.shrink_to_fit(BOLD, (ht * 0.34).min(56.0), 14.0, &w.text, avail);
+    let big = (ht * 0.34).min(56.0) * if t.display == BOLD { 1.0 } else { 1.2 };
+    let size = f.shrink_to_fit(t.display, big, 14.0, &w.text, avail);
     let base = y + 30.0 + (ht - 30.0 - if w.sub.is_empty() { 0.0 } else { 22.0 }) / 2.0 + size * 0.36;
-    f.draw(pm, BOLD, size, &w.text, x + 16.0, base, t.tone_or(&w.tone, t.text));
+    f.draw(pm, t.display, size, &w.text, x + 16.0, base, t.tone_or(&w.tone, t.text));
     if !w.sub.is_empty() {
         let s = f.fit(SANS, 14.0, &w.sub, avail);
         f.draw(pm, SANS, 14.0, &s, x + 16.0, y + ht - 16.0, t.dim);
@@ -442,15 +614,27 @@ fn gauge(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, r: [f32; 4], pm: &mut Pi
     let (cx, cy) = (x + wd / 2.0, area_top + area_h / 2.0 + rad * 0.12);
     let sw = (rad * 0.17).clamp(6.0, 14.0);
     let col = t.tone_or(&w.tone, t.accent);
-    if let Some(p) = arc_path(cx, cy, rad, 135.0, 270.0) {
-        stroke(pm, &p, t.raised, 255, sw, true);
-    }
-    if let Some(p) = arc_path(cx, cy, rad, 135.0, 270.0 * frac.max(0.004)) {
-        stroke(pm, &p, col, 255, sw, true);
+    if t.segments {
+        let n = 27;
+        let lit = (frac * n as f32).round() as usize;
+        let each = 270.0 / n as f32;
+        for k in 0..n {
+            if let Some(p) = arc_path(cx, cy, rad, 135.0 + k as f32 * each, each - 3.0) {
+                stroke(pm, &p, if k < lit { col } else { t.raised }, 255, sw, false);
+            }
+        }
+    } else {
+        if let Some(p) = arc_path(cx, cy, rad, 135.0, 270.0) {
+            stroke(pm, &p, t.raised, 255, sw, true);
+        }
+        if let Some(p) = arc_path(cx, cy, rad, 135.0, 270.0 * frac.max(0.004)) {
+            stroke(pm, &p, col, 255, sw, true);
+        }
     }
     let txt = if w.text.is_empty() { format!("{:.0}%", frac * 100.0) } else { w.text.clone() };
-    let size = f.shrink_to_fit(BOLD, (rad * 0.52).clamp(14.0, 40.0), 12.0, &txt, rad * 1.5);
-    f.centered(pm, BOLD, size, &txt, cx, cy + size * 0.36, t.text);
+    let grow = if t.display == BOLD { 1.0 } else { 1.25 };
+    let size = f.shrink_to_fit(t.display, (rad * 0.52 * grow).clamp(14.0, 48.0), 12.0, &txt, rad * 1.5);
+    f.centered(pm, t.display, size, &txt, cx, cy + size * 0.36, t.text);
     if !w.sub.is_empty() {
         let s = f.fit(SANS, 13.0, &w.sub, wd - 24.0);
         f.centered(pm, SANS, 13.0, &s, cx, y + ht - 14.0, t.dim);
@@ -463,9 +647,9 @@ fn bar(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, r: [f32; 4], pm: &mut Pixm
     label(f, ui, w, r, pm);
     let max = w.max.unwrap_or(1.0).max(1e-6);
     let frac = (ui.value(sid, w, now) / max).clamp(0.0, 1.0);
-    let size = f.shrink_to_fit(BOLD, (ht * 0.2).clamp(18.0, 34.0), 14.0, &w.text, wd - 32.0);
+    let size = f.shrink_to_fit(t.display, (ht * 0.2).clamp(18.0, 34.0) * if t.display == BOLD { 1.0 } else { 1.2 }, 14.0, &w.text, wd - 32.0);
     let by = y + ht * 0.62;
-    f.draw(pm, BOLD, size, &w.text, x + 16.0, by - 14.0, t.text);
+    f.draw(pm, t.display, size, &w.text, x + 16.0, by - 14.0, t.text);
     fill_rrect(pm, x + 16.0, by, wd - 32.0, 12.0, 6.0, t.raised, 255);
     fill_rrect(pm, x + 16.0, by, ((wd - 32.0) * frac).max(12.0), 12.0, 6.0, t.tone_or(&w.tone, t.accent), 255);
     if !w.sub.is_empty() {
@@ -587,9 +771,9 @@ fn clock_w(f: &mut Fonts, ui: &Ui, w: &Widget, r: [f32; 4], pm: &mut Pixmap, now
     let [x, y, wd, ht] = r;
     label(f, ui, w, r, pm);
     let hm = ui.clock_hm(now).unwrap_or_else(|| "--:--".into());
-    let size = f.shrink_to_fit(BOLD, (ht * 0.5).min(130.0), 20.0, &hm, wd - 32.0);
+    let size = f.shrink_to_fit(t.display, (ht * 0.5).min(130.0) * if t.display == BOLD { 1.0 } else { 1.25 }, 20.0, &hm, wd - 32.0);
     let cy = y + ht / 2.0 + size * 0.3;
-    f.centered(pm, BOLD, size, &hm, x + wd / 2.0, cy, t.text);
+    f.centered(pm, t.display, size, &hm, x + wd / 2.0, cy, t.text);
     let sub = if w.sub.is_empty() { ui.date_str(now).unwrap_or_default() } else { w.sub.clone() };
     f.centered(pm, SANS, (size * 0.2).max(14.0), &sub, x + wd / 2.0, cy + size * 0.42, t.dim);
 }

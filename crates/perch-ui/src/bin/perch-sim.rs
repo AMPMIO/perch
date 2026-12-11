@@ -45,6 +45,16 @@ fn main() {
             "sim.wait" => now += Duration::from_secs_f64(v.get("secs").and_then(Value::as_f64).unwrap_or(1.0)),
             // the device's own Notification Center and Settings screens
             "sim.local" => ui.install_local(now),
+            // a built-in theme by name, as the hub would send it
+            "sim.theme" => {
+                let name = v.get("name").and_then(Value::as_str).unwrap_or("perch");
+                match perch_ui::themes::builtin(name) {
+                    Some(t) => {
+                        let _ = ui.apply(Msg::Theme(t), 1, now);
+                    }
+                    None => eprintln!("line {}: no theme {name}", n + 1),
+                }
+            }
             "sim.show" => {
                 let _ = ui.show(v.get("id").and_then(Value::as_str).unwrap_or(""), 1, now);
                 ui.nav_at = None;

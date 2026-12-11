@@ -1,6 +1,24 @@
-//! Colour tokens. Hubs and modules can override any subset via a `theme` message.
+//! Theme tokens: colours, corner radius, and the style choices a theme makes (panels,
+//! background layer, gauges, alerts, display font, codes). Hubs and modules can override any
+//! subset via a `theme` message; one that names a theme starts from the defaults.
 
 pub type Rgb = [u8; 3];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Panel {
+    Card,
+    Frame,
+    Flat,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Deco {
+    None,
+    Scanlines,
+    Grid,
+    Hex,
+    Dots,
+}
 
 #[derive(Clone, Debug)]
 pub struct Theme {
@@ -20,6 +38,20 @@ pub struct Theme {
     pub keepout: [f32; 3],
     /// Active classic skin for the retro player ("" = built-in).
     pub skin: String,
+    /// The theme's name, when one was picked by name.
+    pub name: String,
+    pub panel: Panel,
+    pub deco: Deco,
+    /// Gauges drawn as separate segments instead of a smooth ring.
+    pub segments: bool,
+    /// Agent questions arrive as a full-screen alarm.
+    pub alarm: bool,
+    /// Font for titles and big numbers (a `text` face index).
+    pub display: usize,
+    /// System codes on panel labels and ruler ticks on frames.
+    pub codes: bool,
+    /// Screen titles in capitals.
+    pub caps: bool,
 }
 
 impl Default for Theme {
@@ -39,6 +71,14 @@ impl Default for Theme {
             radius: 16.0,
             keepout: KNOB,
             skin: String::new(),
+            name: String::new(),
+            panel: Panel::Card,
+            deco: Deco::None,
+            segments: false,
+            alarm: false,
+            display: crate::text::BOLD,
+            codes: false,
+            caps: false,
         }
     }
 }
@@ -66,6 +106,10 @@ pub fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
 
 impl Theme {
     pub fn apply(&mut self, t: &perch_proto::Theme) {
+        if let Some(name) = &t.name {
+            // a named theme replaces the whole look; the hardware's keep-out stays
+            *self = Theme { keepout: self.keepout, skin: self.skin.clone(), name: name.clone(), ..Theme::default() };
+        }
         let set = |slot: &mut Rgb, v: &Option<String>| {
             if let Some(c) = v.as_deref().and_then(parse_hex) {
                 *slot = c;
@@ -91,6 +135,48 @@ impl Theme {
         if let Some(s) = &t.skin {
             self.skin = s.clone();
         }
+        if let Some(p) = &t.panel {
+            self.panel = match p.as_str() {
+                "frame" => Panel::Frame,
+                "flat" => Panel::Flat,
+                _ => Panel::Card,
+            };
+        }
+        if let Some(d) = &t.deco {
+            self.deco = match d.as_str() {
+                "scanlines" => Deco::Scanlines,
+                "grid" => Deco::Grid,
+                "hex" => Deco::Hex,
+                "dots" => Deco::Dots,
+                _ => Deco::None,
+            };
+        }
+        if let Some(g) = &t.gauge {
+            self.segments = g == "segments";
+        }
+        if let Some(a) = &t.alert {
+            self.alarm = a == "alarm";
+        }
+        if let Some(d) = &t.display {
+            self.display = match d.as_str() {
+                "condensed" => crate::text::CONDENSED,
+                "narrow" => crate::text::NARROW,
+                "mono" => crate::text::MONO,
+                _ => crate::text::BOLD,
+            };
+        }
+        if let Some(c) = t.codes {
+            self.codes = c;
+        }
+        if let Some(c) = t.caps {
+            self.caps = c;
+        }
+    }
+
+    /// True when the background is light (paper-like themes): shadows and glows tone down.
+    pub fn light(&self) -> bool {
+        let [r, g, b] = self.bg;
+        (r as u32 * 299 + g as u32 * 587 + b as u32 * 114) / 1000 > 140
     }
 
     /// Rightmost x that content spanning rows `y0..y1` may reach without going under the
@@ -140,5 +226,30 @@ mod tests {
         assert_eq!(menu_top(7, 0, 5, 20), 3);
         assert_eq!(menu_top(2, 3, 5, 20), 2);
         assert_eq!(menu_top(19, 0, 5, 20), 15);
+    }
+}
+
+#[cfg(test)]
+mod builtin_tests {
+    use perch_proto::themes::{builtin, BUILTIN};
+
+    #[test]
+    fn every_builtin_is_complete_and_resets() {
+        for b in BUILTIN {
+            let t = (b.theme)();
+            assert_eq!(t.name.as_deref(), Some(b.id));
+            for c in [&t.bg, &t.surface, &t.raised, &t.line, &t.text, &t.dim, &t.faint, &t.accent, &t.ok, &t.warn, &t.err] {
+                assert!(c.as_deref().and_then(super::parse_hex).is_some(), "{}: bad colour", b.id);
+            }
+            let mut th = super::Theme::default();
+            th.apply(&builtin("hexfield").unwrap());
+            th.apply(&t);
+            assert_eq!(th.name, b.id);
+        }
+        let mut th = super::Theme::default();
+        th.apply(&builtin("hexfield").unwrap());
+        assert!(th.alarm && th.codes && th.display == crate::text::CONDENSED);
+        th.apply(&builtin("perch").unwrap());
+        assert!(!th.alarm && !th.codes && th.display == crate::text::BOLD);
     }
 }

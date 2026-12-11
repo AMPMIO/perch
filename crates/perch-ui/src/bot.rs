@@ -40,7 +40,7 @@ pub fn draw(f: &mut Fonts, ui: &Ui, w: &Widget, r: [f32; 4], pm: &mut Pixmap, no
     let c: Rgb = parse_hex(&w.tone).unwrap_or(t.accent);
     let ph = phase(now);
     let state = w.state.as_str();
-    fill_rrect(pm, x, y, wd, ht, t.radius, t.surface, 255);
+    crate::render::panel(pm, t, x, y, wd, ht);
 
     // ---- the face
     let rad = (ht * 0.27).min(110.0);
@@ -137,8 +137,10 @@ pub fn draw(f: &mut Fonts, ui: &Ui, w: &Widget, r: [f32; 4], pm: &mut Pixmap, no
     let right = |y0: f32, y1: f32| t.right_limit(y0, y1).min(x + wd - 22.0);
     let mut by = y + 58.0;
     let name = if w.label.is_empty() { "Bot" } else { w.label.as_str() };
-    let size = f.shrink_to_fit(BOLD, 34.0, 22.0, name, right(by - 30.0, by) - tx);
-    f.draw(pm, BOLD, size, name, tx, by, t.text);
+    let shown = if t.caps { name.to_uppercase() } else { name.to_string() };
+    let big = if t.display == BOLD { 34.0 } else { 40.0 };
+    let size = f.shrink_to_fit(t.display, big, 22.0, &shown, right(by - 30.0, by) - tx);
+    f.draw(pm, t.display, size, &shown, tx, by, t.text);
     by += 30.0;
     let kind = w.items.get(sel).map(|i| i.sub.clone()).unwrap_or_default();
     let word = status_word(state);

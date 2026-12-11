@@ -712,8 +712,10 @@ pub fn draw(f: &mut Fonts, ui: &Ui, pm: &mut Pixmap, now: Instant) {
     match r.level {
         Level::Top => {
             let item = menu[r.sel.min(menu.len() - 1)];
-            let size = f.shrink_to_fit(BOLD, 50.0, 28.0, item.label(), 400.0);
-            f.draw(pm, BOLD, size, item.label(), 24.0, 152.0, t.text);
+            let label = if t.caps { item.label().to_uppercase() } else { item.label().to_string() };
+            let grow = if t.display == BOLD { 1.0 } else { 1.2 };
+            let size = f.shrink_to_fit(t.display, 50.0 * grow, 28.0, &label, 400.0);
+            f.draw(pm, t.display, size, &label, 24.0, 152.0, t.text);
             let note = f.fit(SANS, 18.0, &ui.radial_note(item), 400.0);
             f.draw(pm, SANS, 18.0, &note, 24.0, 186.0, t.dim);
             f.draw(pm, SANS, 13.0, "Turn: move  ·  Press: choose  ·  Back: close", 24.0, hint_y, t.faint);
@@ -730,8 +732,10 @@ pub fn draw(f: &mut Fonts, ui: &Ui, pm: &mut Pixmap, now: Instant) {
                 circle(pm, cx + 26.0, cy - 26.0, 7.0, t.bg, (255.0 * depth) as u8);
                 circle(pm, cx + 26.0, cy - 26.0, 5.0, mix(t.bg, t.ok, depth), 255);
             }
-            let size = f.shrink_to_fit(BOLD, 44.0, 26.0, LEVELS[r.sel], 400.0);
-            f.draw(pm, BOLD, size, LEVELS[r.sel], 24.0, 152.0, t.text);
+            let label = if t.caps { LEVELS[r.sel].to_uppercase() } else { LEVELS[r.sel].to_string() };
+            let grow = if t.display == BOLD { 1.0 } else { 1.2 };
+            let size = f.shrink_to_fit(t.display, 44.0 * grow, 26.0, &label, 400.0);
+            f.draw(pm, t.display, size, &label, 24.0, 152.0, t.text);
             let mut ny = 184.0;
             for line in f.wrap(SANS, 17.0, LEVEL_NOTES[r.sel], 380.0).into_iter().take(3) {
                 f.draw(pm, SANS, 17.0, &line, 24.0, ny, t.dim);

@@ -19,7 +19,7 @@ image under the source's name (`screen.set {"id":"main"}` from module `sysmon` b
 | type | direction | fields |
 |---|---|---|
 | `hello` | any | `v`, `role` (hub/device/module/client), `name`, `epoch` (s), `tz_offset_min` |
-| `theme` | → device | any of `bg surface raised line text dim faint accent ok warn err` (`#rrggbb`), `radius`, `keepout` `[cx, cy, r]` |
+| `theme` | → device | any of `bg surface raised line text dim faint accent ok warn err` (`#rrggbb`), `radius`, `keepout` `[cx, cy, r]`, and style: `panel` (`card` `frame` `flat`), `deco` (`` `scanlines` `grid` `hex` `dots`), `gauge` (`ring` `segments`), `alert` (`card` `alarm`), `display` (`bold` `condensed` `narrow` `mono`), `codes`, `caps` (bools). With `name`, the device first resets to its defaults, so switching themes leaves nothing behind; without it, the keys merge onto the current look. Hubs send the full built-in theme (`perch_proto::themes`) with the user's overrides applied. |
 | `screen.set` | → device | `id`, `title`, `cols` (3), `rows` (2), `knob` (`nav`/`capture`), `swipe` (`capture`: left/right swipes come to you as `input` kind `swipe`, +1 = next), `voice` (push-to-talk words on this screen come to you), `hidden`, `widgets[]` |
 | `screen.patch` | → device | `screen`, optional `title`, `widgets[]` (partial objects, matched by `id`) |
 | `screen.remove` | → device | `id` |

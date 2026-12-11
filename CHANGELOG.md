@@ -6,6 +6,16 @@ commits that shipped them.
 ## Unreleased
 
 ### Added
+- **Themes**: a theme now sets the whole look, not just colours: panels (card, frame with
+  corner brackets, flat), a background layer (hex grid, grid, dots, scanlines), segmented or
+  ring gauges, a display font (bold, two condensed widths of Archivo, mono), system codes on
+  panel labels, capital titles, and agent questions as a card or a full-screen alarm. Seven
+  built in: Perch, Hexfield (an original anime mecha-terminal look), Relay, Phosphor, Paper,
+  Swiss, High contrast. Pick by name in `[theme]` (other keys override it) or on Perch for
+  Mac's Appearance page, which previews each one on the screen the Car Thing is showing. Your
+  own go in `~/.config/perch/themes/<name>.toml` (`examples/themes/mine.toml` lists every key).
+- `perch-sim`: `{"type":"sim.theme","name":"…"}` applies a built-in theme;
+  `examples/themes.jsonl` renders the same screens in each.
 - The quick menu's brightness dial has **Off** below 5%: the screen goes dark while the dial
   sits there, turning back up brings it back, pressing turns the screen off until the next
   touch (at the brightness from before), Back undoes.

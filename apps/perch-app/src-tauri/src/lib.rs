@@ -149,6 +149,35 @@ fn set_accent(hex: String) -> Result<(), String> {
     config::set_accent(&hex)
 }
 
+#[tauri::command]
+fn themes() -> Vec<config::ThemeRow> {
+    config::themes()
+}
+
+#[tauri::command]
+fn set_theme(name: String) -> Result<(), String> {
+    config::set_theme(&name)
+}
+
+/// The screen on the Car Thing right now, drawn in theme `name` (with no accent override).
+#[tauri::command(async)]
+fn theme_preview(state: State<'_, AppState>, name: String) -> Result<String, String> {
+    let mut snap = snapshot(&state, Duration::from_millis(1500))?;
+    let ov = builder::load_overrides();
+    let skin = snap.status.theme.as_ref().and_then(|t| t.skin.clone());
+    let pick = perch_proto::Theme { name: Some(name), ..Default::default() };
+    let mut theme = perch_proto::themes::resolve(&pick, config::custom_theme);
+    theme.skin = skin;
+    snap.status.theme = Some(theme);
+    let id = if snap.status.visible.is_empty() || snap.status.visible.starts_with("device/") {
+        snap.status.order.first().or(snap.status.screens.first().map(|s| &s.id)).cloned().unwrap_or_default()
+    } else {
+        snap.status.visible.clone()
+    };
+    let mut r = state.renderer.lock().map_err(|e| e.to_string())?;
+    builder::render_png(&mut r, &snap, &ov, &id, false)
+}
+
 #[derive(Serialize)]
 struct ModuleRow {
     #[serde(flatten)]
@@ -454,6 +483,9 @@ pub fn run() {
             settings,
             set_order,
             set_accent,
+            themes,
+            set_theme,
+            theme_preview,
             modules,
             set_module,
             set_voice,

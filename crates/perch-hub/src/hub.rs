@@ -248,7 +248,8 @@ impl Hub {
         match toml::from_str::<Config>(&text) {
             Ok(c) => {
                 let skin_changed = c.skin != self.cfg.skin;
-                let mut theme = c.theme;
+                let base = path.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
+                let mut theme = crate::config::resolve_theme(&c.theme, &base);
                 theme.skin = self.cfg.theme.skin.clone();
                 let theme_changed = format!("{:?}", theme) != format!("{:?}", self.cfg.theme);
                 self.cfg.order = c.order;

@@ -38,7 +38,7 @@ routing, timeouts (via `cancel`) and cleanup when the asker disappears. Agents a
 | crate | runs on | role |
 |---|---|---|
 | `perch-proto` | everywhere | message and widget types, patch merging |
-| `perch-ui` | everywhere | theme, text (embedded DejaVu, lazy ab_glyph cache), layout, widgets, overlays, navigation state machine; `perch-sim` renders frames to PNG |
+| `perch-ui` | everywhere | theme, text (embedded DejaVu and Archivo condensed, lazy ab_glyph cache), layout, widgets, overlays, navigation state machine; `perch-sim` renders frames to PNG |
 | `perchd` | Car Thing | DRM/KMS scanout (two dumb buffers, vsync page flips, tiled rotate+swizzle into the 480x800 portrait panel), evdev knob/buttons/touch with tap/swipe detection, TCP server, built-in device stats screen |
 | `perch-hub` | macOS/Linux | device link (adb forward + ping-verified reconnect), module supervisor, local API, image normalisation (any format → downscaled PNG), built-in `sysmon` |
 

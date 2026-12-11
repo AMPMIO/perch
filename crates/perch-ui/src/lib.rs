@@ -15,6 +15,7 @@ pub mod images;
 pub mod local;
 pub mod radial;
 pub mod bot;
+pub use perch_proto::themes;
 pub mod render;
 pub mod retro;
 pub mod skin;

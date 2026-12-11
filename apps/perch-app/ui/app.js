@@ -732,19 +732,40 @@ pages.appearance = async () => {
   const { wrap, img } = deviceFrame(0.6);
   const colours = ['#FFA838', '#1ED760', '#5AC8FA', '#BF5AF2', '#FF5A6E', '#FFD60A', '#64D2FF', '#EEEEF4'];
   const sw_ = h('div', { class: 'swatches' });
-  const current = (st.accent || '#FFA838').toUpperCase();
+  const current = (st.accent || '').toUpperCase();
   const pick = async (hex) => {
     await attempt(() => invoke('set_accent', { hex }));
-    sw_.querySelectorAll('.swatch').forEach((s) => s.classList.toggle('on', s.dataset.c === hex.toUpperCase()));
+    sw_.querySelectorAll('.swatch').forEach((s) => s.classList.toggle('on', (s.dataset.c || '') === hex.toUpperCase()));
   };
+  sw_.append(h('div', { class: 'swatch own' + (current ? '' : ' on'), 'data-c': '', title: 'The theme’s own accent', onclick: () => pick('') }, 'Theme'));
   colours.forEach((c) => sw_.append(h('div', { class: 'swatch' + (c === current ? ' on' : ''), 'data-c': c, style: { background: c }, onclick: () => pick(c) })));
-  const custom = h('input', { type: 'color', value: current.toLowerCase(), style: { width: '44px', height: '38px', border: 'none', background: 'none' } });
+  const custom = h('input', { type: 'color', value: (current || '#FFA838').toLowerCase(), style: { width: '44px', height: '38px', border: 'none', background: 'none' } });
   custom.addEventListener('change', () => pick(custom.value));
   sw_.append(custom);
-  main.append(h('h1', {}, 'Appearance'), h('p', { class: 'lede' }, 'The accent colour shows up in gauges, buttons and highlights. The media player tints itself from the album art.'),
+
+  // themes: one tile each, drawn from what the Car Thing is showing now
+  const grid = h('div', { class: 'themes' });
+  let chosen = st.theme || 'perch';
+  const themes = await invoke('themes').catch(() => []);
+  const tiles = themes.map((t) => {
+    const img = h('img', { alt: '' });
+    const tile = h('div', { class: 'theme-tile' + (t.id === chosen ? ' on' : ''), 'data-id': t.id, onclick: async () => {
+      await attempt(() => invoke('set_theme', { name: t.id }), t.title + ' on the Car Thing');
+      chosen = t.id;
+      grid.querySelectorAll('.theme-tile').forEach((x) => x.classList.toggle('on', x.dataset.id === chosen));
+      sw_.querySelectorAll('.swatch').forEach((s) => s.classList.toggle('on', !s.dataset.c));
+    } }, img, h('b', {}, t.title), h('small', {}, t.about));
+    grid.append(tile);
+    return { t, img };
+  });
+  (async () => { for (const { t, img } of tiles) { try { img.src = await invoke('theme_preview', { name: t.id }); } catch (e) {} } })();
+
+  main.append(h('h1', {}, 'Appearance'), h('p', { class: 'lede' }, 'A theme sets the whole look: colours, type, panels and how questions arrive. The media player tints itself from the album art in every theme.'),
+    h('div', { class: 'card' }, h('h2', {}, 'Theme'), grid,
+      h('p', { class: 'hint' }, 'Make your own: copy a theme into ~/.config/perch/themes/<name>.toml and change what you like. It shows up here.')),
     h('div', { class: 'overview' }, wrap,
       h('div', { class: 'stats' },
-        h('div', { class: 'card' }, h('h2', {}, 'Accent'), sw_),
+        h('div', { class: 'card' }, h('h2', {}, 'Accent'), h('p', {}, 'Use the theme’s own, or pick one to override it.'), sw_),
         h('div', { class: 'card' }, h('h2', {}, 'Knob zone'),
           h('p', {}, 'The knob covers part of the screen’s top-right corner. Perch keeps everything readable out of it. Show the zone in previews:'),
           sw(outline(), (on) => localStorage.setItem('perch.outline', on ? '1' : '0'))),

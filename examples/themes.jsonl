@@ -1,0 +1,149 @@
+// perch-sim: every built-in theme on the same screens. From the repo root: mkdir -p out/themes && perch-sim examples/themes.jsonl
+{"type":"hello","role":"hub","name":"demo","epoch":1765458000,"tz_offset_min":60}
+{"type":"screen.order","order":["sysmon/main","media/now","homelab/main","clock/main"],"presets":["sysmon/main","media/now","homelab/main","clock/main"]}
+{"type":"screen.set","id":"sysmon/main","title":"Mac mini","cols":4,"rows":2,"widgets":[{"id":"cpu","kind":"gauge","label":"CPU","value":0.37,"text":"37%","sub":"load 2.4 · 52°C"},{"id":"cores","kind":"bars","label":"Cores","text":"10 cores","values":[0.82,0.64,0.91,0.45,0.22,0.18,0.31,0.12,0.09,0.27],"span":[2,1]},{"id":"mem","kind":"gauge","label":"Memory","value":0.71,"text":"11.4","sub":"of 16 GB"},{"id":"net","kind":"spark","label":"Network","text":"↓ 4.2 MB/s","sub":"↑ 310 KB/s","values":[0.4,0.6,0.5,1.2,2.4,1.9,3.1,2.2,2.8,4.6,3.9,4.2,3.3,4.0,4.2],"span":[2,1]},{"id":"disk","kind":"bar","label":"Disk","value":0.58,"text":"412 GB free","sub":"of 994 GB"},{"id":"top","kind":"list","label":"Top","items":[{"label":"claude","value":"38%"},{"label":"cargo","value":"21%"},{"label":"Obsidian","value":"6%"},{"label":"WindowServer","value":"4%"}]}]}
+{"type":"screen.set","id":"media/now","title":"Now Playing","cols":1,"rows":1,"knob":"capture","widgets":[{"id":"np","kind":"nowplaying","label":"Spotify · Desk","text":"Midnight Rail (Extended Mix)","sub":"The Night Drivers","items":[{"label":"Afterglow Transit"}],"image":"art","value":83,"max":247,"playing":true,"level":0.42}]}
+{"type":"image.put","id":"art","path":"examples/art.png"}
+{"type":"screen.set","id":"homelab/main","title":"Homelab","cols":3,"rows":2,"widgets":[{"id":"svc","kind":"list","label":"Services","span":[1,2],"items":[{"label":"Paperless","value":"up 6d","tone":"ok"},{"label":"Immich","value":"up 6d","tone":"ok"},{"label":"Home Assistant","value":"up 2d","tone":"ok"},{"label":"Backups","value":"3h ago","tone":"ok"},{"label":"Hermes agent","value":"restarting","tone":"warn"},{"label":"Offsite sync","value":"failed","tone":"err"},{"label":"Tailscale","value":"6 peers","tone":"ok"}]},{"id":"srv","kind":"gauge","label":"Server CPU","value":0.12,"text":"12%","sub":"homelab-01"},{"id":"vps","kind":"gauge","label":"VPS CPU","value":0.64,"text":"64%","sub":"8 vCPU","tone":"warn"},{"id":"lat","kind":"spark","label":"Latency","text":"18 ms","values":[22,19,24,18,30,21,17,18,19,26,18],"tone":"ok"},{"id":"stor","kind":"stat","label":"Storage","text":"6.1 TB","sub":"free of 27 TB","tone":"ok"}]}
+{"type":"screen.set","id":"clock/main","title":"Clock","cols":1,"rows":1,"widgets":[{"id":"c","kind":"clock"}]}
+{"type":"screen.set","id":"bots/main","title":"Bots","cols":1,"rows":1,"knob":"capture","swipe":"capture","voice":true,"widgets":[{"id":"bot","kind":"bot","label":"Hermes","tone":"#7c9cff","state":"idle","sub":"You: what's on the calendar tomorrow?","text":"Two things: the dentist at 16:30 and a call at 18:00. Nothing before ten, so the morning is yours.","items":[{"label":"Hermes","sub":"Hermes · Opus 4.6","tone":"#7c9cff"},{"label":"Claude","sub":"Claude Code","tone":"#e07a5f"},{"label":"Grok","sub":"Grok","tone":"#c9ced6"}],"sel":0}]}
+{"type": "sim.theme", "name": "perch"}
+{"type":"sim.show","id":"sysmon/main"}
+{"type":"sim.wait","secs":1.0}
+{"type": "sim.render", "out": "out/themes/perch-sysmon.png"}
+{"type":"sim.show","id":"homelab/main"}
+{"type":"sim.wait","secs":1.0}
+{"type": "sim.render", "out": "out/themes/perch-homelab.png"}
+{"type":"sim.show","id":"media/now"}
+{"type":"sim.wait","secs":1.0}
+{"type": "sim.render", "out": "out/themes/perch-media.png"}
+{"type": "sim.show", "id": "bots/main"}
+{"type":"sim.wait","secs":1.0}
+{"type": "sim.render", "out": "out/themes/perch-bot.png"}
+{"type":"sim.show","id":"sysmon/main"}
+{"type":"sim.wait","secs":1.0}
+{"type": "request", "id": "q-perch", "source": "Claude Code \u00b7 perch", "title": "Run Bash command?", "detail": "cargo build --release -p perchd --target aarch64-unknown-linux-musl", "options": ["Approve", "Deny", "Always"]}
+{"type":"sim.wait","secs":0.6}
+{"type": "sim.render", "out": "out/themes/perch-request.png"}
+{"type": "cancel", "id": "q-perch"}
+{"type":"sim.wait","secs":1.0}
+{"type": "sim.theme", "name": "hexfield"}
+{"type":"sim.show","id":"sysmon/main"}
+{"type":"sim.wait","secs":1.0}
+{"type": "sim.render", "out": "out/themes/hexfield-sysmon.png"}
+{"type":"sim.show","id":"homelab/main"}
+{"type":"sim.wait","secs":1.0}
+{"type": "sim.render", "out": "out/themes/hexfield-homelab.png"}
+{"type":"sim.show","id":"media/now"}
+{"type":"sim.wait","secs":1.0}
+{"type": "sim.render", "out": "out/themes/hexfield-media.png"}
+{"type": "sim.show", "id": "bots/main"}
+{"type":"sim.wait","secs":1.0}
+{"type": "sim.render", "out": "out/themes/hexfield-bot.png"}
+{"type":"sim.show","id":"sysmon/main"}
+{"type":"sim.wait","secs":1.0}
+{"type": "request", "id": "q-hexfield", "source": "Claude Code \u00b7 perch", "title": "Run Bash command?", "detail": "cargo build --release -p perchd --target aarch64-unknown-linux-musl", "options": ["Approve", "Deny", "Always"]}
+{"type":"sim.wait","secs":0.6}
+{"type": "sim.render", "out": "out/themes/hexfield-request.png"}
+{"type": "cancel", "id": "q-hexfield"}
+{"type":"sim.wait","secs":1.0}
+{"type": "sim.theme", "name": "relay"}
+{"type":"sim.show","id":"sysmon/main"}
+{"type":"sim.wait","secs":1.0}
+{"type": "sim.render", "out": "out/themes/relay-sysmon.png"}
+{"type":"sim.show","id":"homelab/main"}
+{"type":"sim.wait","secs":1.0}
+{"type": "sim.render", "out": "out/themes/relay-homelab.png"}
+{"type":"sim.show","id":"media/now"}
+{"type":"sim.wait","secs":1.0}
+{"type": "sim.render", "out": "out/themes/relay-media.png"}
+{"type": "sim.show", "id": "bots/main"}
+{"type":"sim.wait","secs":1.0}
+{"type": "sim.render", "out": "out/themes/relay-bot.png"}
+{"type":"sim.show","id":"sysmon/main"}
+{"type":"sim.wait","secs":1.0}
+{"type": "request", "id": "q-relay", "source": "Claude Code \u00b7 perch", "title": "Run Bash command?", "detail": "cargo build --release -p perchd --target aarch64-unknown-linux-musl", "options": ["Approve", "Deny", "Always"]}
+{"type":"sim.wait","secs":0.6}
+{"type": "sim.render", "out": "out/themes/relay-request.png"}
+{"type": "cancel", "id": "q-relay"}
+{"type":"sim.wait","secs":1.0}
+{"type": "sim.theme", "name": "phosphor"}
+{"type":"sim.show","id":"sysmon/main"}
+{"type":"sim.wait","secs":1.0}
+{"type": "sim.render", "out": "out/themes/phosphor-sysmon.png"}
+{"type":"sim.show","id":"homelab/main"}
+{"type":"sim.wait","secs":1.0}
+{"type": "sim.render", "out": "out/themes/phosphor-homelab.png"}
+{"type":"sim.show","id":"media/now"}
+{"type":"sim.wait","secs":1.0}
+{"type": "sim.render", "out": "out/themes/phosphor-media.png"}
+{"type": "sim.show", "id": "bots/main"}
+{"type":"sim.wait","secs":1.0}
+{"type": "sim.render", "out": "out/themes/phosphor-bot.png"}
+{"type":"sim.show","id":"sysmon/main"}
+{"type":"sim.wait","secs":1.0}
+{"type": "request", "id": "q-phosphor", "source": "Claude Code \u00b7 perch", "title": "Run Bash command?", "detail": "cargo build --release -p perchd --target aarch64-unknown-linux-musl", "options": ["Approve", "Deny", "Always"]}
+{"type":"sim.wait","secs":0.6}
+{"type": "sim.render", "out": "out/themes/phosphor-request.png"}
+{"type": "cancel", "id": "q-phosphor"}
+{"type":"sim.wait","secs":1.0}
+{"type": "sim.theme", "name": "paper"}
+{"type":"sim.show","id":"sysmon/main"}
+{"type":"sim.wait","secs":1.0}
+{"type": "sim.render", "out": "out/themes/paper-sysmon.png"}
+{"type":"sim.show","id":"homelab/main"}
+{"type":"sim.wait","secs":1.0}
+{"type": "sim.render", "out": "out/themes/paper-homelab.png"}
+{"type":"sim.show","id":"media/now"}
+{"type":"sim.wait","secs":1.0}
+{"type": "sim.render", "out": "out/themes/paper-media.png"}
+{"type": "sim.show", "id": "bots/main"}
+{"type":"sim.wait","secs":1.0}
+{"type": "sim.render", "out": "out/themes/paper-bot.png"}
+{"type":"sim.show","id":"sysmon/main"}
+{"type":"sim.wait","secs":1.0}
+{"type": "request", "id": "q-paper", "source": "Claude Code \u00b7 perch", "title": "Run Bash command?", "detail": "cargo build --release -p perchd --target aarch64-unknown-linux-musl", "options": ["Approve", "Deny", "Always"]}
+{"type":"sim.wait","secs":0.6}
+{"type": "sim.render", "out": "out/themes/paper-request.png"}
+{"type": "cancel", "id": "q-paper"}
+{"type":"sim.wait","secs":1.0}
+{"type": "sim.theme", "name": "swiss"}
+{"type":"sim.show","id":"sysmon/main"}
+{"type":"sim.wait","secs":1.0}
+{"type": "sim.render", "out": "out/themes/swiss-sysmon.png"}
+{"type":"sim.show","id":"homelab/main"}
+{"type":"sim.wait","secs":1.0}
+{"type": "sim.render", "out": "out/themes/swiss-homelab.png"}
+{"type":"sim.show","id":"media/now"}
+{"type":"sim.wait","secs":1.0}
+{"type": "sim.render", "out": "out/themes/swiss-media.png"}
+{"type": "sim.show", "id": "bots/main"}
+{"type":"sim.wait","secs":1.0}
+{"type": "sim.render", "out": "out/themes/swiss-bot.png"}
+{"type":"sim.show","id":"sysmon/main"}
+{"type":"sim.wait","secs":1.0}
+{"type": "request", "id": "q-swiss", "source": "Claude Code \u00b7 perch", "title": "Run Bash command?", "detail": "cargo build --release -p perchd --target aarch64-unknown-linux-musl", "options": ["Approve", "Deny", "Always"]}
+{"type":"sim.wait","secs":0.6}
+{"type": "sim.render", "out": "out/themes/swiss-request.png"}
+{"type": "cancel", "id": "q-swiss"}
+{"type":"sim.wait","secs":1.0}
+{"type": "sim.theme", "name": "contrast"}
+{"type":"sim.show","id":"sysmon/main"}
+{"type":"sim.wait","secs":1.0}
+{"type": "sim.render", "out": "out/themes/contrast-sysmon.png"}
+{"type":"sim.show","id":"homelab/main"}
+{"type":"sim.wait","secs":1.0}
+{"type": "sim.render", "out": "out/themes/contrast-homelab.png"}
+{"type":"sim.show","id":"media/now"}
+{"type":"sim.wait","secs":1.0}
+{"type": "sim.render", "out": "out/themes/contrast-media.png"}
+{"type": "sim.show", "id": "bots/main"}
+{"type":"sim.wait","secs":1.0}
+{"type": "sim.render", "out": "out/themes/contrast-bot.png"}
+{"type":"sim.show","id":"sysmon/main"}
+{"type":"sim.wait","secs":1.0}
+{"type": "request", "id": "q-contrast", "source": "Claude Code \u00b7 perch", "title": "Run Bash command?", "detail": "cargo build --release -p perchd --target aarch64-unknown-linux-musl", "options": ["Approve", "Deny", "Always"]}
+{"type":"sim.wait","secs":0.6}
+{"type": "sim.render", "out": "out/themes/contrast-request.png"}
+{"type": "cancel", "id": "q-contrast"}
+{"type":"sim.wait","secs":1.0}

@@ -383,6 +383,31 @@ The knob overlaps the top-right of the screen. Perch treats it as a keep-out zon
 [docs/PROTOCOL.md](docs/PROTOCOL.md#keep-out-zone)): layouts, lists, headers and dialogs all stop
 short of it, and the media players keep their controls along the bottom.
 
+## Themes
+
+![The same screens in each built-in theme](docs/img/themes.png)
+
+A theme sets the whole look, not just colours: panels (filled cards, outline frames with
+corner brackets, or flat), a background layer (hex grid, grid, dots, scanlines), gauges (a
+smooth ring or segments), the font for titles and big numbers (including a tall condensed
+face), small system codes on every panel, and how agent questions arrive (a card, or a
+full-screen alarm with hazard stripes).
+
+Built in: **Perch** (the default), **Hexfield** (an original anime mecha-terminal look),
+**Relay**, **Phosphor**, **Paper**, **Swiss** and **High contrast**. Pick one on the
+Appearance page of Perch for Mac (each tile is the screen your Car Thing is showing, drawn in
+that theme), or in hub.toml:
+
+```toml
+[theme]
+name = "hexfield"
+accent = "#ff3b8d"   # optional: any key here overrides the theme's own
+```
+
+Your own: copy [`examples/themes/mine.toml`](examples/themes/mine.toml) to
+`~/.config/perch/themes/<name>.toml`, change what you like, and pick `<name>`. Every key is
+optional; anything you leave out is the default look. Changes apply live, no restart.
+
 ## Bots
 
 ![Hermes on the Car Thing](docs/img/bots-idle.png)
@@ -488,8 +513,8 @@ frames.
 
 Next, in this order:
 
-* **Themes**: full theme packages (tokens, widget styles, decoration layers, motion), the
-  existing screens ported, and an original anime mecha-terminal demo theme
+* **Themes, part two**: motion per theme (transitions, how gauges move), theme-styled menus
+  and quick menu, and a theme editor in Perch for Mac
 * **Standby mode**: calm full-screen faces when nothing's happening: clocks, weather, a Ken
   Burns photo frame (photos uploaded in Perch for Mac), full-bleed album art, ambient loops
 * **Deck mode**: a programmable button grid (8 or 16, mixed sizes, beside live stats) with
@@ -531,4 +556,5 @@ and the people who opened the device: [frederic](https://github.com/frederic/sup
 native rendering on the stock OS, host-side modules that describe UI as data, and agents as first-class citizens.
 
 "Spotify" and "Car Thing" are trademarks of Spotify AB. Perch is not affiliated with or endorsed
-by Spotify. MIT licensed; bundled DejaVu fonts under their own license.
+by Spotify. MIT licensed; bundled DejaVu fonts under their own license, Archivo (condensed display type)
+under the SIL Open Font License.

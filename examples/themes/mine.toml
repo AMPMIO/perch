@@ -1,0 +1,29 @@
+# A Perch theme. Copy to ~/.config/perch/themes/<name>.toml, then pick it:
+#   [theme]
+#   name = "<name>"
+# in hub.toml, or on the Appearance page of Perch for Mac. Every key is optional; anything
+# left out is the default look. Edits apply live.
+
+# colours, #rrggbb
+bg      = "#050307"   # behind everything
+surface = "#0c0812"   # panels
+raised  = "#1c1426"   # buttons, empty gauge track, selected rows
+line    = "#33264a"   # outlines, dividers, background pattern
+text    = "#f4efe4"
+dim     = "#b3a7c9"   # labels, secondary text
+faint   = "#5f5476"   # hints, ruler ticks
+accent  = "#ff7a1a"
+ok      = "#3cff8f"
+warn    = "#ffd21a"   # also the hazard stripes on alarms
+err     = "#ff2e3b"   # also the alarm wash
+
+radius  = 0           # corner radius of panels and cards, px
+
+# style
+panel   = "frame"     # card | frame | flat
+deco    = "hex"       # "" | scanlines | grid | hex | dots
+gauge   = "segments"  # ring | segments
+alert   = "alarm"     # card | alarm   (how questions from agents arrive)
+display = "condensed" # bold | condensed | narrow | mono   (titles and big numbers)
+codes   = true        # system codes on panel labels ("3F // CPU") and ruler ticks on frames
+caps    = true        # screen titles in capitals

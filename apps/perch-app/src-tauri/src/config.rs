@@ -37,6 +37,8 @@ pub struct Settings {
     pub order: Vec<String>,
     pub presets: Vec<String>,
     pub accent: String,
+    /// The theme by name ("perch" when hub.toml names none).
+    pub theme: String,
     pub sysmon: bool,
     pub voice: bool,
 }
@@ -47,6 +49,7 @@ pub fn settings() -> Settings {
         order: strings(&doc, "order"),
         presets: strings(&doc, "presets"),
         accent: doc.get("theme").and_then(|t| t.get("accent")).and_then(Item::as_str).unwrap_or("").to_string(),
+        theme: doc.get("theme").and_then(|t| t.get("name")).and_then(Item::as_str).filter(|s| !s.is_empty()).unwrap_or("perch").to_string(),
         sysmon: doc.get("sysmon").and_then(|t| t.get("enabled")).and_then(Item::as_bool).unwrap_or(true),
         voice: doc.get("voice").and_then(|t| t.get("enabled")).and_then(Item::as_bool).unwrap_or(true),
     }
@@ -75,6 +78,47 @@ pub fn set_accent(hex: &str) -> Result<(), String> {
         t["accent"] = value(hex);
     }
     write(&doc)
+}
+
+/// Pick a theme by name. Its own accent wins: an accent picked for the old theme goes.
+pub fn set_theme(name: &str) -> Result<(), String> {
+    let mut doc = read();
+    let t = table(&mut doc, "theme");
+    t["name"] = value(name);
+    t.remove("accent");
+    write(&doc)
+}
+
+#[derive(Serialize, Clone, Debug)]
+pub struct ThemeRow {
+    pub id: String,
+    pub title: String,
+    pub about: String,
+    pub custom: bool,
+}
+
+/// Your own themes: ~/.config/perch/themes/<name>.toml.
+pub fn custom_theme(name: &str) -> Option<perch_proto::Theme> {
+    let p = paths::config_dir().join("themes").join(format!("{name}.toml"));
+    toml::from_str(&std::fs::read_to_string(p).ok()?).ok()
+}
+
+pub fn themes() -> Vec<ThemeRow> {
+    let mut rows: Vec<ThemeRow> = perch_proto::themes::BUILTIN
+        .iter()
+        .map(|b| ThemeRow { id: b.id.into(), title: b.title.into(), about: b.about.into(), custom: false })
+        .collect();
+    let mut mine: Vec<String> = std::fs::read_dir(paths::config_dir().join("themes"))
+        .map(|d| d.flatten().filter_map(|e| e.file_name().to_str().and_then(|n| n.strip_suffix(".toml")).map(String::from)).collect())
+        .unwrap_or_default();
+    mine.sort();
+    for id in mine {
+        if rows.iter().any(|r| r.id == id) {
+            continue;
+        }
+        rows.push(ThemeRow { title: id.clone(), about: format!("Yours: themes/{id}.toml"), id, custom: true });
+    }
+    rows
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]

@@ -176,15 +176,57 @@ pub fn load(explicit: Option<&str>) -> Result<(Config, PathBuf), String> {
     match path {
         Some(p) if p.exists() => {
             let text = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;
-            let cfg: Config = toml::from_str(&text).map_err(|e| format!("{}: {e}", p.display()))?;
+            let mut cfg: Config = toml::from_str(&text).map_err(|e| format!("{}: {e}", p.display()))?;
             let base = p.parent().map(Path::to_path_buf).unwrap_or(cwd);
+            cfg.theme = resolve_theme(&cfg.theme, &base);
             eprintln!("perch-hub: config {}", p.display());
             Ok((cfg, base))
         }
         Some(p) if explicit.is_some() => Err(format!("{}: not found", p.display())),
         _ => {
             eprintln!("perch-hub: no config file, using defaults");
-            Ok((Config::default(), cwd))
+            let mut cfg = Config::default();
+            cfg.theme = resolve_theme(&cfg.theme, &cwd);
+            Ok((cfg, cwd))
         }
+    }
+}
+
+/// The theme to send: `[theme] name` picks a built-in (or `themes/<name>.toml` next to
+/// hub.toml), and every other key in `[theme]` is applied on top. No name means "perch", so
+/// the device always starts from a known look and nothing of an earlier theme lingers.
+pub fn resolve_theme(user: &perch_proto::Theme, base: &Path) -> perch_proto::Theme {
+    perch_proto::themes::resolve(user, |name| {
+        let p = base.join("themes").join(format!("{name}.toml"));
+        let Ok(text) = std::fs::read_to_string(&p) else {
+            eprintln!("perch-hub: no theme called {name:?}; using the default with your overrides");
+            return None;
+        };
+        toml::from_str::<perch_proto::Theme>(&text).map_err(|e| eprintln!("perch-hub: {}: {e}", p.display())).ok()
+    })
+}
+
+#[cfg(test)]
+mod theme_tests {
+    use super::*;
+
+    #[test]
+    fn named_themes_resolve_and_overrides_win() {
+        let user: perch_proto::Theme = toml::from_str("name = \"hexfield\"\naccent = \"#123456\"").unwrap();
+        let t = resolve_theme(&user, Path::new("/nonexistent"));
+        assert_eq!(t.name.as_deref(), Some("hexfield"));
+        assert_eq!(t.accent.as_deref(), Some("#123456"));
+        assert_eq!(t.panel.as_deref(), Some("frame"));
+        // no name: the default, so nothing of an earlier theme lingers on the device
+        let t = resolve_theme(&perch_proto::Theme::default(), Path::new("/nonexistent"));
+        assert_eq!(t.name.as_deref(), Some("perch"));
+        assert_eq!(t.panel.as_deref(), Some("card"));
+    }
+
+    #[test]
+    fn the_example_theme_file_parses() {
+        let t: perch_proto::Theme = toml::from_str(include_str!("../../../examples/themes/mine.toml")).unwrap();
+        assert_eq!(t.display.as_deref(), Some("condensed"));
+        assert_eq!(t.codes, Some(true));
     }
 }

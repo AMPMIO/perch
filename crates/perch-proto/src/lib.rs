@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 pub mod overrides;
+pub mod themes;
 
 pub const PROTOCOL_VERSION: u32 = 1;
 /// perchd listens here (on the device).
@@ -174,6 +175,41 @@ pub struct Theme {
     /// its sprite sheets as `skin/<sheet>` images first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skin: Option<String>,
+    /// A theme by name: the device starts from its defaults and applies the rest of this message,
+    /// so switching themes leaves nothing of the last one behind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Panels: "card" (filled, rounded), "frame" (outline with corner brackets) or "flat".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub panel: Option<String>,
+    /// Background layer: "" | "scanlines" | "grid" | "hex" | "dots".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deco: Option<String>,
+    /// Gauges: "ring" or "segments".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gauge: Option<String>,
+    /// Questions from agents: "card" or "alarm" (full-screen, hazard stripes).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alert: Option<String>,
+    /// Font for titles and big numbers: "bold", "condensed", "narrow" or "mono".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display: Option<String>,
+    /// Small system codes on every panel label ("3F // CPU") and ruler ticks on frames.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub codes: Option<bool>,
+    /// Screen titles in capitals.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caps: Option<bool>,
+}
+
+impl Theme {
+    /// Every field `o` sets replaces this one's.
+    pub fn overlay(&mut self, o: &Theme) {
+        macro_rules! take {
+            ($($f:ident),*) => { $( if o.$f.is_some() { self.$f = o.$f.clone(); } )* };
+        }
+        take!(bg, surface, raised, line, text, dim, faint, accent, ok, warn, err, radius, keepout, skin, name, panel, deco, gauge, alert, display, codes, caps);
+    }
 }
 
 fn d_cols() -> u8 {
