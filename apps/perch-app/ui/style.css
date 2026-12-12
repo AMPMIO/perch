@@ -229,3 +229,12 @@ h3.section { margin: 26px 0 10px; font-size: 13px; color: var(--dim); text-trans
 .tok { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .tok input[type=color] { width: 34px; height: 28px; border: none; background: none; padding: 0; }
 .editor .form-row label { min-width: 120px; }
+
+/* screens of your own */
+.newscreen { display: grid; gap: 6px; margin-bottom: 10px; }
+.newscreen input { width: 100%; }
+.srcscreen { margin-top: 12px; }
+.srcscreen .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.chip { border-radius: 999px; padding: 4px 12px; font-size: 13px; }
+.chip.on { opacity: 0.55; }
+button.danger { color: #ff6b6b; }

@@ -158,7 +158,7 @@ pages.screens = async () => {
   const right = h('div', {});
   main.append(
     h('h1', {}, 'Screens'),
-    h('p', { class: 'lede' }, 'Drag a tile onto an empty spot to move it, or onto another tile to swap the two. Drag its corner to resize. Tiles come from the screen’s module: hide the ones you don’t want, add them back from the list under the preview. Changes reach the Car Thing within two seconds.'),
+    h('p', { class: 'lede' }, 'Drag a tile onto an empty spot to move it, or onto another tile to swap the two. Drag its corner to resize. Hide the tiles you don’t want and add them back from the list under the preview. New screen makes one of your own from any screens’ tiles. Changes reach the Car Thing within two seconds.'),
     h('div', { class: 'builder' }, listEl, right)
   );
   try {
@@ -167,12 +167,28 @@ pages.screens = async () => {
     right.append(h('div', { class: 'card' }, h('h2', {}, 'No hub'), h('p', {}, String(e))));
     return;
   }
+  const pick = (id) => { B.id = id; B.sel = null; drawList(); load(); };
+  B.pick = async (id) => { B.list = await invoke('screens'); pick(id); };
   const drawList = () => {
     listEl.innerHTML = '';
+    const make = h('div', { class: 'newscreen' });
+    const closed = () => make.replaceChildren(h('button', { class: 'primary', onclick: open }, '+ New screen'));
+    const open = () => {
+      const name = h('input', { type: 'text', placeholder: 'Name, e.g. Desk' });
+      const go = async () => {
+        const id = await attempt(() => invoke('new_mix', { title: name.value }), null);
+        if (id) B.pick(id);
+      };
+      name.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); if (e.key === 'Escape') closed(); });
+      make.replaceChildren(name, h('div', { class: 'row' }, h('button', { class: 'primary', onclick: go }, 'Create'), h('button', { onclick: closed }, 'Cancel')));
+      name.focus();
+    };
+    closed();
+    listEl.append(make);
     for (const s of B.list) {
-      listEl.append(h('a', { class: s.id === B.id ? 'on' : '', onclick: () => { B.id = s.id; B.sel = null; drawList(); load(); } },
+      listEl.append(h('a', { class: s.id === B.id ? 'on' : '', onclick: () => pick(s.id) },
         h('span', { class: 't' }, s.title),
-        h('span', { class: 'o' }, s.id, s.hidden ? ' · hidden' : '', s.customised ? ' · customised' : '')));
+        h('span', { class: 'o' }, s.owner === 'mix' ? 'your screen' : s.id, s.hidden ? ' · hidden' : '', s.customised ? ' · customised' : '')));
     }
   };
   if (!B.id || !B.list.some((s) => s.id === B.id)) B.id = (B.list.find((s) => !s.hidden) || B.list[0] || {}).id;
@@ -238,7 +254,13 @@ function drawBuilder(root) {
     !pv.fixed && step('Columns', pv.cols, 1, 8, (v) => edit({ op: 'grid', cols: v, rows: pv.rows })),
     !pv.fixed && step('Rows', pv.rows, 1, 6, (v) => edit({ op: 'grid', cols: pv.cols, rows: v })),
     h('label', { class: 'row muted' }, sw(outline(), (on) => { localStorage.setItem('perch.outline', on ? '1' : '0'); B.reload(); }), 'Knob zone'),
-    pv.customised && h('button', { onclick: () => edit({ op: 'reset' }) }, 'Reset to default')));
+    pv.customised && h('button', { onclick: () => edit({ op: 'reset' }) }, pv.mix ? 'Reset layout' : 'Reset to default'),
+    pv.mix && h('button', { class: 'danger', onclick: async () => {
+      if (!confirm(`Delete “${pv.title}”? The tiles stay on their own screens.`)) return;
+      await attempt(() => invoke('edit_layout', { id: B.id, edit: { op: 'delete' }, outline: false }).catch((e) => { if (!String(e).includes('no screen')) throw e; }), 'Deleted');
+      B.id = null;
+      go('screens');
+    } }, 'Delete screen')));
 
   const { wrap, img } = deviceFrame(s);
   img.src = pv.png;
@@ -254,7 +276,7 @@ function drawBuilder(root) {
   for (const w of pv.widgets) {
     const box = h('div', { class: 'box' + (B.sel === w.id ? ' sel' : ''), style: px(w.rect) },
       h('span', { class: 'tag' }, w.label),
-      !pv.fixed && h('span', { class: 'eye', onclick: (e) => { e.stopPropagation(); edit({ op: 'hide', id: w.id }); } }, 'Hide'),
+      !pv.fixed && h('span', { class: 'eye', onclick: (e) => { e.stopPropagation(); edit({ op: 'hide', id: w.id }); } }, pv.mix ? 'Remove' : 'Hide'),
       !pv.fixed && h('span', { class: 'grip' }));
     box.addEventListener('pointerdown', (ev) => {
       if (ev.target.classList.contains('eye')) return;
@@ -310,16 +332,34 @@ function drawBuilder(root) {
     ov.append(box);
   }
   root.append(h('div', { class: 'stage' }, wrap));
+  if (pv.mix && !pv.widgets.length) root.append(h('p', { class: 'notice' }, 'Empty for now: add tiles from the list below. It shows up on the Car Thing once it has one.'));
 
   if (pv.fixed) root.append(h('p', { class: 'notice' }, pv.fixed));
   // every tile this screen offers: on it, not fitting, or hidden (add it back)
   const tile = (w, state, action) => h('div', { class: 'tile-row' }, h('span', { class: 'tile-dot ' + state }),
     h('b', {}, w.label), h('span', { class: 'small muted' }, { on: 'on screen', unfit: 'doesn’t fit: add a row or column, or shrink something', hidden: 'hidden' }[state]), action);
   if (!pv.fixed) root.append(h('div', { class: 'card tray' },
-    h('div', { class: 'spread' }, h('h3', {}, 'Tiles'), h('span', { class: 'small muted' }, 'Tiles from other screens: coming next')),
-    pv.widgets.map((w) => tile(w, 'on', h('button', { onclick: () => edit({ op: 'hide', id: w.id }) }, 'Hide'))),
+    h('div', { class: 'spread' }, h('h3', {}, 'Tiles'), !pv.mix && h('span', { class: 'small muted' }, 'Tiles from several screens together? + New screen, top left.')),
+    pv.widgets.map((w) => tile(w, 'on', h('button', { onclick: () => edit({ op: 'hide', id: w.id }) }, pv.mix ? 'Remove' : 'Hide'))),
     pv.unplaced.map((w) => tile(w, 'unfit', h('button', { onclick: () => edit({ op: 'grid', cols: pv.cols, rows: Math.min(6, pv.rows + 1) }) }, 'Add a row'))),
     pv.hidden.map((w) => tile(w, 'hidden', h('button', { class: 'primary', onclick: () => edit({ op: 'show', id: w.id }) }, 'Add')))));
+  if (pv.mix) {
+    // every other screen's tiles, to borrow
+    const pickCard = h('div', { class: 'card tray' }, h('h3', {}, 'Add from other screens'), h('p', { class: 'small muted' }, 'A tile keeps working here: it updates with its module, and a tap reaches it.'));
+    root.append(pickCard);
+    invoke('tile_sources').then((srcs) => {
+      const have = new Set([...pv.widgets, ...pv.unplaced].map((w) => w.id));
+      if (!srcs.length) pickCard.append(h('p', { class: 'muted' }, 'No module screens yet.'));
+      for (const s of srcs) {
+        pickCard.append(h('div', { class: 'srcscreen' }, h('b', {}, s.title),
+          h('div', { class: 'chips' }, s.widgets.map((w) => {
+            const on = have.has(`${s.id}#${w.id}`);
+            return h('button', { class: 'chip' + (on ? ' on' : ''), disabled: on, title: on ? 'Already on this screen' : `${w.kind}`,
+              onclick: () => edit({ op: 'add_tile', from: s.id, widget: w.id }) }, (on ? '✓ ' : '+ ') + w.label);
+          }))));
+      }
+    }).catch((e) => pickCard.append(h('p', { class: 'muted' }, String(e))));
+  }
   const bottom = h('div', { class: 'builder-bottom' }, h('div', { class: 'inspector', id: 'inspector' },
     h('div', { class: 'card muted' }, 'Select a tile to rename it or change its style.')), orderCard());
   root.append(bottom);
@@ -336,7 +376,7 @@ function drawInspector(root, w) {
   const parts = [h('h3', {}, `${w.kind || 'widget'} · ${w.id}`),
     h('div', { class: 'row' }, h('span', { class: 'muted' }, 'Label'), label,
       h('span', { class: 'muted' }, `${w.w}×${w.h} at column ${w.col + 1}, row ${w.row + 1}`),
-      h('button', { onclick: () => edit({ op: 'hide', id: w.id }) }, 'Hide'))];
+      h('button', { onclick: () => edit({ op: 'hide', id: w.id }) }, B.pv && B.pv.mix ? 'Remove' : 'Hide'))];
   if (w.kind === 'nowplaying') {
     const st = h('select', {}, h('option', { value: '' }, 'Modern'), h('option', { value: 'retro' }, 'Retro'));
     st.value = w.style === 'retro' ? 'retro' : '';

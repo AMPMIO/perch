@@ -99,9 +99,28 @@ fn screens(state: State<'_, AppState>) -> Result<Vec<ScreenRow>, String> {
             customised: ov.contains_key(&s.id),
         })
         .collect();
+    for s in builder::mixes(&snap, &ov) {
+        rows.push(ScreenRow { title: if s.title.is_empty() { s.id.clone() } else { s.title.clone() }, owner: "mix".into(), hidden: false, customised: false, id: s.id });
+    }
     let order = &snap.status.order;
     rows.sort_by_key(|r| (r.hidden, order.iter().position(|o| *o == r.id).unwrap_or(usize::MAX)));
     Ok(rows)
+}
+
+/// A new screen of your own, empty; returns its id.
+#[tauri::command(async)]
+fn new_mix(title: String) -> Result<String, String> {
+    let mut ov = builder::load_overrides();
+    let id = builder::new_mix(&mut ov, &title)?;
+    builder::save_overrides(&ov)?;
+    Ok(id)
+}
+
+/// Every module screen's tiles that can go on a screen of your own.
+#[tauri::command(async)]
+fn tile_sources(state: State<'_, AppState>) -> Result<Vec<builder::SourceScreen>, String> {
+    let snap = snapshot(&state, Duration::from_millis(1500))?;
+    Ok(builder::tile_sources(&snap, &builder::load_overrides()))
 }
 
 #[tauri::command(async)]
@@ -694,6 +713,8 @@ pub fn run() {
             set_accent,
             themes,
             set_theme,
+            new_mix,
+            tile_sources,
             theme_get,
             theme_save,
             theme_preview_custom,

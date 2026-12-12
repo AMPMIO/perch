@@ -6,6 +6,9 @@ commits that shipped them.
 ## Unreleased
 
 ### Added
+- Screens of your own: **New screen** in the builder borrows tiles from any screens (stored as
+  `mix/…` in `layouts.json`). Tiles stay live, taps reach their module, and the module is told its
+  screen is showing.
 - Now Playing: a visualiser that follows the music. The Mac listens to its own audio output
   (ScreenCaptureKit, 24 FFT bands, ~20 a second) while Now Playing shows; bars rise behind the
   controls, the art glow pulses with the bass, and the retro spectrum is real.

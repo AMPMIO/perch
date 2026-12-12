@@ -52,9 +52,10 @@ you arrange things without touching a file:
   boot screen (or restores the stock UI), and starts the hub at login
 * **Screens**: a drag-and-drop builder over a pixel-exact preview (the same renderer the device
   runs): move tiles (drop one on another to swap them), resize, hide and rename them, add hidden
-  ones back from the tile list, change the grid, pick the pager order. The player and the Bots
-  screen are made for the whole screen, so their layout is fixed. It writes `layouts.json`; the
-  device updates within two seconds
+  ones back from the tile list, change the grid, pick the pager order. **New screen** makes one of
+  your own from any screens' tiles (CPU next to your focus timer and ping, say). The player and the
+  Bots screen are made for the whole screen, so their layout is fixed. It writes `layouts.json`;
+  the device updates within two seconds
 * **Modules**: each module's screens, on/off, whether it's running (with its log) and what it needs
 * **Agents**: the agent CLIs on this Mac (Claude Code, Hermes, Grok, Gemini CLI, Codex): sign in or
   install them in Terminal with one click, choose which get a face on the Bots screen, connect
@@ -124,6 +125,28 @@ so changes appear on the device within a couple of seconds:
 
 Per screen: `cols`, `rows`, `title`. Per widget: `at`, `span`, `hidden`, `style` (e.g. `"retro"`), `label`.
 This is the file the Mac app's screen builder edits.
+
+A key under `mix/` is a screen of your own, made of other screens' tiles:
+
+```json
+{
+  "mix/desk": {
+    "title": "Desk",
+    "tiles": [
+      { "from": "sysmon/main", "widget": "cpu" },
+      { "from": "work/main", "widget": "timer" },
+      { "from": "gaming/main", "widget": "ping" }
+    ],
+    "widgets": { "work/main#timer": { "span": [2, 1] } }
+  }
+}
+```
+
+Each tile keeps working: the hub copies its module's updates over (on the mix its id is
+`<screen>#<widget>`), sends taps on it back to that module, and tells the module its screen is
+showing so it keeps the tile fresh. A tile hidden on its own screen can still go on yours. The
+player, bot faces and video can't be borrowed (they need the whole screen); a tile whose module
+isn't running says so.
 
 Preview without hardware: `python3 examples/make-art.py && cargo run -p perch-ui --bin perch-sim -- examples/showcase.jsonl`.
 
@@ -609,7 +632,6 @@ frames.
 
 Next, in this order:
 
-* **Tiles from other screens**: build your own screen from any module's tiles
 * **Overhaul mode** (later): one fully designed, not editable command-centre look for every
   screen, with heavy animation, inspired by 90s anime mecha interfaces (original art and names)
 * **Gaming, part two**: perch-hub on Windows for frame rates (PresentMon), and live game data

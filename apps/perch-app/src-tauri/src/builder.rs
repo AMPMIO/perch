@@ -4,7 +4,7 @@
 use std::time::{Duration, Instant};
 
 use base64::Engine;
-use perch_proto::overrides::{apply_screen, Overrides, ScreenOverride, WidgetOverride};
+use perch_proto::overrides::{self, apply_screen, Overrides, ScreenOverride, Tile, WidgetOverride};
 use perch_proto::{Hello, ImagePut, Msg, Order, Screen};
 use perch_ui::render::{layout, CONTENT, GAP};
 use perch_ui::{Renderer, Ui, H, W};
@@ -64,10 +64,77 @@ pub struct Preview {
     pub keepout: [f32; 3],
     /// Why the grid and placement can't change on this screen, when they can't.
     pub fixed: String,
+    /// A screen of your own: tiles are added and removed rather than hidden.
+    pub mix: bool,
 }
 
-fn screen<'a>(snap: &'a Snapshot, id: &str) -> Result<&'a Screen, String> {
-    snap.status.screens.iter().find(|s| s.id == id).ok_or_else(|| format!("no screen {id}"))
+/// A screen as its module sent it; a screen of your own as its tiles stand now.
+fn screen(snap: &Snapshot, ov: &Overrides, id: &str) -> Result<Screen, String> {
+    if overrides::is_mix(id) {
+        let o = ov.get(id).ok_or_else(|| format!("no screen {id}"))?;
+        return Ok(overrides::compose(id, o, |sid| snap.status.screens.iter().find(|s| s.id == sid), ov));
+    }
+    snap.status.screens.iter().find(|s| s.id == id).cloned().ok_or_else(|| format!("no screen {id}"))
+}
+
+/// Every screen of your own, composed (empty ones too: the builder shows them).
+pub fn mixes(snap: &Snapshot, ov: &Overrides) -> Vec<Screen> {
+    let mut ids: Vec<&String> = ov.keys().filter(|k| overrides::is_mix(k)).collect();
+    ids.sort();
+    ids.into_iter().filter_map(|id| screen(snap, ov, id).ok()).collect()
+}
+
+/// Make a new, empty screen of your own; returns its id.
+pub fn new_mix(ov: &mut Overrides, title: &str) -> Result<String, String> {
+    let title = if title.trim().is_empty() { "My screen" } else { title.trim() };
+    let slug: String = title.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect::<String>();
+    let slug = slug.split('-').filter(|p| !p.is_empty()).collect::<Vec<_>>().join("-");
+    let base = if slug.is_empty() { "screen".to_string() } else { slug };
+    let mut id = format!("{}{base}", overrides::MIX);
+    let mut n = 2;
+    while ov.contains_key(&id) {
+        id = format!("{}{base}-{n}", overrides::MIX);
+        n += 1;
+    }
+    ov.insert(id.clone(), ScreenOverride { title: if title.is_empty() { None } else { Some(title.to_string()) }, ..Default::default() });
+    Ok(id)
+}
+
+#[derive(Serialize, Clone, Debug)]
+pub struct SourceScreen {
+    pub id: String,
+    pub title: String,
+    pub widgets: Vec<WidgetInfo>,
+}
+
+/// What can go on a screen of your own: every module screen's tiles that work in a grid cell.
+pub fn tile_sources(snap: &Snapshot, ov: &Overrides) -> Vec<SourceScreen> {
+    let order = &snap.status.order;
+    let mut out: Vec<SourceScreen> = snap
+        .status
+        .screens
+        .iter()
+        .filter(|s| !s.hidden && !overrides::is_mix(&s.id))
+        .map(|s| {
+            let shown = shown(snap, ov, s);
+            SourceScreen {
+                id: s.id.clone(),
+                title: if shown.title.is_empty() { s.id.clone() } else { shown.title.clone() },
+                widgets: s
+                    .widgets
+                    .iter()
+                    .filter(|w| overrides::borrowable(&w.kind))
+                    .map(|w| {
+                        let label = shown.widgets.iter().find(|x| x.id == w.id).map(|x| x.label.clone()).unwrap_or_else(|| w.label.clone());
+                        WidgetInfo { id: w.id.clone(), kind: w.kind.clone(), label: if label.is_empty() { w.id.clone() } else { label } }
+                    })
+                    .collect(),
+            }
+        })
+        .filter(|s| !s.widgets.is_empty())
+        .collect();
+    out.sort_by_key(|s| order.iter().position(|o| *o == s.id).unwrap_or(usize::MAX));
+    out
 }
 
 fn shown(_snap: &Snapshot, ov: &Overrides, s: &Screen) -> Screen {
@@ -141,6 +208,9 @@ pub fn render_png(renderer: &mut Renderer, snap: &Snapshot, ov: &Overrides, scre
     for s in &snap.status.screens {
         ui.apply(Msg::ScreenSet(shown(snap, ov, s)), 0, now);
     }
+    for s in mixes(snap, ov) {
+        ui.apply(Msg::ScreenSet(shown(snap, ov, &s)), 0, now);
+    }
     ui.apply(Msg::ScreenOrder(Order { order: snap.status.order.clone(), presets: snap.status.presets.clone() }), 0, now);
     ui.current = Some(screen_id.to_string());
     ui.nav_at = None;
@@ -185,7 +255,8 @@ pub fn render_standby(renderer: &mut Renderer, snap: &Snapshot, face: &str) -> R
 }
 
 pub fn preview(renderer: &mut Renderer, snap: &Snapshot, ov: &Overrides, id: &str, outline: bool) -> Result<Preview, String> {
-    let raw = screen(snap, id)?;
+    let raw = screen(snap, ov, id)?;
+    let raw = &raw;
     let s = shown(snap, ov, raw);
     let theme = theme_of(snap);
     let placed = placements(&s, &theme);
@@ -208,10 +279,17 @@ pub fn preview(renderer: &mut Renderer, snap: &Snapshot, ov: &Overrides, id: &st
         widgets: placed,
         hidden,
         unplaced,
-        customised: o.is_some_and(|o| *o != ScreenOverride::default()),
+        customised: o.is_some_and(|o| {
+            if overrides::is_mix(id) {
+                o.cols.is_some() || o.rows.is_some() || !o.widgets.is_empty()
+            } else {
+                *o != ScreenOverride::default()
+            }
+        }),
         content: CONTENT,
         keepout: theme.keepout,
         fixed: fixed_reason(raw),
+        mix: overrides::is_mix(id),
     })
 }
 
@@ -227,6 +305,10 @@ pub enum Edit {
     Label { id: String, label: String },
     Style { id: String, style: String },
     Reset,
+    /// Screens of your own: borrow a tile, give one back, or delete the screen.
+    AddTile { from: String, widget: String },
+    RemoveTile { id: String },
+    Delete,
 }
 
 fn overlaps(a: (u8, u8, u8, u8), b: (u8, u8, u8, u8)) -> bool {
@@ -243,10 +325,47 @@ fn fixed_reason(s: &perch_proto::Screen) -> String {
 
 /// Apply one builder edit to the overrides for `id`.
 pub fn edit(snap: &Snapshot, ov: &mut Overrides, id: &str, e: Edit) -> Result<(), String> {
-    let raw = screen(snap, id)?.clone();
-    if matches!(e, Edit::Reset) {
-        ov.remove(id);
-        return Ok(());
+    let raw = screen(snap, ov, id)?;
+    let mix = overrides::is_mix(id);
+    // on a screen of your own, hiding a tile gives it back
+    let e = match e {
+        Edit::Hide { id: wid } if mix => Edit::RemoveTile { id: wid },
+        e => e,
+    };
+    match e {
+        Edit::Reset if mix => {
+            // the layout goes back to plain; the tiles and the name stay
+            if let Some(o) = ov.get_mut(id) {
+                *o = ScreenOverride { title: o.title.clone(), tiles: o.tiles.clone(), ..Default::default() };
+            }
+            return Ok(());
+        }
+        Edit::Reset => {
+            ov.remove(id);
+            return Ok(());
+        }
+        Edit::Delete if mix => {
+            ov.remove(id);
+            return Ok(());
+        }
+        Edit::Delete => return Err("Only screens you made can be deleted".into()),
+        Edit::AddTile { from, widget } if mix => {
+            let o = ov.get_mut(id).ok_or("no such screen")?;
+            if !o.tiles.iter().any(|t| t.from == from && t.widget == widget) {
+                o.tiles.push(Tile { from, widget });
+            }
+            return Ok(());
+        }
+        Edit::RemoveTile { id: wid } if mix => {
+            let o = ov.get_mut(id).ok_or("no such screen")?;
+            if let Some((from, w)) = overrides::split_tile(&wid) {
+                o.tiles.retain(|t| !(t.from == from && t.widget == w));
+            }
+            o.widgets.remove(&wid);
+            return Ok(());
+        }
+        Edit::AddTile { .. } | Edit::RemoveTile { .. } => return Err("Tiles are added on screens you made".into()),
+        _ => {}
     }
     if matches!(e, Edit::Move { .. } | Edit::Resize { .. } | Edit::Grid { .. }) && !perch_proto::overrides::layout_editable(&raw) {
         return Err(fixed_reason(&raw));
@@ -322,7 +441,7 @@ pub fn edit(snap: &Snapshot, ov: &mut Overrides, id: &str, e: Edit) -> Result<()
             o.widgets.entry(wid).or_default().label = if label == orig { None } else { Some(label) };
         }
         Edit::Style { id: wid, style } => o.widgets.entry(wid).or_default().style = Some(style),
-        Edit::Reset => {}
+        Edit::Reset | Edit::Delete | Edit::AddTile { .. } | Edit::RemoveTile { .. } => {}
     }
     o.widgets.retain(|_, w| *w != WidgetOverride::default());
     Ok(())

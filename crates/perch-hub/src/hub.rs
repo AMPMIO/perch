@@ -6,12 +6,13 @@
 //! * Requests get device-unique ids; decisions are routed back to the asking source with its
 //!   original id. A source that disconnects has its open requests cancelled on the device.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use base64::Engine;
+use perch_proto::overrides;
 use perch_proto::{Decision, Hello, ImagePut, Input, Msg, Notify, Order, Request, Screen, Settings, SourceInfo, Status, Voice, PROTOCOL_VERSION};
 use serde_json::Value;
 
@@ -98,6 +99,8 @@ pub struct Hub {
     run_id: u64,
     /// The device's preferences as it last reported them (for the Mac app).
     device_settings: Option<Settings>,
+    /// Screens of your own (`mix/…`) last sent to the device, so removed ones can be taken away.
+    mixes_sent: HashSet<String>,
 }
 
 const RECENT_MAX: usize = 50;
@@ -158,6 +161,7 @@ impl Hub {
             recent: VecDeque::new(),
             run_id: now_epoch() as u64,
             device_settings: None,
+            mixes_sent: HashSet::new(),
             cfg_file: crate::config::default_path().map(|p| {
                 let m = std::fs::metadata(&p).and_then(|m| m.modified()).ok();
                 (p, m)
@@ -196,6 +200,57 @@ impl Hub {
         full.strip_prefix(&format!("{}/", src.name)).unwrap_or(full).to_string()
     }
 
+    /// The screen `src` should consider visible: on a screen of your own, the screen its tiles
+    /// come from (so it keeps them up to date), otherwise whatever is showing.
+    fn visible_for(&self, src: &Source) -> String {
+        let mut shown = self.visible.clone();
+        if overrides::is_mix(&self.visible) {
+            if let Some(o) = self.layouts.map.get(&self.visible) {
+                let mine = format!("{}/", src.name);
+                if let Some(t) = o.tiles.iter().find(|t| t.from.starts_with(&mine)) {
+                    shown = t.from.clone();
+                }
+            }
+        }
+        self.local_for(src, &shown)
+    }
+
+    /// Screens of your own (`mix/…` in layouts.json), composed from the tiles' screens as they
+    /// stand and with their own overrides applied. Empty ones stay off the device.
+    fn mix_screens(&self) -> Vec<Screen> {
+        let mut ids: Vec<&String> = self.layouts.map.keys().filter(|k| overrides::is_mix(k)).collect();
+        ids.sort();
+        ids.into_iter()
+            .filter_map(|id| {
+                let o = &self.layouts.map[id];
+                if o.tiles.is_empty() {
+                    return None;
+                }
+                let s = overrides::compose(id, o, |sid| self.screens.get(sid), &self.layouts.map);
+                Some(overrides::apply_screen(o, &s))
+            })
+            .collect()
+    }
+
+    /// Send the mixes (all of them, or those borrowing from screen `from`) and take away mixes
+    /// that no longer exist.
+    fn send_mixes(&mut self, from: Option<&str>) {
+        let shown = self.mix_screens();
+        for s in &shown {
+            let uses = from.map_or(true, |f| self.layouts.map.get(&s.id).is_some_and(|o| o.tiles.iter().any(|t| t.from == f)));
+            if uses {
+                self.to_device(Msg::ScreenSet(s.clone()));
+            }
+        }
+        if from.is_none() {
+            let now: HashSet<String> = shown.into_iter().map(|s| s.id).collect();
+            for gone in self.mixes_sent.difference(&now) {
+                self.to_device(Msg::ScreenRemove { id: gone.clone() });
+            }
+            self.mixes_sent = now;
+        }
+    }
+
     fn handle(&mut self, ev: Ev) {
         match ev {
             Ev::SourceUp { src, name, kind, tx } => {
@@ -205,7 +260,7 @@ impl Hub {
                 let _ = tx.send(hello());
                 let source = Source { name, kind, tx };
                 if !self.visible.is_empty() {
-                    let _ = source.tx.send(Msg::Visible { screen: self.local_for(&source, &self.visible) });
+                    let _ = source.tx.send(Msg::Visible { screen: self.visible_for(&source) });
                 }
                 self.sources.insert(src, source);
             }
@@ -225,6 +280,8 @@ impl Hub {
             Ev::DeviceUp(tx) => {
                 self.device = Some(tx);
                 self.sync_device();
+                self.mixes_sent.clear();
+                self.send_mixes(None);
                 if self.locked {
                     self.to_device(Msg::Standby { on: true });
                 }
@@ -244,6 +301,7 @@ impl Hub {
                             self.to_device(Msg::ScreenSet(self.layouts.apply_screen(s)));
                         }
                     }
+                    self.send_mixes(None);
                 }
             }
             Ev::FromDevice(msg) => self.from_device(msg),
@@ -406,8 +464,10 @@ impl Hub {
                     self.arrival.push(s.id.clone());
                 }
                 let shown = self.layouts.apply_screen(&s);
+                let id = s.id.clone();
                 self.screens.insert(s.id.clone(), s);
                 self.to_device(Msg::ScreenSet(shown));
+                self.send_mixes(Some(&id));
             }
             Msg::ScreenPatch(mut p) => {
                 p.screen = ns(&name, &p.screen);
@@ -420,12 +480,19 @@ impl Hub {
                     s.apply(&p);
                 }
                 self.to_device(Msg::ScreenPatch(self.layouts.apply_patch(&p)));
+                // the same update on every screen of your own that borrows these tiles
+                for (mid, o) in self.layouts.map.iter().filter(|(k, _)| overrides::is_mix(k)) {
+                    if let Some(mp) = overrides::mix_patch(mid, o, &p, &self.layouts.map) {
+                        self.to_device(Msg::ScreenPatch(overrides::apply_patch(o, &mp)));
+                    }
+                }
             }
             Msg::ScreenRemove { id } => {
                 let id = ns(&name, &id);
                 self.screens.remove(&id);
                 self.arrival.retain(|x| x != &id);
-                self.to_device(Msg::ScreenRemove { id });
+                self.to_device(Msg::ScreenRemove { id: id.clone() });
+                self.send_mixes(Some(&id));
             }
             // the device's own screens (device/inbox, device/settings) keep their ids
             Msg::ScreenShow { id } if id.starts_with("device/") => self.to_device(Msg::ScreenShow { id }),
@@ -559,7 +626,14 @@ impl Hub {
                     }
                 }
             }
-            Msg::Input(i) => {
+            Msg::Input(mut i) => {
+                // a tile on a screen of your own: back to the screen and widget it came from
+                if overrides::is_mix(&i.screen) {
+                    let Some((from, wid)) = overrides::split_tile(&i.widget) else { return };
+                    let (from, wid) = (from.to_string(), wid.to_string());
+                    i.screen = from;
+                    i.widget = wid;
+                }
                 let Some((owner, _)) = i.screen.split_once('/') else { return };
                 for s in self.sources.values().filter(|s| s.name == owner) {
                     let local = Input { screen: self.local_for(s, &i.screen), ..i.clone() };
@@ -567,9 +641,9 @@ impl Hub {
                 }
             }
             Msg::Visible { screen } => {
-                self.visible = screen.clone();
+                self.visible = screen;
                 for s in self.sources.values() {
-                    let _ = s.tx.send(Msg::Visible { screen: self.local_for(s, &screen) });
+                    let _ = s.tx.send(Msg::Visible { screen: self.visible_for(s) });
                 }
             }
             Msg::Audio(a) => {
@@ -688,5 +762,47 @@ impl Hub {
         for s in self.sources.values().filter(|s| s.name == target) {
             let _ = s.tx.send(Msg::Voice(Voice { screen: self.local_for(s, &v.screen), ..v.clone() }));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use perch_proto::{Patch, Widget};
+    use std::sync::mpsc::channel;
+
+    #[test]
+    fn screens_of_your_own_follow_their_tiles_and_send_taps_home() {
+        let dir = std::env::temp_dir().join(format!("perch-mix-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let lp = dir.join("layouts.json");
+        std::fs::write(&lp, r#"{"mix/desk":{"title":"Desk","tiles":[{"from":"sysmon/main","widget":"cpu"}]}}"#).unwrap();
+        let (tx, _rx) = channel();
+        let mut hub = Hub::new(Config::default(), dir.clone(), Layouts::new(lp), tx);
+        let (dtx, drx) = channel();
+        hub.handle(Ev::DeviceUp(dtx));
+        let (stx, srx) = channel();
+        hub.handle(Ev::SourceUp { src: 1, name: "sysmon".into(), kind: "module", tx: stx });
+        let w = |id: &str| Widget { id: id.into(), kind: "gauge".into(), label: id.to_uppercase(), ..Default::default() };
+        hub.handle(Ev::FromSource { src: 1, msg: Msg::ScreenSet(Screen { id: "main".into(), widgets: vec![w("cpu"), w("mem")], ..Default::default() }) });
+        let sets: Vec<Screen> = drx.try_iter().filter_map(|m| if let Msg::ScreenSet(s) = m { Some(s) } else { None }).collect();
+        let mix = sets.iter().find(|s| s.id == "mix/desk").expect("mix sent");
+        assert_eq!(mix.title, "Desk");
+        assert_eq!(mix.widgets.iter().map(|w| w.id.as_str()).collect::<Vec<_>>(), ["sysmon/main#cpu"]);
+
+        let mut m = serde_json::Map::new();
+        m.insert("id".into(), "cpu".into());
+        m.insert("value".into(), 0.42.into());
+        hub.handle(Ev::FromSource { src: 1, msg: Msg::ScreenPatch(Patch { screen: "main".into(), title: None, widgets: vec![m] }) });
+        let patches: Vec<Patch> = drx.try_iter().filter_map(|m| if let Msg::ScreenPatch(p) = m { Some(p) } else { None }).collect();
+        assert!(patches.iter().any(|p| p.screen == "mix/desk" && p.widgets[0]["id"] == "sysmon/main#cpu" && p.widgets[0]["value"] == 0.42));
+
+        let _ = srx.try_iter().count();
+        hub.handle(Ev::FromDevice(Msg::Visible { screen: "mix/desk".into() }));
+        hub.handle(Ev::FromDevice(Msg::Input(Input { screen: "mix/desk".into(), kind: "tap".into(), widget: "sysmon/main#cpu".into(), value: 0 })));
+        let got: Vec<Msg> = srx.try_iter().collect();
+        assert!(got.iter().any(|m| matches!(m, Msg::Visible { screen } if screen == "main")));
+        assert!(got.iter().any(|m| matches!(m, Msg::Input(i) if i.screen == "main" && i.widget == "cpu" && i.kind == "tap")));
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
