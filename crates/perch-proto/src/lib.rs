@@ -283,6 +283,10 @@ pub struct Widget {
     pub values: Vec<f32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub items: Vec<Item>,
+    /// A transcript, oldest first: `label` is who ("you", "bot", "tool"), `sub` what they said.
+    /// A bot widget with lines draws the face on the left and the conversation on the right.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lines: Vec<Item>,
     /// "" | ok | warn | err | accent | dim
     #[serde(default, skip_serializing_if = "is_empty")]
     pub tone: String,

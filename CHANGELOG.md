@@ -6,6 +6,9 @@ commits that shipped them.
 ## Unreleased
 
 ### Added
+- Bots: a split view (the default): the face on the left, the live conversation on the right
+  (your words, its answers as they stream, what it is doing). `PERCH_BOTS_LAYOUT=face` for the
+  old look. Widgets can carry `lines`, a transcript.
 - **Gaming** module: CPU / GPU load, ping, jitter and loss, session time with a stop-at
   reminder, controller batteries, Discord mute and deafen.
 - A hidden game: a tube shooter for the knob. It's somewhere in Settings.

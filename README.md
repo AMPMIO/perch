@@ -598,8 +598,6 @@ Next, in this order:
 * **Themes, part two**: motion per theme (transitions, how gauges move), theme-styled menus
   and quick menu, and a theme editor in Perch for Mac
 * **Tiles from other screens**: build your own screen from any module's tiles
-* **Bots, split view**: the face on one half, the live conversation (or the agent's terminal) on
-  the other
 * **A visualiser that follows the music**: the Mac captures what's playing and sends real levels
   (today's bars are animated, not measured)
 * **Overhaul mode** (later): one fully designed, not editable command-centre look for every

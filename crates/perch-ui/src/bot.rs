@@ -42,11 +42,15 @@ pub fn draw(f: &mut Fonts, ui: &Ui, w: &Widget, r: [f32; 4], pm: &mut Pixmap, no
     let state = w.state.as_str();
     crate::render::panel(pm, t, x, y, wd, ht);
 
+    // split: the face on the left, the conversation on the right
+    let split = !w.lines.is_empty() && wd > 560.0;
+    let lw = (wd * 0.36).clamp(220.0, 300.0);
+
     // ---- the face
-    let rad = (ht * 0.27).min(110.0);
-    let cx = x + 34.0 + rad + 14.0;
+    let rad = if split { (ht * 0.22).min(86.0) } else { (ht * 0.27).min(110.0) };
+    let cx = if split { x + lw / 2.0 } else { x + 34.0 + rad + 14.0 };
     let bounce = if state == "talking" { (ph * 9.0).sin().abs() * 3.0 } else { 0.0 };
-    let cy = y + ht * 0.47 - bounce;
+    let cy = if split { y + ht * 0.36 } else { y + ht * 0.47 } - bounce;
     glow(pm, cx - rad - 10.0, cy - rad - 10.0, rad * 2.0 + 20.0, rad * 2.0 + 20.0, rad + 10.0, c, 0.35);
     if state == "listening" {
         for k in 0..2 {
@@ -132,6 +136,22 @@ pub fn draw(f: &mut Fonts, ui: &Ui, w: &Widget, r: [f32; 4], pm: &mut Pixmap, no
         f.centered(pm, SANS, 14.0, &format!("{} / {n}", sel + 1), cx, dy + 5.0, t.dim);
     }
 
+    if split {
+        // name and state under the face
+        let name = if w.label.is_empty() { "Bot" } else { w.label.as_str() };
+        let shown = if t.caps { name.to_uppercase() } else { name.to_string() };
+        let size = f.shrink_to_fit(t.display, if t.display == BOLD { 28.0 } else { 34.0 }, 18.0, &shown, lw - 30.0);
+        f.centered(pm, t.display, size, &shown, cx, cy + rad + 52.0, t.text);
+        let word = status_word(state);
+        let kind = w.items.get(sel).map(|i| i.sub.clone()).unwrap_or_default();
+        let line = if kind.is_empty() { word.to_string() } else { format!("{word} · {kind}") };
+        let line = f.fit(SANS, 14.0, &line, lw - 30.0);
+        f.centered(pm, SANS, 14.0, &line, cx, cy + rad + 76.0, t.dim);
+        rect(pm, x + lw, y + 18.0, 1.0, ht - 36.0, t.line, 255);
+        transcript(f, ui, w, [x + lw + 16.0, y + 16.0, x + wd - 14.0, y + ht - 16.0], c, pm);
+        return;
+    }
+
     // ---- words
     let tx = cx + rad + 44.0;
     let right = |y0: f32, y1: f32| t.right_limit(y0, y1).min(x + wd - 22.0);
@@ -199,4 +219,63 @@ pub fn draw(f: &mut Fonts, ui: &Ui, w: &Widget, r: [f32; 4], pm: &mut Pixmap, no
     };
     let hint = f.fit(SANS, 13.0, hint, right(hint_y - 13.0, hint_y) - tx);
     f.draw(pm, SANS, 13.0, &hint, tx, hint_y, t.faint);
+}
+
+/// The conversation as bubbles, newest at the bottom: yours on the right, the bot's on the left
+/// in its colour, what it's doing (tools) as quiet mono lines. While it talks, its words so far
+/// are the last bubble.
+fn transcript(f: &mut Fonts, ui: &Ui, w: &Widget, area: [f32; 4], c: Rgb, pm: &mut Pixmap) {
+    let t = &ui.theme;
+    let [x0, y0, x1, y1] = area;
+    let mut entries: Vec<(String, String)> = w.lines.iter().map(|l| (l.label.clone(), l.sub.clone())).collect();
+    if w.state == "talking" && !w.text.trim().is_empty() && entries.last().is_none_or(|(who, said)| who != "bot" || said.trim() != w.text.trim()) {
+        entries.push(("bot".into(), w.text.trim().to_string()));
+    }
+    let mut y = y1;
+    for (i, (who, said)) in entries.iter().enumerate().rev() {
+        let newest = i + 1 == entries.len();
+        let (face, size, lh) = if who == "tool" { (crate::text::MONO, 13.0, 18.0) } else { (SANS, 16.0, 21.0) };
+        let right = t.right_limit((y - 120.0).max(y0), y).min(x1);
+        let maxw = ((right - x0) * 0.86).max(80.0);
+        let mut lines = f.wrap(face, size, said.trim(), maxw - 24.0);
+        let cap = if newest { 9 } else { 5 };
+        if lines.len() > cap {
+            if newest && w.state == "talking" {
+                lines = lines[lines.len() - cap..].to_vec();
+            } else {
+                lines.truncate(cap);
+                if let Some(l) = lines.last_mut() {
+                    *l = format!("{}…", l.trim_end());
+                }
+            }
+        }
+        let h = lines.len() as f32 * lh + if who == "tool" { 6.0 } else { 16.0 };
+        if y - h < y0 {
+            break;
+        }
+        y -= h;
+        let tw = lines.iter().map(|l| f.width(face, size, l)).fold(0.0f32, f32::max) + 24.0;
+        let right = t.right_limit(y, y + h).min(x1);
+        let bx = match who.as_str() {
+            "you" => right - tw,
+            _ => x0,
+        };
+        match who.as_str() {
+            "you" => fill_rrect(pm, bx, y, tw, h, 12.0, t.raised, 255),
+            "tool" => {}
+            _ => fill_rrect(pm, bx, y, tw, h, 12.0, mix(t.surface, c, 0.2), 255),
+        }
+        let col = match who.as_str() {
+            "tool" => t.faint,
+            "you" => t.dim,
+            _ => t.text,
+        };
+        for (k, l) in lines.iter().enumerate() {
+            f.draw(pm, face, size, l, bx + 12.0, y + 8.0 + size + k as f32 * lh - 3.0, col);
+        }
+        y -= 8.0;
+    }
+    if entries.is_empty() {
+        f.draw(pm, SANS, 16.0, "Hold Back and talk.", x0, y1 - 10.0, t.dim);
+    }
 }

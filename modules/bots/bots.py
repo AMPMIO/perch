@@ -54,6 +54,8 @@ from perch_sdk import Perch, w  # noqa: E402
 
 HOME = os.path.expanduser("~")
 CONFIG = os.path.expanduser(os.environ.get("PERCH_BOTS_CONFIG", "~/.config/perch/bots.toml"))
+# "split": the face beside the live conversation (default); "face": the face and the last answer
+LAYOUT = os.environ.get("PERCH_BOTS_LAYOUT", "split").strip() or "split"
 STATE_FILE = os.path.expanduser("~/.config/perch/bots-state.json")
 COLORS = ["#7c9cff", "#e07a5f", "#c9ced6", "#6fcf97", "#f2c94c", "#bb6bd9", "#56ccf2"]
 BRIEF = ("(Sent from Perch: a small 800x480 screen on the user's desk, usually spoken aloud. "
@@ -733,9 +735,16 @@ class App:
         reply = plain(b.reply)
         roster = [{"label": x.cfg["name"], "sub": x.cfg["about"] + (f" · {x.model}" if x.model else ""), "tone": x.cfg["color"]}
                   for x in self.bots]
-        return {"id": "bot", "kind": "bot", "label": b.cfg["name"], "tone": b.cfg["color"], "state": state,
-                "sub": sub[:200], "text": reply[-1200:] if state == "talking" else reply[:1200],
-                "items": roster, "sel": self.sel}
+        d = {"id": "bot", "kind": "bot", "label": b.cfg["name"], "tone": b.cfg["color"], "state": state,
+             "sub": sub[:200], "text": reply[-1200:] if state == "talking" else reply[:1200],
+             "items": roster, "sel": self.sel}
+        if LAYOUT == "split":
+            # the conversation beside the face: the last exchanges, and what it's doing right now
+            lines = [{"label": "you" if who == "you" else "bot", "sub": plain(text)[:500]} for who, text, _ in b.history[-10:]]
+            if state == "thinking" and b.detail:
+                lines.append({"label": "tool", "sub": b.detail[:200]})
+            d["lines"] = lines or [{"label": "tool", "sub": f"{b.cfg['name']} is ready. Hold Back and talk."}]
+        return d
 
     def render(self, full=False):
         if full:
