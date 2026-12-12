@@ -416,7 +416,7 @@ fn theme_save(name: String, theme: perch_proto::Theme) -> Result<String, String>
     if slug.is_empty() {
         return Err("Give it a name".into());
     }
-    if perch_proto::themes::builtin(&slug).is_some() {
+    if perch_proto::themes::BUILTIN.iter().any(|b| b.id == slug) {
         return Err(format!("{slug} is a built-in theme; pick another name"));
     }
     let mut t = theme;
@@ -438,7 +438,7 @@ fn theme_preview_custom(state: State<'_, AppState>, theme: perch_proto::Theme) -
     let mut snap = snapshot(&state, Duration::from_millis(1500))?;
     let ov = builder::load_overrides();
     let skin = snap.status.theme.as_ref().and_then(|t| t.skin.clone());
-    let mut t = perch_proto::themes::resolve(&perch_proto::Theme { name: Some("perch".into()), ..Default::default() }, |_| None);
+    let mut t = perch_proto::themes::resolve(&perch_proto::Theme { name: Some("object".into()), ..Default::default() }, |_| None);
     t.overlay(&theme);
     t.name = Some("preview".into());
     t.skin = skin;

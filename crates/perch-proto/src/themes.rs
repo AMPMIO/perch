@@ -1,6 +1,8 @@
 //! Built-in themes. Each is a complete `theme` message (it names itself, so the device starts
-//! from its defaults), and the hub sends one by name: `[theme] name = "hexfield"` in hub.toml,
+//! from its defaults), and the hub sends one by name: `[theme] name = "sleeve"` in hub.toml,
 //! with any other keys there applied on top. Your own go in ~/.config/perch/themes/<name>.toml.
+//!
+//! Six are listed. Second Impact is not: it's started from the bottom of the Appearance page.
 
 use crate::Theme;
 
@@ -8,6 +10,8 @@ pub struct Builtin {
     pub id: &'static str,
     pub title: &'static str,
     pub about: &'static str,
+    /// Kept out of theme lists (Second Impact is an easter egg).
+    pub hidden: bool,
     pub theme: fn() -> Theme,
 }
 
@@ -34,9 +38,11 @@ fn colours(name: &str, bg: &str, surface: &str, raised: &str, line: &str, text: 
     }
 }
 
-fn perch() -> Theme {
+/// The default. Perch as a physical thing: warm graphite, raised round controls, one amber.
+/// The knob's no-go zone becomes a ring that hugs it and carries progress.
+fn object() -> Theme {
     Theme {
-        radius: Some(16.0),
+        radius: Some(22.0),
         panel: s("card"),
         deco: s(""),
         gauge: s("ring"),
@@ -45,30 +51,105 @@ fn perch() -> Theme {
         codes: Some(false),
         caps: Some(false),
         motion: s("slide"),
-        ..colours("perch", "#08090c", "#13151b", "#1f222b", "#262934", "#eeeef4", "#8e93a4", "#545868", "#ffa838", "#48de8e", "#ffca48", "#ee5858")
+        font: s("manrope"),
+        layout: s("object"),
+        ..colours("object", "#141311", "#1e1d1a", "#2b2925", "#36332e", "#f4efe7", "#b4ada2", "#7e776d", "#ff9f2e", "#7bd88f", "#ffc857", "#ff6b5a")
     }
 }
 
-/// An original anime mecha-terminal look: tall condensed type, hazard orange, signal green and
-/// violet on black, hex grid, system codes on every panel, alarms for questions.
-fn hexfield() -> Theme {
+/// The artwork leads: colour from what's playing, big condensed titles, hairline rules.
+fn sleeve() -> Theme {
+    Theme {
+        radius: Some(4.0),
+        panel: s("flat"),
+        deco: s(""),
+        gauge: s("ring"),
+        alert: s("card"),
+        display: s("narrow"),
+        codes: Some(false),
+        caps: Some(false),
+        motion: s("fade"),
+        font: s("archivo"),
+        layout: s("sleeve"),
+        ..colours("sleeve", "#11152b", "#191f3a", "#232b4d", "#303a63", "#f6f1e8", "#aeb4d2", "#737ca3", "#ff6f5e", "#4fd1c5", "#ffc46b", "#ff6f61")
+    }
+}
+
+/// Light and friendly: soft rounded tiles and plain words.
+fn daylight() -> Theme {
+    Theme {
+        radius: Some(24.0),
+        panel: s("card"),
+        deco: s(""),
+        gauge: s("ring"),
+        alert: s("card"),
+        display: s("bold"),
+        codes: Some(false),
+        caps: Some(false),
+        motion: s("slide"),
+        font: s("figtree"),
+        layout: s("tiles"),
+        ..colours("daylight", "#eef1f5", "#ffffff", "#e4e9f0", "#d6dde6", "#131a23", "#4d5968", "#8693a2", "#ff5a3c", "#12b886", "#f59f00", "#e03131")
+    }
+}
+
+/// Daylight's night twin: the same tiles on a night ground, accents turned to their opposites.
+fn nightfall() -> Theme {
+    Theme {
+        radius: Some(24.0),
+        panel: s("card"),
+        deco: s(""),
+        gauge: s("ring"),
+        alert: s("card"),
+        display: s("bold"),
+        codes: Some(false),
+        caps: Some(false),
+        motion: s("slide"),
+        font: s("figtree"),
+        layout: s("tiles"),
+        ..colours("nightfall", "#0c0f1c", "#151a2c", "#1f2640", "#2a3352", "#eef0f8", "#a7afc8", "#6d7694", "#3cc9e8", "#3dd68c", "#f5b83d", "#ff6b6b")
+    }
+}
+
+/// A late-90s field radio on a green CRT: scan lines, blocky readouts, the knob as a dial.
+fn phosphor() -> Theme {
     Theme {
         radius: Some(0.0),
         panel: s("frame"),
-        deco: s("hex"),
+        deco: s("scanlines"),
         gauge: s("segments"),
-        alert: s("alarm"),
-        display: s("condensed"),
-        codes: Some(true),
+        alert: s("card"),
+        display: s("mono"),
+        codes: Some(false),
         caps: Some(true),
-        motion: s("wipe"),
-        ..colours("hexfield", "#050307", "#0c0812", "#1c1426", "#33264a", "#f4efe4", "#b3a7c9", "#5f5476", "#ff7a1a", "#3cff8f", "#ffd21a", "#ff2e3b")
+        motion: s("glitch"),
+        font: s("vt323"),
+        layout: s("radio"),
+        ..colours("phosphor", "#020a04", "#04140a", "#0a2412", "#1c5c2c", "#b9ffc6", "#5fd978", "#2e8a45", "#7cff8a", "#7cff8a", "#e6ff6a", "#ffb347")
     }
 }
 
-/// Overhaul mode: not a palette but a fully designed command centre, the same for everyone. Its
-/// own chrome, a boot sequence, alarms that take the screen, and everything always moving.
-fn overhaul() -> Theme {
+/// The International Typographic Style: white paper, black ink, one red, a strict grid.
+fn swiss() -> Theme {
+    Theme {
+        radius: Some(0.0),
+        panel: s("flat"),
+        deco: s("grid"),
+        gauge: s("ring"),
+        alert: s("card"),
+        display: s("bold"),
+        codes: Some(false),
+        caps: Some(false),
+        motion: s("wipe"),
+        font: s("inter"),
+        layout: s("swiss"),
+        ..colours("swiss", "#ffffff", "#f4f4f4", "#e8e8e8", "#111111", "#0a0a0a", "#4d4d4d", "#8c8c8c", "#e2231a", "#0b7a3b", "#e89b00", "#e2231a")
+    }
+}
+
+/// Second Impact: not a palette but a fully designed emergency console, the same for everyone.
+/// Its own chrome, a launch sequence, alarms that take the screen, everything always moving.
+fn second_impact() -> Theme {
     Theme {
         radius: Some(0.0),
         panel: s("frame"),
@@ -80,118 +161,54 @@ fn overhaul() -> Theme {
         caps: Some(true),
         motion: s("wipe"),
         mode: s("overhaul"),
-        ..colours("overhaul", "#030102", "#0b0507", "#1d0b0d", "#4a1a16", "#ffeedd", "#ffa23a", "#7d3b22", "#ff5a1f", "#3dff74", "#ffcf1a", "#ff1f33")
+        ..colours("secondimpact", "#050505", "#0b0b0b", "#1a120c", "#4a1a16", "#f5f1e8", "#ff9a3d", "#8c6a4c", "#ff4d00", "#39ff6a", "#ffd000", "#ff1a1a")
     }
 }
 
-/// A night-shift terminal: lime on navy-black, frames, mono type, scanlines.
-fn relay() -> Theme {
-    Theme {
-        radius: Some(0.0),
-        panel: s("frame"),
-        deco: s("scanlines"),
-        gauge: s("segments"),
-        alert: s("alarm"),
-        display: s("mono"),
-        codes: Some(true),
-        caps: Some(true),
-        motion: s("glitch"),
-        ..colours("relay", "#03040a", "#0a0f1c", "#121a2c", "#1b2438", "#e8e8e8", "#75859e", "#3c4a63", "#c5ff1a", "#c5ff1a", "#ffe600", "#ff2e2e")
-    }
-}
-
-/// A green CRT: phosphor on black, scanlines, segmented gauges.
-fn phosphor() -> Theme {
-    Theme {
-        radius: Some(2.0),
-        panel: s("frame"),
-        deco: s("scanlines"),
-        gauge: s("segments"),
-        alert: s("card"),
-        display: s("mono"),
-        codes: Some(false),
-        caps: Some(true),
-        motion: s("glitch"),
-        ..colours("phosphor", "#020a04", "#04140a", "#0a2614", "#0f3a1e", "#8dffa8", "#45c56a", "#1f6b35", "#b6ff6a", "#8dffa8", "#e6ff5c", "#ff6a5c")
-    }
-}
-
-/// Black ink on warm paper, no motion beyond what's needed.
-fn paper() -> Theme {
-    Theme {
-        radius: Some(8.0),
-        panel: s("card"),
-        deco: s(""),
-        gauge: s("ring"),
-        alert: s("card"),
-        display: s("bold"),
-        codes: Some(false),
-        caps: Some(false),
-        motion: s("fade"),
-        ..colours("paper", "#efebe2", "#fbf9f4", "#e2ddd1", "#d4cdbd", "#1b1a17", "#5f5a50", "#a19a8b", "#d1361f", "#2e7d32", "#b26a00", "#c62828")
-    }
-}
-
-/// Strict grid, flat panels, one red.
-fn swiss() -> Theme {
-    Theme {
-        radius: Some(0.0),
-        panel: s("flat"),
-        deco: s("grid"),
-        gauge: s("ring"),
-        alert: s("card"),
-        display: s("narrow"),
-        codes: Some(false),
-        caps: Some(false),
-        motion: s("wipe"),
-        ..colours("swiss", "#f4f4f2", "#ffffff", "#e4e4e0", "#cfcfca", "#111111", "#555555", "#9a9a96", "#e30613", "#111111", "#e30613", "#e30613")
-    }
-}
-
-/// Maximum contrast: white on black, yellow accent, outlines everywhere.
-fn contrast() -> Theme {
-    Theme {
-        radius: Some(6.0),
-        panel: s("frame"),
-        deco: s(""),
-        gauge: s("ring"),
-        alert: s("alarm"),
-        display: s("bold"),
-        codes: Some(false),
-        caps: Some(false),
-        motion: s("none"),
-        ..colours("contrast", "#000000", "#000000", "#2a2a2a", "#ffffff", "#ffffff", "#e6e6e6", "#a0a0a0", "#ffd400", "#3cff6e", "#ffd400", "#ff4040")
-    }
-}
-
-pub const BUILTIN: [Builtin; 8] = [
-    Builtin { id: "perch", title: "Perch", about: "The default: dark, amber, rounded cards", theme: perch },
-    Builtin { id: "hexfield", title: "Hexfield", about: "Anime mecha terminal: condensed type, hex grid, alarms", theme: hexfield },
-    Builtin { id: "relay", title: "Relay", about: "Night-shift terminal: lime on navy-black, scanlines", theme: relay },
-    Builtin { id: "phosphor", title: "Phosphor", about: "Green CRT with scanlines", theme: phosphor },
-    Builtin { id: "paper", title: "Paper", about: "Ink on warm paper", theme: paper },
-    Builtin { id: "swiss", title: "Swiss", about: "Flat panels on a grid, one red", theme: swiss },
-    Builtin { id: "contrast", title: "High contrast", about: "White on black with a yellow accent", theme: contrast },
-    Builtin { id: "overhaul", title: "Overhaul", about: "Command-centre mode: boot sequence, alarms, everything moving. Not editable", theme: overhaul },
+pub const BUILTIN: [Builtin; 7] = [
+    Builtin { id: "object", title: "Object", about: "Warm graphite, raised round controls, one amber. The default", hidden: false, theme: object },
+    Builtin { id: "sleeve", title: "Sleeve", about: "The artwork leads: big condensed titles, hairline rules", hidden: false, theme: sleeve },
+    Builtin { id: "daylight", title: "Daylight", about: "Light, soft rounded tiles, plain words", hidden: false, theme: daylight },
+    Builtin { id: "nightfall", title: "Nightfall", about: "Daylight's night twin, every accent turned to its opposite", hidden: false, theme: nightfall },
+    Builtin { id: "phosphor", title: "Phosphor", about: "A green CRT field radio: scan lines, the knob as a dial", hidden: false, theme: phosphor },
+    Builtin { id: "swiss", title: "Swiss", about: "White paper, black ink, one red, a strict grid", hidden: false, theme: swiss },
+    Builtin { id: "secondimpact", title: "Second Impact", about: "You found it", hidden: true, theme: second_impact },
 ];
 
-/// A built-in theme by id.
+/// Names that used to be themes. Old configs keep working: Overhaul is Second Impact now and the
+/// retired looks become the default.
+pub fn current_id(id: &str) -> &str {
+    match id {
+        "overhaul" => "secondimpact",
+        "perch" | "hexfield" | "relay" | "paper" | "contrast" => "object",
+        other => other,
+    }
+}
+
+/// A built-in theme by id (old ids are mapped to their replacements).
 pub fn builtin(id: &str) -> Option<Theme> {
+    let id = current_id(id);
     BUILTIN.iter().find(|b| b.id == id).map(|b| (b.theme)())
 }
 
 /// The theme a hub sends for a `[theme]` table: `name` picks a built-in (or, through `custom`,
-/// your own file), and every other key is applied on top. No name means "perch", so the
+/// your own file), and every other key is applied on top. No name means "object", so the
 /// device always starts from a known look and nothing of an earlier theme lingers.
 pub fn resolve(user: &Theme, custom: impl Fn(&str) -> Option<Theme>) -> Theme {
-    let name = user.name.clone().filter(|n| !n.trim().is_empty()).unwrap_or_else(|| "perch".into());
-    // only the built-in sets overhaul mode; a file can't claim it
-    let mut t = builtin(&name)
-        .or_else(|| custom(&name).map(|mut c| {
+    let asked = user.name.clone().filter(|n| !n.trim().is_empty()).unwrap_or_else(|| "object".into());
+    let is_builtin = BUILTIN.iter().any(|b| b.id == asked);
+    let (name, mut t) = match (is_builtin, if is_builtin { None } else { custom(&asked) }) {
+        // your own file wins over a retired name it happens to share
+        (false, Some(mut c)) => {
+            // only the built-in sets the Second Impact mode; a file can't claim it
             c.mode = None;
-            c
-        }))
-        .unwrap_or_else(|| (BUILTIN[0].theme)());
+            (asked.clone(), c)
+        }
+        _ => match builtin(&asked) {
+            Some(t) => (current_id(&asked).to_string(), t),
+            None => (BUILTIN[0].id.to_string(), (BUILTIN[0].theme)()),
+        },
+    };
     if t.mode.as_deref() == Some("overhaul") {
         // fully baked: only where the knob sits can change (that's the device, not the look)
         if user.keepout.is_some() {
@@ -210,11 +227,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn overhaul_is_baked_and_only_the_builtin_sets_it() {
-        let user = Theme { name: Some("overhaul".into()), accent: Some("#00ff00".into()), keepout: Some([900.0, 150.0, 170.0]), ..Default::default() };
+    fn second_impact_is_baked_and_only_the_builtin_sets_it() {
+        let user = Theme { name: Some("secondimpact".into()), accent: Some("#00ff00".into()), keepout: Some([900.0, 150.0, 170.0]), ..Default::default() };
         let t = resolve(&user, |_| None);
         assert_eq!(t.mode.as_deref(), Some("overhaul"));
-        assert_eq!(t.accent.as_deref(), Some("#ff5a1f"), "its colours can't be changed");
+        assert_eq!(t.accent.as_deref(), Some("#ff4d00"), "its colours can't be changed");
         assert_eq!(t.keepout, Some([900.0, 150.0, 170.0]), "the knob still sits where it sits");
         // a file that says mode = "overhaul" gets the colours, not the mode
         let sneaky = |_: &str| Some(Theme { mode: Some("overhaul".into()), accent: Some("#123456".into()), ..Default::default() });
@@ -222,7 +239,29 @@ mod tests {
         assert_eq!(t.mode, None);
         assert_eq!(t.accent.as_deref(), Some("#123456"));
         // and any other theme drops the mode
-        let t = resolve(&Theme { name: Some("hexfield".into()), mode: Some("overhaul".into()), ..Default::default() }, |_| None);
+        let t = resolve(&Theme { name: Some("sleeve".into()), mode: Some("overhaul".into()), ..Default::default() }, |_| None);
         assert_eq!(t.mode, None);
+    }
+
+    #[test]
+    fn old_names_keep_working() {
+        let t = resolve(&Theme { name: Some("overhaul".into()), ..Default::default() }, |_| None);
+        assert_eq!(t.name.as_deref(), Some("secondimpact"));
+        assert_eq!(t.mode.as_deref(), Some("overhaul"));
+        for old in ["perch", "hexfield", "relay", "paper", "contrast", "", "nope"] {
+            let t = resolve(&Theme { name: Some(old.into()), ..Default::default() }, |_| None);
+            assert_eq!(t.name.as_deref(), Some("object"), "{old}");
+        }
+        // a theme file called "paper" is still yours
+        let t = resolve(&Theme { name: Some("paper".into()), ..Default::default() }, |n| (n == "paper").then(|| Theme { accent: Some("#abcdef".into()), ..Default::default() }));
+        assert_eq!(t.name.as_deref(), Some("paper"));
+        assert_eq!(t.accent.as_deref(), Some("#abcdef"));
+    }
+
+    #[test]
+    fn exactly_one_hidden_theme() {
+        let hidden: Vec<_> = BUILTIN.iter().filter(|b| b.hidden).map(|b| b.id).collect();
+        assert_eq!(hidden, ["secondimpact"]);
+        assert_eq!(BUILTIN[0].id, "object");
     }
 }

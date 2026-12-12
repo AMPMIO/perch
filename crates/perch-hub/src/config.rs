@@ -196,7 +196,7 @@ pub fn load(explicit: Option<&str>) -> Result<(Config, PathBuf), String> {
 }
 
 /// The theme to send: `[theme] name` picks a built-in (or `themes/<name>.toml` next to
-/// hub.toml), and every other key in `[theme]` is applied on top. No name means "perch", so
+/// hub.toml), and every other key in `[theme]` is applied on top. No name means "object", so
 /// the device always starts from a known look and nothing of an earlier theme lingers.
 pub fn resolve_theme(user: &perch_proto::Theme, base: &Path) -> perch_proto::Theme {
     perch_proto::themes::resolve(user, |name| {
@@ -215,14 +215,14 @@ mod theme_tests {
 
     #[test]
     fn named_themes_resolve_and_overrides_win() {
-        let user: perch_proto::Theme = toml::from_str("name = \"hexfield\"\naccent = \"#123456\"").unwrap();
+        let user: perch_proto::Theme = toml::from_str("name = \"sleeve\"\naccent = \"#123456\"").unwrap();
         let t = resolve_theme(&user, Path::new("/nonexistent"));
-        assert_eq!(t.name.as_deref(), Some("hexfield"));
+        assert_eq!(t.name.as_deref(), Some("sleeve"));
         assert_eq!(t.accent.as_deref(), Some("#123456"));
-        assert_eq!(t.panel.as_deref(), Some("frame"));
+        assert_eq!(t.panel.as_deref(), Some("flat"));
         // no name: the default, so nothing of an earlier theme lingers on the device
         let t = resolve_theme(&perch_proto::Theme::default(), Path::new("/nonexistent"));
-        assert_eq!(t.name.as_deref(), Some("perch"));
+        assert_eq!(t.name.as_deref(), Some("object"));
         assert_eq!(t.panel.as_deref(), Some("card"));
     }
 

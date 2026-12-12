@@ -54,8 +54,12 @@ pub struct Theme {
     pub caps: bool,
     /// How screens change: "slide" | "fade" | "wipe" | "glitch" | "none".
     pub motion: String,
-    /// "" or "overhaul" (see `crate::overhaul`).
+    /// "" or "overhaul" (Second Impact; see `crate::overhaul`).
     pub mode: String,
+    /// Type family ("manrope", "archivo", "figtree", "vt323", "inter"; "" = DejaVu).
+    pub font: String,
+    /// Layout family for the big screens ("object", "sleeve", "tiles", "radio", "swiss"; "" = classic).
+    pub layout: String,
 }
 
 impl Default for Theme {
@@ -85,6 +89,8 @@ impl Default for Theme {
             caps: false,
             motion: "slide".into(),
             mode: String::new(),
+            font: String::new(),
+            layout: String::new(),
         }
     }
 }
@@ -183,6 +189,12 @@ impl Theme {
         if let Some(m) = &t.mode {
             self.mode = if m == "overhaul" { m.clone() } else { String::new() };
         }
+        if let Some(f) = &t.font {
+            self.font = f.clone();
+        }
+        if let Some(l) = &t.layout {
+            self.layout = l.clone();
+        }
     }
 
     /// True when the background is light (paper-like themes): shadows and glows tone down.
@@ -254,14 +266,15 @@ mod builtin_tests {
                 assert!(c.as_deref().and_then(super::parse_hex).is_some(), "{}: bad colour", b.id);
             }
             let mut th = super::Theme::default();
-            th.apply(&builtin("hexfield").unwrap());
+            th.apply(&builtin("secondimpact").unwrap());
             th.apply(&t);
             assert_eq!(th.name, b.id);
         }
         let mut th = super::Theme::default();
-        th.apply(&builtin("hexfield").unwrap());
-        assert!(th.alarm && th.codes && th.display == crate::text::CONDENSED);
-        th.apply(&builtin("perch").unwrap());
-        assert!(!th.alarm && !th.codes && th.display == crate::text::BOLD);
+        th.apply(&builtin("secondimpact").unwrap());
+        assert!(th.alarm && th.codes && th.display == crate::text::CONDENSED && th.mode == "overhaul");
+        th.apply(&builtin("object").unwrap());
+        assert!(!th.alarm && !th.codes && th.display == crate::text::BOLD && th.mode.is_empty());
+        assert_eq!((th.font.as_str(), th.layout.as_str()), ("manrope", "object"));
     }
 }

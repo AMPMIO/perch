@@ -1,10 +1,14 @@
-//! Text: embedded faces (DejaVu, plus Archivo in two condensed widths for themes), rasterised
-//! lazily per (face, char, size) with ab_glyph and cached as coverage masks. Only glyphs
-//! actually drawn are ever parsed.
+//! Text: embedded faces, rasterised lazily per (face, char, size) with ab_glyph and cached as
+//! coverage masks. Only glyphs actually drawn are ever parsed.
+//!
+//! Drawing code asks for a *logical* face (`SANS`, `BOLD`, `MONO`, the display widths, `MINCHO`);
+//! the theme's type family decides which file that is (`Fonts::set_family`). A glyph the chosen
+//! face lacks falls back to DejaVu, then to the Japanese face. All fonts are SIL OFL or the DejaVu
+//! licence; see fonts/LICENSE-*.
 
 use std::collections::HashMap;
 
-use ab_glyph::{point, Font, FontVec, PxScale, ScaleFont};
+use ab_glyph::{point, Font, FontRef, PxScale, ScaleFont};
 use tiny_skia::Pixmap;
 
 use crate::theme::Rgb;
@@ -12,16 +16,73 @@ use crate::theme::Rgb;
 pub const SANS: usize = 0;
 pub const BOLD: usize = 1;
 pub const MONO: usize = 2;
-/// Archivo ExtraBold at 62% width: tall, condensed display type (SIL Open Font License).
+/// Tall, condensed display type (Archivo ExtraBold at 62% width).
 pub const CONDENSED: usize = 3;
-/// Archivo ExtraBold at 75% width.
+/// Archivo ExtraBold at 75% width (or Archivo Narrow Bold in the archivo family).
 pub const NARROW: usize = 4;
+/// Shippori Mincho B1 ExtraBold, cut to the Japanese that Second Impact draws (fonts/jp-chars.txt).
+pub const MINCHO: usize = 5;
+const LOGICAL: usize = 6;
 
-static SANS_TTF: &[u8] = include_bytes!("../fonts/DejaVuSans.ttf");
-static BOLD_TTF: &[u8] = include_bytes!("../fonts/DejaVuSans-Bold.ttf");
-static MONO_TTF: &[u8] = include_bytes!("../fonts/DejaVuSansMono.ttf");
-static CONDENSED_TTF: &[u8] = include_bytes!("../fonts/Archivo-ExtraCondensed-ExtraBold.ttf");
-static NARROW_TTF: &[u8] = include_bytes!("../fonts/Archivo-Condensed-ExtraBold.ttf");
+static FILES: [&[u8]; 17] = [
+    include_bytes!("../fonts/DejaVuSans.ttf"),
+    include_bytes!("../fonts/DejaVuSans-Bold.ttf"),
+    include_bytes!("../fonts/DejaVuSansMono.ttf"),
+    include_bytes!("../fonts/Archivo-ExtraCondensed-ExtraBold.ttf"),
+    include_bytes!("../fonts/Archivo-Condensed-ExtraBold.ttf"),
+    include_bytes!("../fonts/ShipporiMinchoB1-JP.ttf"),
+    include_bytes!("../fonts/Manrope-Medium.ttf"),
+    include_bytes!("../fonts/Manrope-ExtraBold.ttf"),
+    include_bytes!("../fonts/Archivo-Medium.ttf"),
+    include_bytes!("../fonts/Archivo-Bold.ttf"),
+    include_bytes!("../fonts/ArchivoNarrow-Bold.ttf"),
+    include_bytes!("../fonts/Figtree-Medium.ttf"),
+    include_bytes!("../fonts/Figtree-ExtraBold.ttf"),
+    include_bytes!("../fonts/InterTight-Medium.ttf"),
+    include_bytes!("../fonts/InterTight-Bold.ttf"),
+    include_bytes!("../fonts/VT323-Regular.ttf"),
+    include_bytes!("../fonts/Oswald-SemiBold.ttf"),
+];
+const DJV_SANS: usize = 0;
+const DJV_BOLD: usize = 1;
+const DJV_MONO: usize = 2;
+const JP: usize = 5;
+
+/// The faces a type family uses for SANS, BOLD, MONO, CONDENSED, NARROW and MINCHO, with a size
+/// factor so families with a small x-height (VT323) read at the sizes the screens ask for.
+fn family(name: &str) -> [(usize, f32); LOGICAL] {
+    let base = [(0, 1.0), (1, 1.0), (2, 1.0), (3, 1.0), (4, 1.0), (5, 1.0)];
+    let mut m = base;
+    match name {
+        "manrope" => {
+            m[SANS] = (6, 1.0);
+            m[BOLD] = (7, 1.0);
+        }
+        "archivo" => {
+            m[SANS] = (8, 1.0);
+            m[BOLD] = (9, 1.0);
+            m[NARROW] = (10, 1.08);
+        }
+        "figtree" => {
+            m[SANS] = (11, 1.02);
+            m[BOLD] = (12, 1.02);
+        }
+        "inter" => {
+            m[SANS] = (13, 1.0);
+            m[BOLD] = (14, 1.0);
+        }
+        "vt323" => {
+            m[SANS] = (15, 1.34);
+            m[BOLD] = (15, 1.34);
+            m[MONO] = (15, 1.34);
+        }
+        "oswald" => {
+            m[CONDENSED] = (16, 1.0);
+        }
+        _ => {}
+    }
+    m
+}
 
 struct Glyph {
     off: (i32, i32),
@@ -31,7 +92,9 @@ struct Glyph {
 }
 
 pub struct Fonts {
-    faces: Vec<FontVec>,
+    faces: Vec<FontRef<'static>>,
+    map: [(usize, f32); LOGICAL],
+    fam: String,
     glyphs: HashMap<(usize, char, u32), Option<Glyph>>,
     advances: HashMap<(usize, char, u32), f32>,
 }
@@ -47,30 +110,60 @@ impl Default for Fonts {
 
 impl Fonts {
     pub fn new() -> Self {
-        let faces = [SANS_TTF, BOLD_TTF, MONO_TTF, CONDENSED_TTF, NARROW_TTF]
-            .iter()
-            .map(|b| FontVec::try_from_vec(b.to_vec()).expect("embedded font"))
-            .collect();
-        Fonts { faces, glyphs: HashMap::new(), advances: HashMap::new() }
+        let faces = FILES.iter().map(|b| FontRef::try_from_slice(b).expect("embedded font")).collect();
+        Fonts { faces, map: family(""), fam: String::new(), glyphs: HashMap::new(), advances: HashMap::new() }
     }
 
-    fn advance(&mut self, f: usize, c: char, px: u32) -> f32 {
-        let face = &self.faces[f];
+    /// Switch the type family (cheap; cached glyphs are kept per file).
+    pub fn set_family(&mut self, name: &str) {
+        if self.fam != name {
+            self.fam = name.to_string();
+            self.map = family(name);
+        }
+    }
+
+    fn has(&self, p: usize, c: char) -> bool {
+        c.is_control() || self.faces[p].glyph_id(c).0 != 0
+    }
+
+    /// The file and pixel size that draw `c` for logical face `f` at `px`.
+    fn pick(&self, f: usize, c: char, px: f32) -> (usize, u32) {
+        let (p, scale) = self.map[f.min(LOGICAL - 1)];
+        let size = |k: f32| (px * k).round().max(1.0) as u32;
+        if self.has(p, c) {
+            return (p, size(scale));
+        }
+        let fb = match f {
+            MONO => DJV_MONO,
+            SANS => DJV_SANS,
+            _ => DJV_BOLD,
+        };
+        if self.has(fb, c) {
+            return (fb, size(1.0));
+        }
+        if self.has(JP, c) {
+            return (JP, size(1.0));
+        }
+        (p, size(scale))
+    }
+
+    fn advance(&mut self, p: usize, c: char, px: u32) -> f32 {
+        let face = &self.faces[p];
         *self
             .advances
-            .entry((f, c, px))
+            .entry((p, c, px))
             .or_insert_with(|| face.as_scaled(PxScale::from(px as f32)).h_advance(face.glyph_id(c)))
     }
 
-    fn kern(&self, f: usize, a: char, b: char, px: u32) -> f32 {
-        let face = &self.faces[f];
+    fn kern(&self, p: usize, a: char, b: char, px: u32) -> f32 {
+        let face = &self.faces[p];
         face.as_scaled(PxScale::from(px as f32)).kern(face.glyph_id(a), face.glyph_id(b))
     }
 
-    fn glyph(&mut self, f: usize, c: char, px: u32) -> Option<&Glyph> {
-        let face = &self.faces[f];
+    fn glyph(&mut self, p: usize, c: char, px: u32) -> Option<&Glyph> {
+        let face = &self.faces[p];
         self.glyphs
-            .entry((f, c, px))
+            .entry((p, c, px))
             .or_insert_with(|| {
                 let g = face.glyph_id(c).with_scale_and_position(PxScale::from(px as f32), point(0.0, 0.0));
                 let og = face.outline_glyph(g)?;
@@ -89,15 +182,17 @@ impl Fonts {
     }
 
     pub fn width(&mut self, f: usize, px: f32, s: &str) -> f32 {
-        let size = px.round().max(1.0) as u32;
         let mut w = 0.0;
-        let mut prev: Option<char> = None;
+        let mut prev: Option<(char, usize, u32)> = None;
         for c in s.chars() {
-            if let Some(p) = prev {
-                w += self.kern(f, p, c, size);
+            let (p, size) = self.pick(f, c, px);
+            if let Some((pc, pp, ps)) = prev {
+                if pp == p && ps == size {
+                    w += self.kern(p, pc, c, size);
+                }
             }
-            w += self.advance(f, c, size);
-            prev = Some(c);
+            w += self.advance(p, c, size);
+            prev = Some((c, p, size));
         }
         w
     }
@@ -113,24 +208,26 @@ impl Fonts {
     pub fn draw_ex(
         &mut self, pm: &mut Pixmap, f: usize, px: f32, s: &str, x: f32, baseline: f32, rgb: Rgb, alpha: u8, clip: Clip,
     ) -> f32 {
-        let size = px.round().max(1.0) as u32;
         let pw = pm.width() as i32;
         let (cx0, cy0) = (clip.0.max(0), clip.1.max(0));
         let (cx1, cy1) = (clip.2.min(pw), clip.3.min(pm.height() as i32));
         let alpha = alpha as u32;
         let by = baseline.round() as i32;
         let mut pen = x;
-        let mut prev: Option<char> = None;
+        let mut prev: Option<(char, usize, u32)> = None;
         for c in s.chars() {
-            if let Some(p) = prev {
-                pen += self.kern(f, p, c, size);
+            let (p, size) = self.pick(f, c, px);
+            if let Some((pc, pp, ps)) = prev {
+                if pp == p && ps == size {
+                    pen += self.kern(p, pc, c, size);
+                }
             }
-            let adv = self.advance(f, c, size);
+            let adv = self.advance(p, c, size);
             let gx = pen.round() as i32;
             if gx > cx1 {
                 break;
             }
-            if let Some(g) = self.glyph(f, c, size) {
+            if let Some(g) = self.glyph(p, c, size) {
                 let data = pm.data_mut();
                 for row in 0..g.h as i32 {
                     let yy = by + g.off.1 + row;
@@ -156,7 +253,7 @@ impl Fonts {
                 }
             }
             pen += adv;
-            prev = Some(c);
+            prev = Some((c, p, size));
         }
         pen - x
     }

@@ -12,6 +12,7 @@
 
 pub mod draw;
 pub mod images;
+pub mod np;
 pub mod local;
 pub mod radial;
 pub mod bot;

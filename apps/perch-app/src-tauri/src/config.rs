@@ -37,7 +37,7 @@ pub struct Settings {
     pub order: Vec<String>,
     pub presets: Vec<String>,
     pub accent: String,
-    /// The theme by name ("perch" when hub.toml names none).
+    /// The theme by name ("object" when hub.toml names none; retired names map to their replacements).
     pub theme: String,
     pub sysmon: bool,
     pub voice: bool,
@@ -49,7 +49,14 @@ pub fn settings() -> Settings {
         order: strings(&doc, "order"),
         presets: strings(&doc, "presets"),
         accent: doc.get("theme").and_then(|t| t.get("accent")).and_then(Item::as_str).unwrap_or("").to_string(),
-        theme: doc.get("theme").and_then(|t| t.get("name")).and_then(Item::as_str).filter(|s| !s.is_empty()).unwrap_or("perch").to_string(),
+        theme: {
+            let name = doc.get("theme").and_then(|t| t.get("name")).and_then(Item::as_str).filter(|s| !s.is_empty()).unwrap_or("object");
+            if perch_proto::themes::BUILTIN.iter().all(|b| b.id != name) && custom_theme(name).is_some() {
+                name.to_string()
+            } else {
+                perch_proto::themes::current_id(name).to_string()
+            }
+        },
         sysmon: doc.get("sysmon").and_then(|t| t.get("enabled")).and_then(Item::as_bool).unwrap_or(true),
         voice: doc.get("voice").and_then(|t| t.get("enabled")).and_then(Item::as_bool).unwrap_or(true),
     }
@@ -106,6 +113,7 @@ pub fn custom_theme(name: &str) -> Option<perch_proto::Theme> {
 pub fn themes() -> Vec<ThemeRow> {
     let mut rows: Vec<ThemeRow> = perch_proto::themes::BUILTIN
         .iter()
+        .filter(|b| !b.hidden)
         .map(|b| ThemeRow { id: b.id.into(), title: b.title.into(), about: b.about.into(), custom: false })
         .collect();
     let mut mine: Vec<String> = std::fs::read_dir(paths::config_dir().join("themes"))
@@ -113,7 +121,7 @@ pub fn themes() -> Vec<ThemeRow> {
         .unwrap_or_default();
     mine.sort();
     for id in mine {
-        if rows.iter().any(|r| r.id == id) {
+        if rows.iter().any(|r| r.id == id) || perch_proto::themes::BUILTIN.iter().any(|b| b.id == id) {
             continue;
         }
         rows.push(ThemeRow { title: id.clone(), about: format!("Yours: themes/{id}.toml"), id, custom: true });

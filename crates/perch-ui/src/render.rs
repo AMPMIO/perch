@@ -75,13 +75,13 @@ pub fn request_buttons(n: usize) -> Vec<[f32; 4]> {
     (0..n).map(|i| [x0 + i as f32 * (bw + gap), y0, bw, h]).collect()
 }
 
-fn tri(pm: &mut Pixmap, pts: [(f32, f32); 3], c: Rgb) {
+pub(crate) fn tri(pm: &mut Pixmap, pts: [(f32, f32); 3], c: Rgb) {
     if let Some(p) = polyline(&[pts[0], pts[1], pts[2], pts[0]]) {
         fill(pm, &p, c, 255);
     }
 }
 
-fn fmt_time(s: f32) -> String {
+pub(crate) fn fmt_time(s: f32) -> String {
     let s = s.max(0.0) as u32;
     format!("{}:{:02}", s / 60, s % 60)
 }
@@ -121,6 +121,7 @@ impl Renderer {
     }
 
     pub fn render(&mut self, ui: &Ui, pm: &mut Pixmap, now: Instant) {
+        self.fonts.set_family(if ui.theme.mode == "overhaul" { "" } else { &ui.theme.font });
         match self.deco_layer(&ui.theme) {
             Some(layer) if layer.data().len() == pm.data().len() => pm.data_mut().copy_from_slice(layer.data()),
             _ => {
@@ -249,15 +250,23 @@ fn draw_deco(pm: &mut Pixmap, t: &Theme) {
     let (w, h) = (W as f32, H as f32);
     match t.deco {
         Deco::None | Deco::Scanlines => {}
+        Deco::Grid if t.layout == "swiss" => {
+            // the six-column grid the type hangs from, barely there
+            let c = mix(t.bg, t.line, 0.06);
+            for i in 1..6 {
+                rect(pm, 28.0 + i as f32 * 126.0 - 6.0, 0.0, 1.0, h, c, 255);
+            }
+        }
         Deco::Grid => {
+            let c = mix(t.bg, t.line, 0.35);
             let mut x = 0.0;
             while x < w {
-                rect(pm, x, 0.0, 1.0, h, t.line, 150);
+                rect(pm, x, 0.0, 1.0, h, c, 150);
                 x += 40.0;
             }
             let mut y = 0.0;
             while y < h {
-                rect(pm, 0.0, y, w, 1.0, t.line, 150);
+                rect(pm, 0.0, y, w, 1.0, c, 150);
                 y += 40.0;
             }
         }
@@ -304,7 +313,8 @@ fn draw_deco(pm: &mut Pixmap, t: &Theme) {
 pub fn panel(pm: &mut Pixmap, t: &Theme, x: f32, y: f32, w: f32, h: f32) {
     match t.panel {
         Panel::Card => fill_rrect(pm, x, y, w, h, t.radius, t.surface, 255),
-        Panel::Flat => {}
+        // a rule along the top, like a column in print
+        Panel::Flat => rect(pm, x.round(), y.round(), w.round(), if t.layout == "swiss" { 2.0 } else { 1.0 }, t.line, 255),
         Panel::Frame => {
             let (x, y, w, h) = (x.round(), y.round(), w.round(), h.round());
             if t.radius < 0.5 {
@@ -1112,8 +1122,8 @@ pub(crate) fn np_geom(w: &Widget, r: [f32; 4]) -> NpGeom {
 }
 
 /// Tap zones of a modern media card. "seek" reports the tapped fraction (0..1000).
-pub fn np_zones(w: &Widget, r: [f32; 4]) -> Vec<(&'static str, [f32; 4])> {
-    let g = np_geom(w, r);
+pub fn np_zones(w: &Widget, r: [f32; 4], t: &Theme) -> Vec<(&'static str, [f32; 4])> {
+    let g = if crate::np::styled(t) && t.mode != "overhaul" { crate::np::geom(t, w, r) } else { np_geom(w, r) };
     let mut z = g.row.clone();
     z.extend(g.under.iter().cloned());
     if w.max.unwrap_or(0.0) > 0.0 {
@@ -1122,10 +1132,10 @@ pub fn np_zones(w: &Widget, r: [f32; 4]) -> Vec<(&'static str, [f32; 4])> {
     z
 }
 
-fn shuffle_icon(pm: &mut Pixmap, cx: f32, cy: f32, state: &str, on: Rgb, off: Rgb) {
+pub(crate) fn shuffle_icon(pm: &mut Pixmap, cx: f32, cy: f32, state: &str, on: Rgb, off: Rgb, halo: bool) {
     let active = matches!(state, "on" | "smart");
     let c = if active { on } else { off };
-    if active {
+    if active && halo {
         circle(pm, cx, cy, 30.0, on, 46);
     }
     for (a, b) in [(-9.0, 9.0), (9.0, -9.0)] {
@@ -1134,7 +1144,7 @@ fn shuffle_icon(pm: &mut Pixmap, cx: f32, cy: f32, state: &str, on: Rgb, off: Rg
         }
         tri(pm, [(cx + 11.0, cy + b - 6.5), (cx + 11.0, cy + b + 6.5), (cx + 19.0, cy + b)], c);
     }
-    if active {
+    if active && halo {
         circle(pm, cx, cy + 26.0, 3.0, c, 255);
     }
     if state == "smart" {
@@ -1147,10 +1157,11 @@ fn shuffle_icon(pm: &mut Pixmap, cx: f32, cy: f32, state: &str, on: Rgb, off: Rg
     }
 }
 
-fn repeat_icon(f: &mut Fonts, pm: &mut Pixmap, cx: f32, cy: f32, state: &str, on: Rgb, off: Rgb, ink: Rgb) {
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn repeat_icon(f: &mut Fonts, pm: &mut Pixmap, cx: f32, cy: f32, state: &str, on: Rgb, off: Rgb, ink: Rgb, halo: bool) {
     let active = matches!(state, "one" | "all");
     let c = if active { on } else { off };
-    if active {
+    if active && halo {
         circle(pm, cx, cy, 30.0, on, 46);
     }
     stroke_rrect(pm, cx - 16.0, cy - 10.0, 32.0, 20.0, 8.0, c, 255, 3.0);
@@ -1160,7 +1171,7 @@ fn repeat_icon(f: &mut Fonts, pm: &mut Pixmap, cx: f32, cy: f32, state: &str, on
         circle(pm, cx + 17.0, cy - 13.0, 9.0, c, 255);
         f.centered(pm, BOLD, 12.0, "1", cx + 17.0, cy - 8.5, ink);
     }
-    if active {
+    if active && halo {
         circle(pm, cx, cy + 26.0, 3.0, c, 255);
     }
 }
@@ -1169,6 +1180,9 @@ fn repeat_icon(f: &mut Fonts, pm: &mut Pixmap, cx: f32, cy: f32, state: &str, on
 /// equaliser, self-advancing progress, a volume overlay when `level` changes, and
 /// finger-sized controls along the bottom.
 fn nowplaying(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, r: [f32; 4], pm: &mut Pixmap, now: Instant) {
+    if crate::np::styled(&ui.theme) && ui.theme.mode != "overhaul" {
+        return crate::np::draw(f, ui, sid, w, r, pm, now);
+    }
     let t = &ui.theme;
     let [x, y, wd, ht] = r;
     let g = np_geom(w, r);
@@ -1306,8 +1320,8 @@ fn nowplaying(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, r: [f32; 4], pm: &m
                     tri(pm, [(cx - 10.0, cy - 17.0), (cx - 10.0, cy + 17.0), (cx + 17.0, cy)], ink);
                 }
             }
-            "shuffle" => shuffle_icon(pm, cx, cy, &w.shuffle, mix(dom, t.text, 0.25), c),
-            "repeat" => repeat_icon(f, pm, cx, cy, &w.repeat, mix(dom, t.text, 0.25), c, t.bg),
+            "shuffle" => shuffle_icon(pm, cx, cy, &w.shuffle, mix(dom, t.text, 0.25), c, true),
+            "repeat" => repeat_icon(f, pm, cx, cy, &w.repeat, mix(dom, t.text, 0.25), c, t.bg, true),
             _ => {}
         }
     }

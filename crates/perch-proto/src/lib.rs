@@ -220,6 +220,14 @@ pub struct Theme {
     /// alarms, always animating). Only the built-in theme of that name sets it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<String>,
+    /// Type family for everything on screen: "manrope", "archivo", "figtree", "vt323", "inter"
+    /// or "" (DejaVu). Glyphs a family lacks fall back to DejaVu.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font: Option<String>,
+    /// How the big screens are laid out: "object", "sleeve", "tiles", "radio", "swiss" or ""
+    /// (the classic card). Now Playing and the agent call screen follow it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<String>,
 }
 
 impl Theme {
@@ -228,7 +236,7 @@ impl Theme {
         macro_rules! take {
             ($($f:ident),*) => { $( if o.$f.is_some() { self.$f = o.$f.clone(); } )* };
         }
-        take!(bg, surface, raised, line, text, dim, faint, accent, ok, warn, err, radius, keepout, skin, name, panel, deco, gauge, alert, display, codes, caps, motion, mode);
+        take!(bg, surface, raised, line, text, dim, faint, accent, ok, warn, err, radius, keepout, skin, name, panel, deco, gauge, alert, display, codes, caps, motion, mode, font, layout);
     }
 }
 
