@@ -234,9 +234,16 @@ def on_input(ev):
                     quiet(False)
                 elif T["state"] == "paused":
                     start(T["left"] / 60.0, is_break=T["break"])
-            elif kind == "tap" and wid == "focus" and T["state"] == "paused":
-                T.update(state="idle")
-                T["break"] = False
+            elif kind == "tap" and wid == "focus":
+                # works without the knob too (also on a screen of your own): start, pause, reset
+                if T["state"] == "idle":
+                    start(T["len"])
+                elif T["state"] == "running" and not T["break"]:
+                    T.update(state="paused", left=remaining())
+                    quiet(False)
+                else:
+                    T.update(state="idle")
+                    T["break"] = False
             elif kind == "tap" and wid == "issue" and L["issues"]:
                 issues_screen()
                 p.show("work/issues")

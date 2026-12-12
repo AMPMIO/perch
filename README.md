@@ -134,10 +134,10 @@ A key under `mix/` is a screen of your own, made of other screens' tiles:
     "title": "Desk",
     "tiles": [
       { "from": "sysmon/main", "widget": "cpu" },
-      { "from": "work/main", "widget": "timer" },
+      { "from": "work/focus", "widget": "focus" },
       { "from": "gaming/main", "widget": "ping" }
     ],
-    "widgets": { "work/main#timer": { "span": [2, 1] } }
+    "widgets": { "work/focus#focus": { "span": [1, 2] } }
   }
 }
 ```
@@ -324,7 +324,8 @@ Thing's mics and Whisper on the Mac, whatever push-to-talk is set to.
 ![Work: a focus timer, a Linear issue, builds and reviews](docs/img/work.png)
 
 One screen for doing one thing (`modules/work`). A focus timer: turn the knob to set it, press to
-start or pause, tap the ring to reset; notifications drop to Important only during a block, then
+start or pause. Tapping the ring works without the knob (start, pause, then reset), so it also
+works on a screen of your own; notifications drop to Important only during a block, then
 a break starts (5 minutes, every fourth 15). Your Linear issue next to it (in progress first):
 tap it for the list, to mark one In Progress or Done, or to open it on the Mac. Under them the
 latest GitHub Actions run of each repo you list (a banner when one breaks) and the pull requests

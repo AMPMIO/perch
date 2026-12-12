@@ -15,7 +15,7 @@
 //! ```json
 //! { "mix/desk": { "title": "Desk", "cols": 3, "rows": 2,
 //!     "tiles": [ { "from": "sysmon/main", "widget": "cpu" },
-//!                { "from": "work/main", "widget": "timer" } ],
+//!                { "from": "work/focus", "widget": "focus" } ],
 //!     "widgets": { "sysmon/main#cpu": { "at": [0, 0] } } } }
 //! ```
 //! Each tile keeps following its module: the hub copies the widget's updates over (its id on
