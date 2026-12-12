@@ -6,6 +6,9 @@ commits that shipped them.
 ## Unreleased
 
 ### Added
+- Now Playing: a visualiser that follows the music. The Mac listens to its own audio output
+  (ScreenCaptureKit, 24 FFT bands, ~20 a second) while Now Playing shows; bars rise behind the
+  controls, the art glow pulses with the bass, and the retro spectrum is real.
 - Themes: each has its own screen change (`motion`: slide, fade, wipe, glitch, none), and Perch
   for Mac has a theme editor with a live preview that saves to `~/.config/perch/themes/`.
 - Bots: a split view (the default): the face on the left, the live conversation on the right

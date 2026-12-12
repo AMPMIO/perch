@@ -11,6 +11,8 @@ Web API (see spotify_api.py) you also get the library browser, repeat-one and vo
   Retro/Modern  switch the player skin (remembered)
   hold Back     say "play <song>", "album <name>", "playlist <name>", "artist <name>",
                 "pause", "next", "shuffle on", ...
+  visualiser    the bars follow what the Mac is playing (visualiser.py; macOS asks once for
+                Screen & System Audio Recording). PERCH_MEDIA_VISUALISER=off turns it off.
 
 Only talks to an app that is already running (checked with pgrep), so it never launches one.
 The first time, macOS asks once for permission (Privacy & Security -> Automation).
@@ -30,6 +32,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "..", "sdk", "python"))
 sys.path.insert(0, HERE)
 from perch_sdk import Perch, w  # noqa: E402
 from spotify_api import Spotify, SpotifyError  # noqa: E402
+from visualiser import Visualiser  # noqa: E402
 
 D = "\x1f"
 APPS = {
@@ -124,6 +127,7 @@ def save_prefs(d):
 
 p = Perch("media")
 sp = Spotify()
+vis = Visualiser(p)
 prefs = load_prefs()
 style = prefs.get("style") or os.environ.get("PERCH_MEDIA_STYLE", "modern")
 host = os.uname().nodename.split(".")[0].replace("-", " ")
@@ -487,4 +491,6 @@ while not p.closed:
     elif cur["track"] is not None:
         cur.update(track=None, state=None, s=None)
         p.patch("now", widget(None))
+    vis.want(bool(cur["s"] and cur["s"]["playing"]) and p.is_visible("now"))
     p._closed.wait(1.0 if p.is_visible("now") else 3.0)
+vis.stop()

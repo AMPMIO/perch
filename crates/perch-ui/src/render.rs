@@ -1030,6 +1030,20 @@ struct NpGeom {
     row: Vec<(&'static str, [f32; 4])>,
 }
 
+/// Band `i` of `n` from a list of levels of any length: the mean of its share (0..1).
+pub fn band(values: &[f32], i: usize, n: usize) -> f32 {
+    if values.is_empty() || n == 0 {
+        return 0.0;
+    }
+    let len = values.len();
+    let a = i * len / n;
+    let z = ((i + 1) * len / n).max(a + 1).min(len);
+    if a >= len {
+        return values[len - 1].clamp(0.0, 1.0);
+    }
+    (values[a..z].iter().sum::<f32>() / (z - a) as f32).clamp(0.0, 1.0)
+}
+
 fn np_geom(w: &Widget, r: [f32; 4]) -> NpGeom {
     let [x, y, wd, ht] = r;
     let pad = 20.0;
@@ -1143,7 +1157,15 @@ fn nowplaying(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, r: [f32; 4], pm: &m
 
     // artwork
     let [ax, ay, art, _] = g.art;
-    let breathe = if playing { 0.75 + 0.25 * (secs * 1.8).sin() } else { 0.35 };
+    // live bands from the Mac (`values`, 0..1 low to high) when the visualiser hears something
+    let live = playing && !w.values.is_empty();
+    let breathe = if live {
+        0.55 + 0.45 * band(&w.values, 0, 6)
+    } else if playing {
+        0.75 + 0.25 * (secs * 1.8).sin()
+    } else {
+        0.35
+    };
     glow(pm, ax, ay, art, art, 20.0, dom, breathe);
     match img {
         Some(i) => image_rrect(pm, &i.pm, ax, ay, art, art, 20.0, 1.0),
@@ -1165,7 +1187,11 @@ fn nowplaying(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, r: [f32; 4], pm: &m
     }
     if playing {
         for i in 0..4 {
-            let h = 4.0 + 12.0 * (secs * (5.0 + i as f32 * 1.7) + i as f32 * 1.3).sin().abs();
+            let h = if live {
+                4.0 + 12.0 * band(&w.values, i, 4)
+            } else {
+                4.0 + 12.0 * (secs * (5.0 + i as f32 * 1.7) + i as f32 * 1.3).sin().abs()
+            };
             fill_rrect(pm, lx + i as f32 * 6.0, ly - h, 4.0, h, 1.5, dom, 255);
         }
     } else if !w.text.is_empty() {
@@ -1195,6 +1221,25 @@ fn nowplaying(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, r: [f32; 4], pm: &m
         let sy = ay + 154.0;
         let s = f.fit(SANS, 18.0, &it.label, lim(sy - 15.0, sy + 5.0));
         f.draw(pm, SANS, 18.0, &s, tx, sy, t.dim);
+    }
+
+    // the visualiser: tall, soft bars rising behind the progress bar and the controls, each with a
+    // bright cap, so the whole lower half moves with the music
+    if live {
+        let top = ay + if w.items.is_empty() { 140.0 } else { 172.0 };
+        let bottom = y + ht - (t.radius + 4.0).max(8.0) * 0.5;
+        let right = g.seek[0] + g.seek[2];
+        let n = w.values.len();
+        let gap = if n > 32 { 3.0 } else { 4.0 };
+        let bw = ((right - tx) - gap * (n as f32 - 1.0)) / n as f32;
+        let tall = bottom - top;
+        for (i, v) in w.values.iter().enumerate() {
+            let v = v.clamp(0.0, 1.0);
+            let h = (v.powf(1.3) * tall).max(3.0);
+            let bx = tx + i as f32 * (bw + gap);
+            rect(pm, bx, bottom - h, bw, h, dom, (26.0 + 44.0 * v) as u8);
+            rect(pm, bx, bottom - h, bw, 3.0, mix(dom, t.text, 0.3), (70.0 + 150.0 * v) as u8);
+        }
     }
 
     // progress

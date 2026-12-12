@@ -405,6 +405,17 @@ voice search use Spotify's Web API, which Spotify only offers through a develope
 Spotify's API has no switch for Smart Shuffle or song radio: Perch shows Smart Shuffle when it's
 on, and the library's "Radio" row asks the desktop app for a station.
 
+**The visualiser** follows whatever the Mac plays. While Now Playing is on screen and music is
+playing, a small helper (`spectrum.swift`, built on first use) listens to the system's audio
+through ScreenCaptureKit, splits it into 24 bands (an FFT, log-spaced from 40 Hz to 16 kHz, with a
+level that adapts over a few seconds so quiet and loud masters both fill the bars) and sends them
+about 20 times a second. Tall soft bars rise behind the controls in the album's colour, the glow
+around the artwork pulses with the bass, and the retro player's spectrum shows the real thing.
+macOS asks once to let perch-hub use **Screen & System Audio Recording** (only the sound is used;
+the picture is 2×2 pixels, once a second, and thrown away). Without it, or with
+`PERCH_MEDIA_VISUALISER=off`, the bars stay animated but don't follow the music.
+`perch-spectrum --file song.mp3` prints the bands for a file, for tuning without a sound.
+
 ### Skins
 
 The retro player can wear a classic Winamp 2.x skin (`.wsz`). Perch ships none (they're other
@@ -599,13 +610,10 @@ frames.
 Next, in this order:
 
 * **Tiles from other screens**: build your own screen from any module's tiles
-* **A visualiser that follows the music**: the Mac captures what's playing and sends real levels
-  (today's bars are animated, not measured)
 * **Overhaul mode** (later): one fully designed, not editable command-centre look for every
   screen, with heavy animation, inspired by 90s anime mecha interfaces (original art and names)
 * **Gaming, part two**: perch-hub on Windows for frame rates (PresentMon), and live game data
   (Counter-Strike 2, Dota 2, League of Legends local APIs)
-* **An Easter egg game** for the knob: Breakout first, then a tube shooter
 
 Later:
 

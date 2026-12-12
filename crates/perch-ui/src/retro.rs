@@ -172,7 +172,10 @@ pub fn draw(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, r: [f32; 4], pm: &mut
     }
     for i in 0..19 {
         let fi = i as f32;
-        let e = if playing {
+        let e = if playing && !w.values.is_empty() {
+            // the real spectrum, when the Mac's visualiser hears something
+            (crate::render::band(&w.values, i, 19) * 22.0) as i32 + 1
+        } else if playing {
             let a = 0.5 + 0.5 * (secs * (4.0 + fi * 0.41) + fi * 1.7).sin();
             let b = 0.6 + 0.4 * (secs * 1.3 + fi * 0.9).sin();
             (a * b * (1.0 - fi / 40.0) * 22.0) as i32 + 1

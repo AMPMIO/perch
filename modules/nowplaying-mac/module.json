@@ -1,8 +1,11 @@
 {
   "name": "media",
   "title": "Now Playing",
-  "description": "Spotify and Apple Music on this Mac: artwork, big transport buttons, shuffle, repeat, your library and voice search. Modern or retro player.",
+  "description": "Spotify and Apple Music on this Mac: artwork, big transport buttons, shuffle, repeat, your library and voice search, and bars that follow the music. Modern or retro player.",
   "script": "nowplaying.py",
   "platform": "macOS",
-  "setup": "Connect Spotify on the Music page for your library, repeat-one and voice search. Apple Music needs no login."
+  "setup": "Connect Spotify on the Music page for your library, repeat-one and voice search. Apple Music needs no login. For the visualiser, macOS asks once to let perch-hub use Screen & System Audio Recording (only the sound is used); set PERCH_MEDIA_VISUALISER to off to skip it.",
+  "env": {
+    "PERCH_MEDIA_VISUALISER": "on"
+  }
 }
