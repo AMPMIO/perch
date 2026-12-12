@@ -631,6 +631,10 @@ pub struct Status {
     /// The device's preferences, as it last reported them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settings: Option<Settings>,
+    /// Questions waiting for an answer, oldest first (ids as the device knows them). A client
+    /// can answer one with a `decision`; the device's copy goes away.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub requests: Vec<Request>,
 }
 
 /// A transcript. `text` empty + `error` set when recognition failed.

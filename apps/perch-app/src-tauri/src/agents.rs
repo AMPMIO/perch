@@ -577,3 +577,54 @@ pub fn cli_install() -> Result<CliState, String> {
     add_zsh_alias()?;
     Ok(cli_state())
 }
+
+/// Who said something last on the Bots screen.
+#[derive(Serialize, Clone, Debug)]
+pub struct Activity {
+    pub name: String,
+    /// "you" or "bot".
+    pub who: String,
+    pub ago_s: u64,
+    pub text: String,
+}
+
+/// The Overview's agent card: recent conversations, and how busy your Herdr sessions are.
+#[derive(Serialize, Clone, Debug, Default)]
+pub struct AgentsNow {
+    pub recent: Vec<Activity>,
+    pub herdr_total: usize,
+    pub herdr_working: usize,
+}
+
+pub fn now() -> AgentsNow {
+    let mut out = AgentsNow::default();
+    let nowts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
+    let state: serde_json::Value = std::fs::read_to_string(paths::config_dir().join("bots-state.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default();
+    if let Some(map) = state.as_object() {
+        for (name, unit) in map {
+            let Some(last) = unit.get("history").and_then(|h| h.as_array()).and_then(|h| h.last()).and_then(|e| e.as_array()) else { continue };
+            let who = last.first().and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let text: String = last.get(1).and_then(|v| v.as_str()).unwrap_or("").chars().take(140).collect();
+            let ts = last.get(2).and_then(|v| v.as_f64()).unwrap_or(0.0);
+            out.recent.push(Activity { name: name.clone(), who, ago_s: (nowts - ts).max(0.0) as u64, text });
+        }
+    }
+    out.recent.sort_by_key(|a| a.ago_s);
+    out.recent.truncate(4);
+    let hc = paths::home().join(".local/bin/herdr-core");
+    if hc.exists() {
+        let mut cmd = Command::new(hc);
+        cmd.args(["ls", "--json"]).stdin(Stdio::null()).stderr(Stdio::null());
+        if let Ok(o) = cmd.output() {
+            if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&o.stdout) {
+                let items = v.get("terminals").and_then(|s| s.as_array()).cloned().unwrap_or_default();
+                out.herdr_total = items.len();
+                out.herdr_working = items.iter().filter(|s| matches!(s.get("status").and_then(|x| x.as_str()), Some("working" | "think" | "running"))).count();
+            }
+        }
+    }
+    out
+}

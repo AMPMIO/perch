@@ -109,46 +109,153 @@ async function pollStatus() {
 }
 setInterval(pollStatus, 4000);
 
-// ------------------------------------------------------------------ overview
-pages.overview = async () => {
-  const { wrap, img } = deviceFrame(0.62);
-  const stats = h('div', { class: 'stats' });
-  main.append(
-    h('h1', {}, 'Your Car Thing'),
-    h('p', { class: 'lede' }, 'This is what the device is showing right now, drawn by the same code that runs on it.'),
-    h('div', { class: 'overview' }, wrap, stats)
-  );
-  const refresh = async () => {
-    try {
-      img.src = await invoke('live', { outline: outline() });
-    } catch (e) {
-      img.removeAttribute('src');
-    }
+// ------------------------------------------------------------------ theme
+// The app wears the same theme as the Car Thing: colours come from the theme itself (theme_get),
+// the stylesheet adds its type and touches (data-font / data-layout / data-theme on <html>).
+let themeName = 'object';
+function hexLum(hex) {
+  const v = parseInt((hex || '#000000').slice(1), 16);
+  return (0.299 * (v >> 16) + 0.587 * ((v >> 8) & 255) + 0.114 * (v & 255)) / 255;
+}
+async function applyTheme(name, accent) {
+  const t = await invoke('theme_get', { name }).catch(() => null);
+  if (!t) return;
+  themeName = t.name || name;
+  const root = document.documentElement;
+  const v = {
+    bg: t.bg, surface: t.surface, raised: t.raised, line: t.line, text: t.text, dim: t.dim, faint: t.faint,
+    accent: accent || t.accent, ok: t.ok, warn: t.warn, err: t.err,
   };
-  const draw = () => {
+  if (themeName === 'secondimpact') v.line = '#ff6a00';
+  for (const [k, c] of Object.entries(v)) if (c) root.style.setProperty('--' + k, c);
+  const r = t.radius ?? 14;
+  root.style.setProperty('--radius', Math.min(r, 20) + 'px');
+  root.style.setProperty('--ctl', (t.layout === 'object' ? 999 : Math.min(r, 12)) + 'px');
+  root.style.setProperty('--ink', hexLum(v.accent) > 0.6 ? '#111' : '#fff');
+  const light = hexLum(t.bg) > 0.55;
+  root.style.setProperty('--side', light ? `color-mix(in srgb, ${t.bg}, ${t.text} 4%)` : `color-mix(in srgb, ${t.bg}, black 18%)`);
+  root.dataset.theme = themeName;
+  root.dataset.font = t.font || '';
+  root.dataset.layout = t.layout || '';
+  root.dataset.light = light ? '1' : '';
+  let tick = document.getElementById('ticker');
+  if (themeName === 'secondimpact') {
+    if (!tick) {
+      const words = 'HUB NOMINAL · 全系統正常 · CAR THING LINKED · 端末接続確立 · SYNC HOLDING · 同期率安定 · ALL CHANNELS OPEN · 回線接続 · WAITING FOR ORDERS · 決議待機 · ';
+      tick = h('div', { id: 'ticker' }, h('span', {}, words.repeat(6)));
+      document.body.append(tick);
+    }
+  } else if (tick) tick.remove();
+}
+(async () => {
+  const st = await invoke('settings').catch(() => null);
+  if (st) applyTheme(st.theme || 'object', st.accent);
+})();
+
+// ------------------------------------------------------------------ overview
+const ago = (s) => (s < 60 ? 'just now' : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} d ago`);
+pages.overview = async () => {
+  const { wrap, img } = deviceFrame(0.55);
+  const [st, scr] = await Promise.all([invoke('settings').catch(() => ({})), invoke('screens').catch(() => [])]);
+  const titleOf = (id) => (scr.find((s) => s.id === id) || {}).title || (id.split('/')[0][0] || '').toUpperCase() + id.split('/')[0].slice(1);
+  const now = new Date();
+  const eyebrow = now.toLocaleDateString('en-GB', { weekday: 'long' }) + ' · ' + now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  const conn = h('span', { class: 'chip' }, h('span', { class: 'dot' }), 'Car Thing');
+  const head = h('div', { class: 'ov-head' },
+    h('div', {}, h('div', { class: 'ov-eyebrow' }, themeName === 'secondimpact' ? eyebrow + '  //  端末状況報告' : eyebrow), h('h1', {}, 'Your Car Thing')),
+    h('div', { class: 'ov-actions' }, conn,
+      h('button', { class: 'chip', onclick: () => go('appearance') }, 'Theme · ' + (themeName === 'secondimpact' ? 'Second Impact' : themeName[0].toUpperCase() + themeName.slice(1))),
+      h('button', { class: 'primary', onclick: () => go('screens') }, 'Arrange screens')));
+  const pager = h('div', { class: 'pager' });
+  const order = (st.order || []).filter((id) => !(scr.find((s) => s.id === id) || {}).hidden);
+  const hidden = scr.filter((s) => s.hidden).length;
+  const drawPager = () => {
+    pager.replaceChildren(...order.map((id) => h('button', { class: last && last.visible === id ? 'on' : '', onclick: () => attempt(() => invoke('show_screen', { id })).then(() => setTimeout(refresh, 400)) }, titleOf(id))),
+      hidden ? h('span', { class: 'muted small' }, `+${hidden} hidden`) : null);
+  };
+
+  // what the Car Thing does on its own
+  const ds = await invoke('device_settings').catch(() => null);
+  const devCard = h('div', { class: 'card ov-card' }, h('h2', {}, 'On the device'));
+  if (ds) {
+    const save = (patch) => attempt(() => invoke('set_device_settings', { settings: Object.assign(ds, patch) }));
+    const val = h('b', {}, (ds.brightness ?? 85) + '%');
+    const br = h('input', { type: 'range', min: 5, max: 100, value: ds.brightness ?? 85 });
+    br.addEventListener('input', () => (val.textContent = br.value + '%'));
+    br.addEventListener('change', () => save({ brightness: +br.value }));
+    const dim = h('select', {}, [1, 2, 5, 10, 30, 0].map((m) => h('option', { value: m }, m ? m + ' min' : 'Never')));
+    dim.value = ds.dim_after_min ?? 5;
+    dim.addEventListener('change', () => save({ dim_after_min: +dim.value }));
+    const row = (label, sub, ctl) => h('div', { class: 'ctlrow' }, h('div', {}, h('div', { class: 'lbl' }, label), h('div', { class: 'sub' }, sub)), ctl);
+    devCard.append(
+      h('div', { class: 'spread' }, h('span', { class: 'lbl' }, 'Brightness'), val), br,
+      row('Follow the room', 'Light sensor sets brightness', sw(ds.auto_brightness, (on) => save({ auto_brightness: on }))),
+      row('Do Not Disturb', 'Alerts wait until you look', sw(ds.dnd, (on) => save({ dnd: on }))),
+      row('Dim after', ds.off_after_min ? `Then off after ${ds.off_after_min} min` : 'Stays on', dim));
+  } else devCard.append(h('p', {}, 'Connect the Car Thing to change its brightness and quiet hours from here.'));
+
+  const waitCard = h('div', { class: 'card ov-card' });
+  const agentCard = h('div', { class: 'card ov-card' });
+  const modCard = h('div', { class: 'card ov-card' });
+  main.append(head,
+    h('div', { class: 'ov-row' }, h('div', {}, wrap, pager), devCard),
+    h('div', { class: 'ov-cards' }, waitCard, agentCard, modCard));
+
+  const drawWaiting = async () => {
+    const reqs = await invoke('waiting').catch(() => []);
+    const head = h('h2', {}, 'Waiting for you', h('span', { class: 'meta' }, reqs.length ? String(reqs.length) : ''));
+    if (!reqs.length) {
+      waitCard.replaceChildren(head, h('p', {}, 'Nothing waiting. When an agent asks for approval it shows up here and on the Car Thing, and you can answer from either.'));
+      return;
+    }
+    const r = reqs[0];
+    const opts = r.options && r.options.length ? r.options : ['Approve', 'Deny'];
+    waitCard.replaceChildren(head,
+      h('div', { class: 'req' },
+        h('div', { class: 'who' }, r.source || 'An agent'),
+        h('div', { class: 'what' }, r.title),
+        r.detail ? h('code', {}, r.detail.length > 140 ? r.detail.slice(0, 140) + '…' : r.detail) : null,
+        h('div', { class: 'row' }, ...opts.map((o, i) => h('button', { class: i === 0 ? 'primary' : '', onclick: async () => { await attempt(() => invoke('answer', { id: r.id, index: i, choice: o }), o + ': sent'); drawWaiting(); } }, o)))),
+      reqs[1] ? h('p', { class: 'small' }, 'Next: ' + (reqs[1].source ? reqs[1].source + ' · ' : '') + reqs[1].title) : null);
+  };
+  const drawAgents = async () => {
+    const a = await invoke('agents_now').catch(() => null);
+    const rows = [];
+    for (const r of (a && a.recent) || []) {
+      rows.push(h('div', { class: 'agent' }, h('div', { class: 'ico' }, r.name.slice(0, 1).toUpperCase()),
+        h('div', {}, h('b', {}, r.name), h('div', { class: 'small muted' }, r.who === 'bot' ? 'replied' : 'you asked')),
+        h('span', { class: 'state' }, ago(r.ago_s))));
+    }
+    if (a && a.herdr_total) {
+      rows.push(h('div', { class: 'agent' }, h('div', { class: 'ico' }, '>'),
+        h('div', {}, h('b', {}, 'Herdr'), h('div', { class: 'small muted' }, `${a.herdr_total} sessions`)),
+        h('span', { class: 'state' }, h('span', { class: 'dot ' + (a.herdr_working ? 'warn' : 'ok') }), a.herdr_working ? `${a.herdr_working} working` : 'all idle')));
+    }
+    agentCard.replaceChildren(h('h2', {}, 'Agents', h('button', { class: 'linkish', onclick: () => go('agents') }, 'All')),
+      ...(rows.length ? rows : [h('p', {}, 'Talk to an agent on the Bots screen and it shows up here.')]));
+  };
+  const drawModules = async () => {
+    const mods = (await invoke('modules').catch(() => [])).filter((m) => m.kind !== 'client');
+    const on = mods.filter((m) => m.enabled && m.running).length;
+    modCard.replaceChildren(h('h2', {}, 'Modules', h('span', { class: 'meta' }, `${on} of ${mods.length} running`)),
+      h('div', { class: 'mods' }, ...mods.map((m) => h('span', { class: 'mod' + (m.enabled && m.running ? '' : ' off'), title: m.description || '' }, h('span', { class: 'dot ' + (m.enabled && m.running ? 'ok' : '') }), m.title || m.name))));
+  };
+  const refresh = async () => {
+    try { img.src = await invoke('live', { outline: outline() }); } catch (e) { img.removeAttribute('src'); }
+  };
+  const status = () => {
     const o = last;
-    stats.innerHTML = '';
-    if (!o) return;
-    stats.append(
-      h('div', { class: 'card' },
-        h('div', { class: 'spread' }, h('h2', {}, 'Hub'), pill(o.connected ? 'running' : 'stopped', o.connected ? 'ok' : 'err')),
-        h('p', {}, o.connected ? `perch-hub ${o.version} · ${o.screens} screens · ${o.sources.join(', ')}` : o.error),
-        h('div', { class: 'row' },
-          h('button', { onclick: () => attempt(() => invoke('hub', { action: 'restart' }), 'Hub restarted') }, 'Restart'),
-          !o.hub.installed && h('button', { class: 'primary', onclick: () => attempt(() => invoke('hub', { action: 'install' }), 'Hub starts at login') }, 'Start at login'))),
-      h('div', { class: 'card' },
-        h('div', { class: 'spread' }, h('h2', {}, 'Car Thing'), pill(o.device ? 'connected' : 'not connected', o.device ? 'ok' : '')),
-        h('p', {}, o.device ? `Showing ${o.visible || '—'}` : 'Plug it in over USB. First time? Open Device setup.'),
-        h('div', { class: 'row' },
-          h('button', { onclick: () => attempt(() => invoke('test_notify'), 'Sent') }, 'Send a test notification'),
-          !o.device && h('button', { onclick: () => go('setup') }, 'Device setup')))
-    );
+    conn.querySelector('.dot').className = 'dot ' + (o && o.device ? 'ok' : o && o.connected ? 'warn' : 'err');
+    conn.lastChild.textContent = o && o.device ? 'Connected · USB' : o && o.connected ? 'Car Thing not connected' : 'Hub not running';
+    drawPager();
   };
   await pollStatus();
-  draw();
+  status();
   refresh();
+  drawWaiting(); drawAgents(); drawModules();
   every(1500, refresh);
-  every(4000, draw);
+  every(3000, () => { status(); drawWaiting(); });
+  every(15000, () => { drawAgents(); drawModules(); });
 };
 
 // ------------------------------------------------------------------ screens (builder)
@@ -1032,13 +1139,14 @@ pages.appearance = async () => {
 
   // themes: one tile each, drawn from what the Car Thing is showing now
   const grid = h('div', { class: 'themes' });
-  let chosen = st.theme || 'perch';
+  let chosen = st.theme || 'object';
   const themes = await invoke('themes').catch(() => []);
   const tiles = themes.map((t) => {
     const img = h('img', { alt: '' });
     const tile = h('div', { class: 'theme-tile' + (t.id === chosen ? ' on' : ''), 'data-id': t.id, onclick: async () => {
       await attempt(() => invoke('set_theme', { name: t.id }), t.title + ' on the Car Thing');
       chosen = t.id;
+      applyTheme(t.id);
       grid.querySelectorAll('.theme-tile').forEach((x) => x.classList.toggle('on', x.dataset.id === chosen));
       sw_.querySelectorAll('.swatch').forEach((s) => s.classList.toggle('on', !s.dataset.c));
     } }, img, h('b', {}, t.title), h('small', {}, t.about));
@@ -1091,7 +1199,7 @@ pages.appearance = async () => {
   };
   editor.append(editorIntro());
 
-  main.append(h('h1', {}, 'Appearance'), h('p', { class: 'lede' }, 'A theme sets the whole look: colours, type, panels, how questions arrive and how screens change. The media player tints itself from the album art in every theme.'),
+  main.append(h('h1', {}, 'Appearance'), h('p', { class: 'lede' }, 'A theme sets the whole look of the Car Thing and of this app: colours, type, panels, how questions arrive and how screens change. Each one lays out Now Playing its own way.'),
     h('div', { class: 'card' }, h('h2', {}, 'Theme'), grid), editor,
     h('div', { class: 'overview' }, wrap,
       h('div', { class: 'stats' },
@@ -1099,11 +1207,88 @@ pages.appearance = async () => {
         h('div', { class: 'card' }, h('h2', {}, 'Knob zone'),
           h('p', {}, 'The knob covers part of the screen’s top-right corner. Perch keeps everything readable out of it. Show the zone in previews:'),
           sw(outline(), (on) => localStorage.setItem('perch.outline', on ? '1' : '0'))))),
-    displayCard);
+    displayCard,
+    chosen === 'secondimpact'
+      ? h('div', { class: 'impact-card' }, h('div', {}, h('b', {}, 'Second Impact is running'), h('p', {}, 'It stays until you stand down. Your theme comes back as it was.')),
+          h('button', { class: 'impact', onclick: endImpact }, 'Stand down', h('small', {}, '解除')))
+      : h('div', { class: 'impact-card' }, h('div', {}, h('b', {}, 'Restricted'), h('p', {}, 'Authorised pilots only. Takes over Perch for Mac and the Car Thing.')),
+          h('button', { class: 'impact', onclick: initiateImpact }, 'Initiate Second Impact', h('small', {}, '発進準備'))));
   const refresh = async () => { try { img.src = await invoke('live', { outline: outline() }); } catch (e) {} };
   refresh();
   every(1500, refresh);
 };
+
+
+// ------------------------------------------------------------------ the easter egg
+// Two tones and a boom, synthesised: no sound files ship with Perch.
+function klaxon() {
+  try {
+    const ac = new (window.AudioContext || window.webkitAudioContext)();
+    const g = ac.createGain();
+    g.gain.value = 0.06;
+    g.connect(ac.destination);
+    const o = ac.createOscillator();
+    o.type = 'square';
+    o.connect(g);
+    for (let i = 0; i < 8; i++) o.frequency.setValueAtTime(i % 2 ? 660 : 880, ac.currentTime + i * 0.16);
+    o.start();
+    o.stop(ac.currentTime + 1.3);
+    const b = ac.createOscillator(), bg = ac.createGain();
+    b.type = 'sine';
+    b.connect(bg);
+    bg.connect(ac.destination);
+    const at = ac.currentTime + 4.5;
+    b.frequency.setValueAtTime(90, at);
+    b.frequency.exponentialRampToValueAtTime(28, at + 0.9);
+    bg.gain.setValueAtTime(0.0001, ac.currentTime);
+    bg.gain.setValueAtTime(0.35, at);
+    bg.gain.exponentialRampToValueAtTime(0.0001, at + 1.1);
+    b.start(at);
+    b.stop(at + 1.2);
+    setTimeout(() => ac.close(), 6500);
+  } catch (e) {}
+}
+
+async function initiateImpact() {
+  if (document.getElementById('impact')) return;
+  const log = h('div', { class: 'log' });
+  const n = h('div', { class: 'n' }, '0.0%');
+  const count = h('div', { class: 'count' });
+  const o = h('div', { id: 'impact' },
+    h('div', { class: 'flash' }), h('div', { class: 'hex' }), h('div', { class: 'tape t1' }), h('div', { class: 'tape t2' }),
+    h('div', { class: 'warn' }, '警告'),
+    h('div', { class: 'title' }, h('div', { class: 'jp' }, '第二衝撃'), h('div', { class: 'en' }, 'SECOND', h('br'), 'IMPACT')),
+    count, log, h('div', { class: 'sync' }, n, h('div', { class: 'l' }, '同期率 // SYNC')),
+    h('div', { class: 'launch' }, '発進'), h('div', { class: 'white' }));
+  document.body.append(o);
+  klaxon();
+  // the Car Thing starts its own launch sequence as soon as the theme lands
+  invoke('second_impact', { on: true }).catch((e) => toast(e, true));
+  const lines = [['EMERGENCY OVERRIDE', '緊急'], ['PILOT LINK', 'OK'], ['SYNC START', '同期開始'], ['ALL SYSTEMS TO CONSOLE', '全系統切替'],
+    ['CAR THING', 'SIGNAL ACQUIRED'], ['SAFETY LOCKS', 'RELEASED'], ['LAUNCH', '発進']];
+  lines.forEach(([a, b], i) => setTimeout(() => log.append(h('div', {}, a + '   ', h('b', {}, b))), 500 + i * 520));
+  ['3', '2', '1', ''].forEach((k, i) => setTimeout(() => (count.textContent = k), 2100 + i * 700));
+  const t0 = performance.now() + 2400;
+  const tick = setInterval(() => {
+    const e = (performance.now() - t0) / 2000;
+    if (e < 0) return;
+    n.textContent = (100 * (1 - Math.pow(1 - Math.min(e, 1), 3))).toFixed(1) + '%';
+    if (e >= 1) clearInterval(tick);
+  }, 40);
+  setTimeout(() => applyTheme('secondimpact'), 5400);
+  setTimeout(() => {
+    o.classList.add('out');
+    setTimeout(() => { o.remove(); go('overview'); }, 700);
+  }, 6400);
+}
+
+async function endImpact() {
+  const name = await attempt(() => invoke('second_impact', { on: false }), 'Standing down');
+  if (!name) return;
+  const st = await invoke('settings').catch(() => ({}));
+  await applyTheme(name, st.accent);
+  go('appearance');
+}
 
 // ------------------------------------------------------------------ deck
 const DECK_ACTIONS = [

@@ -6,6 +6,25 @@ commits that shipped them.
 ## Unreleased
 
 ### Added
+- Themes redesigned in Pen and rebuilt for the Car Thing and Perch for Mac: **Object** (the
+  default), **Sleeve**, **Daylight**, **Nightfall**, **Phosphor** and **Swiss**. Each has its own
+  type family and its own Now Playing: a progress ring around the knob (Object), the cover flush
+  with a full-width control strip (Sleeve), soft tiles (Daylight, Nightfall), a CRT field radio
+  with a dithered picture and the knob as a dial (Phosphor), a Swiss poster on a six-column grid.
+  Every control is at least 64 px.
+- Perch for Mac wears the Car Thing's theme: its colours, type and touches (scan lines on
+  Phosphor, hairline rules on Sleeve and Swiss, raised cards on Object).
+- A new Overview: the live Car Thing with a strip to switch screens, brightness, Do Not Disturb
+  and dimming, the question waiting for you (answer it from the Mac), recent agent conversations
+  and Herdr's busy sessions, and which modules are running. The hub lists waiting questions in
+  its status and accepts an answer from Perch for Mac.
+- **Second Impact**, hidden: Overhaul under a new name, started from the bottom of the Appearance
+  page. A launch sequence plays on the Mac and the Car Thing together (alarm, title card,
+  countdown, sync rate, launch, white flash, a synthesised klaxon and boom), and Stand down puts
+  your theme back.
+- Fonts bundled under the SIL Open Font License, rebuilt by `scripts/fonts.py`: Manrope, Archivo,
+  Archivo Narrow, Figtree, Inter Tight, VT323, Oswald, IBM Plex Mono, JetBrains Mono and a Japanese
+  cut of Shippori Mincho B1. Glyphs a family lacks fall back to DejaVu, then Japanese.
 - Bots: Herdr sessions (every Claude Code and Codex session, by its Herdr title; what you say
   is typed in, the answer read off its screen), Grok Bot through its Mac app (Accessibility) or
   through Slack, and agents on other machines that work there (their own home folder, the usual
@@ -15,6 +34,9 @@ commits that shipped them.
 - Deck page: drag a button onto another to swap them, or onto an empty spot to move it.
 
 ### Changed
+- Perch, Hexfield, Relay, Paper and High contrast are retired; their names map to Object, and
+  `overhaul` to `secondimpact`, so existing configs keep working. Theme files gain `font` and
+  `layout`.
 - The Grok CLI is called Grok Build on the Bots screen and Agents page, so it isn't mistaken
   for Grok Bot.
 - Classic skins fill more of the screen: the window grows until something you read or tap would

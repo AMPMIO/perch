@@ -66,6 +66,8 @@ struct Pending {
     src: u64,
     orig: String,
     req: Request,
+    /// Arrival order, so lists of what's waiting read oldest first.
+    seq: u64,
 }
 
 pub struct Hub {
@@ -452,6 +454,11 @@ impl Hub {
                     theme: Some(self.cfg.theme.clone()),
                     accessibility: Some(crate::keys::trusted(false)),
                     settings: self.device_settings.clone(),
+                    requests: {
+                        let mut v: Vec<(u64, Request)> = self.pending.values().map(|p| (p.seq, p.req.clone())).collect();
+                        v.sort_by_key(|(seq, _)| *seq);
+                        v.into_iter().map(|(_, r)| r).collect()
+                    },
                 };
                 self.reply(src, Msg::Status(st));
             }
@@ -539,8 +546,16 @@ impl Hub {
                     r.source = name.clone();
                 }
                 r.id = dev_id.clone();
-                self.pending.insert(dev_id, Pending { src, orig, req: r.clone() });
+                self.pending.insert(dev_id, Pending { src, orig, req: r.clone(), seq: self.seq });
                 self.to_device(Msg::Request(r));
+            }
+            // answered from Perch for Mac: the asker hears it, and the device lets it go
+            Msg::Decision(d) if kind == "client" => {
+                if let Some(p) = self.pending.remove(&d.id) {
+                    self.to_device(Msg::Cancel { id: d.id.clone() });
+                    let via = if d.via.is_empty() { "mac".to_string() } else { d.via.clone() };
+                    self.reply(p.src, Msg::Decision(Decision { id: p.orig, via, ..d }));
+                }
             }
             Msg::Cancel { id } => {
                 let found = self.pending.iter().find(|(_, p)| p.src == src && p.orig == id).map(|(k, _)| k.clone());

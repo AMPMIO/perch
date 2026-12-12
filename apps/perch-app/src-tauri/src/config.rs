@@ -93,7 +93,29 @@ pub fn set_theme(name: &str) -> Result<(), String> {
     let t = table(&mut doc, "theme");
     t["name"] = value(name);
     t.remove("accent");
+    t.remove("before_impact");
     write(&doc)
+}
+
+/// Start or end Second Impact. Starting remembers the theme you had (`before_impact` in
+/// `[theme]`); ending puts it back. Returns the theme now in use.
+pub fn second_impact(on: bool) -> Result<String, String> {
+    let mut doc = read();
+    let t = table(&mut doc, "theme");
+    let cur = t.get("name").and_then(Item::as_str).unwrap_or("object").to_string();
+    let next = if on {
+        if perch_proto::themes::current_id(&cur) != "secondimpact" {
+            t["before_impact"] = value(cur.as_str());
+        }
+        "secondimpact".to_string()
+    } else {
+        let back = t.get("before_impact").and_then(Item::as_str).filter(|s| !s.is_empty()).unwrap_or("object").to_string();
+        t.remove("before_impact");
+        back
+    };
+    t["name"] = value(next.as_str());
+    write(&doc)?;
+    Ok(next)
 }
 
 #[derive(Serialize, Clone, Debug)]

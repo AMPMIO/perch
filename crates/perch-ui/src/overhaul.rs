@@ -13,12 +13,12 @@ use tiny_skia::Pixmap;
 use crate::draw::*;
 use crate::render::{hazard_off, HEADER_H};
 use crate::state::Ui;
-use crate::text::{Fonts, CONDENSED, MONO};
+use crate::text::{Fonts, CONDENSED, MINCHO, MONO};
 use crate::theme::Rgb;
 use crate::{ease_out, H, W};
 
-/// How long the boot sequence runs, in seconds.
-pub const BOOT: f32 = 2.8;
+/// How long the launch sequence runs, in seconds (Perch for Mac plays its own for as long).
+pub const BOOT: f32 = 6.2;
 /// The ticker strip under the content.
 const FOOT_Y: f32 = 467.0;
 
@@ -282,8 +282,9 @@ fn hexagon(cx: f32, cy: f32, r: f32, turn: f32) -> Vec<(f32, f32)> {
         .collect()
 }
 
-/// The boot sequence, drawn over everything while it runs: a system log typing in, the emblem
-/// assembling, a sync bar filling, ONLINE, then a wipe onto the screen underneath.
+/// The launch sequence, drawn over everything while it runs. It plays when Second Impact is
+/// started, in step with the one Perch for Mac plays: alarm, title card, countdown and a sync
+/// rate filling, the launch word, a white flash, then a wipe onto the screen underneath.
 pub fn boot(f: &mut Fonts, ui: &Ui, pm: &mut Pixmap, now: Instant) {
     let t = &ui.theme;
     let Some(at) = ui.boot_at else { return };
@@ -292,99 +293,97 @@ pub fn boot(f: &mut Fonts, ui: &Ui, pm: &mut Pixmap, now: Instant) {
         return;
     }
     let (w, h) = (W as f32, H as f32);
-    let reveal = ((k - 2.45) / 0.35).clamp(0.0, 1.0);
+    let reveal = ((k - 5.6) / 0.5).clamp(0.0, 1.0);
     let x0 = ease_out(reveal) * w;
-    rect(pm, x0, 0.0, w - x0, h, t.bg, 255);
+    let clip = (x0 as i32, 0, W as i32, H as i32);
+    // the whole frame shakes as it launches
+    let (sx, sy) = if (4.45..4.95).contains(&k) { ((k * 70.0).sin() * 6.0, (k * 53.0).cos() * 5.0) } else { (0.0, 0.0) };
+    rect(pm, x0, 0.0, w - x0, h, [0, 0, 0], 255);
     if reveal > 0.0 {
         rect(pm, x0 - 2.0, 0.0, 3.0, h, t.accent, 255);
         rect(pm, x0 + 4.0, 0.0, 1.0, h, t.ok, 160);
     }
-    let clip = (x0 as i32, 0, W as i32, H as i32);
-    let text = |f: &mut Fonts, pm: &mut Pixmap, font: usize, px: f32, s: &str, x: f32, y: f32, c: Rgb| {
-        f.draw_ex(pm, font, px, s, x, y, c, 255, clip);
+    let at = |f: &mut Fonts, pm: &mut Pixmap, font: usize, px: f32, s: &str, x: f32, y: f32, c: Rgb, a: u8| {
+        f.draw_ex(pm, font, px, s, x + sx, y + sy, c, a, clip);
+    };
+    let mid = |f: &mut Fonts, pm: &mut Pixmap, font: usize, px: f32, s: &str, y: f32, c: Rgb, a: u8| {
+        let sw = f.width(font, px, s);
+        f.draw_ex(pm, font, px, s, (w - sw) / 2.0 + sx, y + sy, c, a, clip);
     };
 
-    text(f, pm, MONO, 12.0, "PERCH // COMMAND INTERFACE", 24.0, 34.0, t.accent);
-    text(f, pm, MONO, 10.0, "BOOT SEQUENCE  REV 7  //  ORIGINAL SYSTEM", 24.0, 52.0, t.faint);
+    // 1. alarm: the screen pulses red, 警告 fills it, then sinks back
+    if k < 1.25 && ((k * 5.0) as i32) % 2 == 0 {
+        rect(pm, x0, 0.0, w - x0, h, t.err, 190);
+    }
+    let warn_a = if k < 1.3 { (k / 0.3).clamp(0.0, 1.0) } else { (1.0 - (k - 1.3) / 0.5).clamp(0.12, 1.0) };
+    if k < 4.4 {
+        mid(f, pm, MINCHO, 210.0, "警告", 330.0, if k < 1.25 { [0, 0, 0] } else { t.err }, (warn_a * 255.0) as u8);
+    }
+    // hazard tape top and bottom
+    if k > 0.2 {
+        let o = (k * 90.0) % 22.0;
+        hazard_off(pm, x0, 16.0 + sy, w - x0, 26.0, t.warn, [0, 0, 0], o);
+        hazard_off(pm, x0, h - 42.0 + sy, w - x0, 26.0, t.warn, [0, 0, 0], 22.0 - o);
+    }
 
-    // the log
-    let screens = ui.screens.values().filter(|s| !s.hidden).count();
-    let lines: [(&str, String, Rgb); 8] = [
-        ("POWER BUS", "OK".into(), t.ok),
-        ("DISPLAY 800X480", "OK".into(), t.ok),
-        ("HUB LINK", if ui.hub { "OK".into() } else { "WAIT".into() }, if ui.hub { t.ok } else { t.warn }),
-        ("SCREENS", format!("{screens} UP"), t.ok),
-        ("AGENT CHANNELS", "OPEN".into(), t.ok),
-        ("PATTERN CHECK", "CLEAR".into(), t.ok),
-        ("SYNC RATIO", "99.8%".into(), t.dim),
-        ("COMMAND INTERFACE", "READY".into(), t.accent),
-    ];
-    for (i, (name, val, c)) in lines.iter().enumerate() {
-        let start = 0.25 + i as f32 * 0.17;
+    // 2. the title card, a turning emblem, the countdown
+    let launch = k > 4.45;
+    let dimmed = if launch { 60 } else { 255 };
+    if k > 1.3 {
+        let g = ease_out(((k - 1.3) / 0.4).clamp(0.0, 1.0));
+        at(f, pm, MINCHO, 26.0, "第二衝撃", 34.0, 92.0, t.accent, (g * dimmed as f32) as u8);
+        at(f, pm, MINCHO, 62.0, "SECOND", 30.0, 156.0, t.text, (g * dimmed as f32) as u8);
+        at(f, pm, MINCHO, 62.0, "IMPACT", 30.0, 216.0, t.text, (g * dimmed as f32) as u8);
+        let (cx, cy) = (610.0 + sx, 236.0 + sy);
+        for (n, (r, turn)) in [(96.0, k * 30.0), (70.0, -k * 55.0), (44.0, k * 90.0)].into_iter().enumerate() {
+            if let Some(p) = polyline(&hexagon(cx, cy, r * g, turn)) {
+                stroke(pm, &p, if n == 2 { t.ok } else { t.accent }, if launch { 50 } else { 170 }, 1.5, false);
+            }
+        }
+    }
+    if (2.0..4.1).contains(&k) {
+        let n = 3 - ((k - 2.0) / 0.7) as i32;
+        let s = n.max(1).to_string();
+        let sw = f.width(CONDENSED, 150.0, &s);
+        at(f, pm, CONDENSED, 150.0, &s, 610.0 - sw / 2.0, 290.0, t.err, 255);
+    }
+
+    // 3. the log and the sync rate
+    let lines = ["EMERGENCY OVERRIDE  緊急", "PILOT LINK  OK", "SYNC START  同期開始", "ALL SYSTEMS TO CONSOLE  全系統切替", "SAFETY LOCKS  RELEASED", "LAUNCH  発進"];
+    for (i, l) in lines.iter().enumerate() {
+        let start = 1.6 + i as f32 * 0.42;
         if k < start {
             break;
         }
-        let y = 92.0 + i as f32 * 22.0;
-        let typed = (((k - start) / 0.12).clamp(0.0, 1.0) * 26.0) as usize;
-        let dots = format!("{name} {}", ".".repeat(26usize.saturating_sub(name.len())));
-        let shown: String = dots.chars().take(typed.max(1)).collect();
-        text(f, pm, MONO, 13.0, &shown, 24.0, y, t.text);
-        if k > start + 0.14 {
-            text(f, pm, MONO, 13.0, val, 260.0, y, *c);
-        }
+        let typed = (((k - start) / 0.2).clamp(0.0, 1.0) * l.chars().count() as f32) as usize;
+        let shown: String = l.chars().take(typed.max(1)).collect();
+        at(f, pm, MONO, 12.0, &shown, 34.0, 268.0 + i as f32 * 20.0, if i == 5 { t.ok } else { t.dim }, dimmed);
+    }
+    if k > 2.4 {
+        let p = 1.0 - (1.0 - ((k - 2.4) / 2.0).clamp(0.0, 1.0)).powi(3);
+        let pct = format!("{:.1}%", p * 100.0);
+        let pw = f.width(CONDENSED, 56.0, &pct);
+        at(f, pm, CONDENSED, 56.0, &pct, w - 40.0 - pw, 400.0, t.ok, dimmed);
+        let lw = f.width(MINCHO, 13.0, "同期率 // SYNC");
+        at(f, pm, MINCHO, 13.0, "同期率 // SYNC", w - 40.0 - lw, 420.0, t.ok, dimmed);
     }
 
-    // the emblem: hexagons growing and turning
-    let (cx, cy) = (540.0, 236.0);
-    let g = ease_out(k / 0.9);
-    for (n, (r, turn, a)) in [(118.0, 0.0, 255u8), (92.0, -k * 40.0, 200), (66.0, k * 70.0, 160), (40.0, -k * 120.0, 255)].into_iter().enumerate() {
-        let pts = hexagon(cx, cy, r * g, turn);
-        if x0 > cx - 130.0 {
-            break;
+    // 4. launch
+    if launch && k < 5.6 {
+        let g = ease_out(((k - 4.45) / 0.35).clamp(0.0, 1.0));
+        let size = 260.0 - 90.0 * g;
+        for (d, a) in [(10.0, 40u8), (5.0, 70)] {
+            for (dx, dy) in [(-d, 0.0), (d, 0.0), (0.0, -d), (0.0, d)] {
+                let sw = f.width(MINCHO, size, "発進");
+                f.draw_ex(pm, MINCHO, size, "発進", (w - sw) / 2.0 + dx + sx, 300.0 + dy + sy, t.accent, a, clip);
+            }
         }
-        if let Some(p) = polyline(&pts) {
-            let c = if n == 3 { t.ok } else { t.accent };
-            stroke(pm, &p, c, a, if n == 0 { 3.0 } else { 1.5 }, false);
-        }
+        mid(f, pm, MINCHO, size, "発進", 300.0, [255, 255, 255], (g * 255.0) as u8);
     }
-    if k > 0.6 {
-        let s = "PERCH";
-        let sw = f.width(CONDENSED, 34.0, s);
-        text(f, pm, CONDENSED, 34.0, s, cx - sw / 2.0, cy + 12.0, t.text);
-    }
-
-    // the sync bar
-    let p = ((k - 0.4) / 1.7).clamp(0.0, 1.0);
-    let (bx, by, bw, bh) = (24.0, 400.0, 660.0, 16.0);
-    let n = 30;
-    let seg = bw / n as f32;
-    for i in 0..n {
-        let on = (i as f32) < p * n as f32;
-        let sx = bx + i as f32 * seg;
-        if sx + seg - 3.0 > x0 {
-            rect(pm, sx.max(x0), by, (seg - 3.0).min(sx + seg - 3.0 - x0), bh, if on { if i > 25 { t.ok } else { t.accent } } else { t.raised }, 255);
-        }
-    }
-    text(f, pm, MONO, 11.0, "SYNCHRONISING WITH HUB", 24.0, 392.0, t.dim);
-    let pct = format!("{:>3}%", (p * 100.0) as u32);
-    let pw = f.width(CONDENSED, 40.0, &pct);
-    text(f, pm, CONDENSED, 40.0, &pct, bx + bw - pw, 390.0, t.text);
-
-    // ONLINE
-    if k > 2.1 {
-        let on = blink(k, 0.12, 0.6) || k > 2.35;
-        let band = 26.0;
-        let o = (k * 80.0) % 22.0;
-        if x0 < w {
-            hazard_off(pm, x0, 150.0, w - x0, band, t.warn, t.bg, o);
-            hazard_off(pm, x0, 320.0, w - x0, band, t.warn, t.bg, 22.0 - o);
-            rect(pm, x0, 150.0 + band, w - x0, 320.0 - 150.0 - band, t.bg, 235);
-        }
-        if on {
-            let s = "ONLINE";
-            let sw = f.width(CONDENSED, 120.0, s);
-            text(f, pm, CONDENSED, 120.0, s, (w - sw) / 2.0, 290.0, t.ok);
-        }
+    // 5. white out
+    if (5.15..5.9).contains(&k) {
+        let a = if k < 5.3 { (k - 5.15) / 0.15 } else { 1.0 - (k - 5.3) / 0.6 };
+        rect(pm, x0, 0.0, w - x0, h, [255, 255, 255], (a.clamp(0.0, 1.0) * 255.0) as u8);
     }
 }
 

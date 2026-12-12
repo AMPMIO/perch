@@ -74,6 +74,30 @@ fn overview() -> Overview {
     }
 }
 
+/// Recent conversations on the Bots screen and how busy Herdr is, for the Overview.
+#[tauri::command(async)]
+fn agents_now() -> agents::AgentsNow {
+    agents::now()
+}
+
+/// Show a screen on the Car Thing now.
+#[tauri::command(async)]
+fn show_screen(id: String) -> Result<(), String> {
+    hubapi::post(&[perch_proto::Msg::ScreenShow { id }])
+}
+
+/// Questions from agents that are waiting for an answer, oldest first.
+#[tauri::command(async)]
+fn waiting() -> Result<Vec<perch_proto::Request>, String> {
+    Ok(hubapi::snapshot(false)?.status.requests)
+}
+
+/// Answer one from the Mac; the asker hears it and the Car Thing lets it go.
+#[tauri::command(async)]
+fn answer(id: String, index: usize, choice: String) -> Result<(), String> {
+    hubapi::post(&[perch_proto::Msg::Decision(perch_proto::Decision { id, choice, index, via: "mac".into(), text: String::new() })])
+}
+
 #[derive(Serialize)]
 struct ScreenRow {
     id: String,
@@ -400,6 +424,12 @@ fn themes() -> Vec<config::ThemeRow> {
 #[tauri::command]
 fn set_theme(name: String) -> Result<(), String> {
     config::set_theme(&name)
+}
+
+/// The easter egg: start (or end) Second Impact on the Car Thing.
+#[tauri::command]
+fn second_impact(on: bool) -> Result<String, String> {
+    config::second_impact(on)
 }
 
 /// A theme in full (a built-in or one of yours), for the editor.
@@ -774,6 +804,10 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             overview,
+            waiting,
+            answer,
+            agents_now,
+            show_screen,
             screens,
             preview,
             edit_layout,
@@ -783,6 +817,7 @@ pub fn run() {
             set_accent,
             themes,
             set_theme,
+            second_impact,
             new_mix,
             tile_sources,
             connections,
