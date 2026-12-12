@@ -38,6 +38,10 @@ pub struct ScreenOverride {
     pub rows: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// Shown in the pager or not, whatever its module says (true hides a module's screen,
+    /// false shows one its module keeps hidden). Its module keeps running either way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hidden: Option<bool>,
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub widgets: HashMap<String, WidgetOverride>,
     /// Only on `mix/` screens: the tiles, in order.
@@ -188,6 +192,9 @@ pub fn apply_screen(o: &ScreenOverride, s: &Screen) -> Screen {
     if let Some(t) = &o.title {
         out.title = t.clone();
     }
+    if let Some(h) = o.hidden {
+        out.hidden = h;
+    }
     out.widgets.retain(|w| !o.widgets.get(&w.id).is_some_and(|wo| wo.hidden));
     for w in &mut out.widgets {
         if let Some(wo) = o.widgets.get(&w.id) {
@@ -290,5 +297,16 @@ mod tests {
         assert_eq!(mp.widgets[0]["label"], "Processor");
         let none = Patch { screen: "sysmon/main".into(), title: None, widgets: vec![other] };
         assert!(mix_patch("mix/my-desk", &mix, &none, &all).is_none());
+    }
+
+    #[test]
+    fn a_screen_can_be_hidden_or_shown_whatever_its_module_says() {
+        let s = Screen { id: "gaming/main".into(), widgets: vec![w("cpu", "gauge")], ..Default::default() };
+        let hide = ScreenOverride { hidden: Some(true), ..Default::default() };
+        assert!(apply_screen(&hide, &s).hidden);
+        let data = Screen { hidden: true, ..s.clone() };
+        let show = ScreenOverride { hidden: Some(false), ..Default::default() };
+        assert!(!apply_screen(&show, &data).hidden);
+        assert!(apply_screen(&ScreenOverride::default(), &data).hidden);
     }
 }

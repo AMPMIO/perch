@@ -6,6 +6,15 @@ commits that shipped them.
 ## Unreleased
 
 ### Added
+- Screens page: a switch on every screen shows or hides it on the Car Thing (its module keeps
+  running), including screens a module keeps hidden. Stored as `hidden` in `layouts.json`.
+- Deck page: drag a button onto another to swap them, or onto an empty spot to move it.
+
+### Changed
+- Skins moved to the Music page; the Appearance page no longer has a skins box.
+
+### Fixed
+- Skins with dots in their name (like the original `base-2.91.wsz`) couldn't be used or removed.
 - **Overhaul mode**: a built-in, not editable command-centre look. Boot sequence, tabbed
   header with status cells and a crawling ruler, a scan over the hex field, live marks and
   CAUTION / DANGER flags on every panel, a ticker along the bottom, the player as a signal

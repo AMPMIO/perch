@@ -77,6 +77,14 @@ fn screen(snap: &Snapshot, ov: &Overrides, id: &str) -> Result<Screen, String> {
     snap.status.screens.iter().find(|s| s.id == id).cloned().ok_or_else(|| format!("no screen {id}"))
 }
 
+/// Show or hide a screen in the pager. Matching what its module says clears the override.
+pub fn set_shown(snap: &Snapshot, ov: &mut Overrides, id: &str, shown: bool) -> Result<(), String> {
+    let raw = screen(snap, ov, id)?;
+    let o = ov.entry(id.to_string()).or_default();
+    o.hidden = if shown == !raw.hidden { None } else { Some(!shown) };
+    Ok(())
+}
+
 /// Every screen of your own, composed (empty ones too: the builder shows them).
 pub fn mixes(snap: &Snapshot, ov: &Overrides) -> Vec<Screen> {
     let mut ids: Vec<&String> = ov.keys().filter(|k| overrides::is_mix(k)).collect();

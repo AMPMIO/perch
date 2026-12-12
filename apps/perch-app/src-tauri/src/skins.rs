@@ -62,8 +62,11 @@ pub fn list() -> Vec<SkinRow> {
         .collect()
 }
 
+/// A skin's name from a file name or a name: only a ".wsz" ending comes off, so dots in the
+/// name stay ("base-2.91" is not "base-2").
 fn safe_name(name: &str) -> String {
-    let stem = Path::new(name).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+    let base = Path::new(name).file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+    let stem = if base.to_ascii_lowercase().ends_with(".wsz") { base[..base.len() - 4].to_string() } else { base };
     let clean: String = stem.chars().map(|c| if c.is_alphanumeric() || " ._-".contains(c) { c } else { '_' }).collect();
     let clean = clean.trim().trim_matches('.').to_string();
     if clean.is_empty() { "skin".into() } else { clean.chars().take(60).collect() }
@@ -153,4 +156,18 @@ pub fn preview(renderer: &mut perch_ui::Renderer, snap: &Snapshot, name: &str) -
     let so: &mut ScreenOverride = ov.entry(id.clone()).or_default();
     so.widgets.entry(wid).or_insert_with(WidgetOverride::default).style = Some("retro".into());
     builder::render_png(renderer, &snap, &ov, &id, false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::safe_name;
+
+    #[test]
+    fn names_with_dots_keep_them() {
+        assert_eq!(safe_name("base-2.91.wsz"), "base-2.91");
+        assert_eq!(safe_name("base-2.91"), "base-2.91");
+        assert_eq!(safe_name("/Users/x/Downloads/Base 2.91.WSZ"), "Base 2.91");
+        assert_eq!(safe_name("../../etc/passwd"), "passwd");
+        assert_eq!(safe_name(""), "skin");
+    }
 }

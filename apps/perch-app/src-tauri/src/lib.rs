@@ -79,7 +79,10 @@ struct ScreenRow {
     id: String,
     title: String,
     owner: String,
+    /// Kept out of the pager (by you, or by its module).
     hidden: bool,
+    /// Its module keeps it hidden unless you show it (data for something else, like standby).
+    module_hidden: bool,
     customised: bool,
 }
 
@@ -91,20 +94,41 @@ fn screens(state: State<'_, AppState>) -> Result<Vec<ScreenRow>, String> {
         .status
         .screens
         .iter()
-        .map(|s| ScreenRow {
-            id: s.id.clone(),
-            title: if s.title.is_empty() { s.id.clone() } else { s.title.clone() },
-            owner: s.id.split('/').next().unwrap_or("").to_string(),
-            hidden: s.hidden,
-            customised: ov.contains_key(&s.id),
+        .map(|s| {
+            let o = ov.get(&s.id);
+            ScreenRow {
+                id: s.id.clone(),
+                title: o.and_then(|o| o.title.clone()).unwrap_or_else(|| if s.title.is_empty() { s.id.clone() } else { s.title.clone() }),
+                owner: s.id.split('/').next().unwrap_or("").to_string(),
+                hidden: o.and_then(|o| o.hidden).unwrap_or(s.hidden),
+                module_hidden: s.hidden,
+                customised: o.is_some_and(|o| o.cols.is_some() || o.rows.is_some() || !o.widgets.is_empty()),
+            }
         })
         .collect();
     for s in builder::mixes(&snap, &ov) {
-        rows.push(ScreenRow { title: if s.title.is_empty() { s.id.clone() } else { s.title.clone() }, owner: "mix".into(), hidden: false, customised: false, id: s.id });
+        let o = ov.get(&s.id);
+        rows.push(ScreenRow {
+            title: o.and_then(|o| o.title.clone()).unwrap_or_else(|| if s.title.is_empty() { s.id.clone() } else { s.title.clone() }),
+            owner: "mix".into(),
+            hidden: o.and_then(|o| o.hidden).unwrap_or(false),
+            module_hidden: false,
+            customised: false,
+            id: s.id,
+        });
     }
     let order = &snap.status.order;
     rows.sort_by_key(|r| (r.hidden, order.iter().position(|o| *o == r.id).unwrap_or(usize::MAX)));
     Ok(rows)
+}
+
+/// Show or hide a screen on the Car Thing (in the pager); its module keeps running.
+#[tauri::command(async)]
+fn set_screen_shown(state: State<'_, AppState>, id: String, shown: bool) -> Result<(), String> {
+    let snap = snapshot(&state, Duration::from_millis(1500))?;
+    let mut ov = builder::load_overrides();
+    builder::set_shown(&snap, &mut ov, &id, shown)?;
+    builder::save_overrides(&ov)
 }
 
 /// A new screen of your own, empty; returns its id.
@@ -716,6 +740,7 @@ pub fn run() {
             set_theme,
             new_mix,
             tile_sources,
+            set_screen_shown,
             theme_get,
             theme_save,
             theme_preview_custom,

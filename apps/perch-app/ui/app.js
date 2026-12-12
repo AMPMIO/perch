@@ -158,7 +158,7 @@ pages.screens = async () => {
   const right = h('div', {});
   main.append(
     h('h1', {}, 'Screens'),
-    h('p', { class: 'lede' }, 'Drag a tile onto an empty spot to move it, or onto another tile to swap the two. Drag its corner to resize. Hide the tiles you don’t want and add them back from the list under the preview. New screen makes one of your own from any screens’ tiles. Changes reach the Car Thing within two seconds.'),
+    h('p', { class: 'lede' }, 'Everything the Car Thing can show. The switch on a screen shows or hides it on the Car Thing; its module keeps running (to stop a module altogether, turn it off on the Modules page). Pick a screen to arrange it: drag a tile to move or swap it, drag its corner to resize, hide tiles and add them back from the list under the preview. + New screen makes one of your own from any screens’ tiles. Changes reach the Car Thing within two seconds.'),
     h('div', { class: 'builder' }, listEl, right)
   );
   try {
@@ -186,9 +186,19 @@ pages.screens = async () => {
     closed();
     listEl.append(make);
     for (const s of B.list) {
-      listEl.append(h('a', { class: s.id === B.id ? 'on' : '', onclick: () => pick(s.id) },
-        h('span', { class: 't' }, s.title),
-        h('span', { class: 'o' }, s.owner === 'mix' ? 'your screen' : s.id, s.hidden ? ' · hidden' : '', s.customised ? ' · customised' : '')));
+      const toggle = sw(!s.hidden, async (on) => {
+        await attempt(() => invoke('set_screen_shown', { id: s.id, shown: on }), on ? `${s.title} shows on the Car Thing` : `${s.title} hidden; its module keeps running`);
+        s.hidden = !on;
+        drawList();
+      });
+      toggle.classList.add('mini');
+      toggle.title = s.hidden ? 'Hidden: show it on the Car Thing' : 'On the Car Thing: hide it';
+      toggle.addEventListener('click', (e) => e.stopPropagation());
+      const what = s.owner === 'mix' ? 'your screen' : s.module_hidden && !s.hidden ? `${s.id} · shown by you` : s.id;
+      listEl.append(h('a', { class: (s.id === B.id ? 'on' : '') + (s.hidden ? ' off' : ''), onclick: () => pick(s.id) },
+        h('span', { class: 'txt' }, h('span', { class: 't' }, s.title),
+          h('span', { class: 'o' }, what, s.hidden ? (s.module_hidden ? ' · hidden (feeds another screen)' : ' · hidden') : '', s.customised ? ' · customised' : '')),
+        toggle));
     }
   };
   if (!B.id || !B.list.some((s) => s.id === B.id)) B.id = (B.list.find((s) => !s.hidden) || B.list[0] || {}).id;
@@ -612,7 +622,7 @@ pages.buttons = async () => {
 
 // ------------------------------------------------------------------ modules
 pages.modules = async () => {
-  main.append(h('h1', {}, 'Modules'), h('p', { class: 'lede' }, 'Each module puts one or more screens on the Car Thing. Switch them on or off, check they’re running, and see what they need. Agents, bots and Claude are on the Agents page.'));
+  main.append(h('h1', {}, 'Modules'), h('p', { class: 'lede' }, 'Modules are the programs behind Perch: they gather data, answer taps and send notifications, and most put a screen or two on the Car Thing. Switching one off stops it and takes its screens away. To keep one running but not see its screen, hide the screen on the Screens page instead. Agents, bots and Claude are on the Agents page.'));
   let grid = h('div', { class: 'grid2' });
   main.append(grid);
   let shown = '';
@@ -620,14 +630,14 @@ pages.modules = async () => {
     const [mods, st, screens] = await Promise.all([invoke('modules'), invoke('settings'), invoke('screens').catch(() => [])]);
     const list = mods.filter((m) => m.group !== 'agents');
     // redraw only when something changed, and swap the whole grid at once (no half-drawn page)
-    const key = JSON.stringify([list, st.sysmon, screens.map((s) => [s.id, s.title])]);
+    const key = JSON.stringify([list, st.sysmon, screens.map((s) => [s.id, s.title, s.hidden])]);
     if (key === shown) return;
     shown = key;
     const next = h('div', { class: 'grid2' });
     const chips = (owner) => {
       const ss = screens.filter((s) => s.owner === owner);
       return ss.length ? h('div', { class: 'row', style: { marginTop: '10px' } }, h('span', { class: 'small muted' }, ss.length > 1 ? 'Screens' : 'Screen'),
-        ss.map((s) => h('button', { class: 'link', title: 'Edit its layout', onclick: () => { B.id = s.id; go('screens'); } }, s.title))) : null;
+        ss.map((s) => h('button', { class: 'link', title: s.hidden ? 'Hidden on the Car Thing: show it or edit it on the Screens page' : 'Show, hide or arrange it on the Screens page', onclick: () => { B.id = s.id; go('screens'); } }, s.title + (s.hidden ? ' (hidden)' : '')))) : null;
     };
     const logOf = (name) => {
       const pre = h('pre', { class: 'log', style: { display: 'none' } });
@@ -788,9 +798,15 @@ pages.music = async () => {
         h('p', {}, 'Perch controls the Music app on this Mac: now playing, shuffle, repeat one/all, your playlists and voice search in your library. macOS asks once for permission (Privacy & Security → Automation → perch-hub).')));
   };
   await draw();
+  const skins = h('section', { id: 'skins' });
+  main.append(skins);
+  await skinsSection(skins);
+  if (pages._scrollTo) { skins.scrollIntoView(); pages._scrollTo = null; }
 };
 
 pages.accounts = (...a) => pages.music(...a);
+// Skins live on the Music page now
+pages.skins = (...a) => { pages._scrollTo = 'skins'; return pages.music(...a); };
 
 // ------------------------------------------------------------------ voice
 pages.voice = async () => {
@@ -1020,8 +1036,7 @@ pages.appearance = async () => {
         h('div', { class: 'card' }, h('h2', {}, 'Accent'), h('p', {}, 'Use the theme’s own, or pick one to override it.'), sw_),
         h('div', { class: 'card' }, h('h2', {}, 'Knob zone'),
           h('p', {}, 'The knob covers part of the screen’s top-right corner. Perch keeps everything readable out of it. Show the zone in previews:'),
-          sw(outline(), (on) => localStorage.setItem('perch.outline', on ? '1' : '0'))),
-        h('div', { class: 'card' }, h('h2', {}, 'Retro skins'), h('p', {}, 'Use a classic .wsz skin for the retro player.'), h('button', { onclick: () => go('skins') }, 'Skins…')))),
+          sw(outline(), (on) => localStorage.setItem('perch.outline', on ? '1' : '0'))))),
     displayCard);
   const refresh = async () => { try { img.src = await invoke('live', { outline: outline() }); } catch (e) {} };
   refresh();
@@ -1046,11 +1061,11 @@ const DECK_COLORS = ['', '#ffa838', '#ee5858', '#48de8e', '#5ac8fa', '#7c9cff', 
 
 pages.deck = async () => {
   main.append(h('h1', {}, 'Deck'), h('p', { class: 'lede' },
-    'A screen of programmable buttons. Tap one on the Car Thing, or turn the knob to pick one and press. Pages for Photoshop, Lightroom, Figma, VS Code, Xcode, Zoom, browsers, Logic, Final Cut and Blender come up by themselves while that app is in front.'));
+    'A screen of programmable buttons. Tap one on the Car Thing, or turn the knob to pick one and press. Click a button here to change it; drag it onto another to swap the two, or onto an empty spot to move it to the end. Pages for Photoshop, Lightroom, Figma, VS Code, Xcode, Zoom, browsers, Logic, Final Cut and Blender come up by themselves while that app is in front.'));
   const body = h('div', { class: 'voice', style: { maxWidth: '980px' } });
   main.append(body);
   let deck = await invoke('deck_get');
-  let pi = 0, bi = null;
+  let pi = 0, bi = null, dragged = false;
   const save = (msg) => attempt(() => invoke('deck_set', { deck }), msg || 'Saved to the Car Thing').then(() => { deck.saved = true; draw(); });
   const draw = () => {
     const pg = deck.page[Math.min(pi, deck.page.length - 1)];
@@ -1072,13 +1087,60 @@ pages.deck = async () => {
     // the grid, as the Car Thing lays it out
     const n = deck.cols * deck.rows;
     const grid = h('div', { class: 'deck-grid', style: { gridTemplateColumns: `repeat(${deck.cols}, 1fr)` } });
+    const cells = [];
+    // drag a button: onto another to swap, onto an empty spot to move it to the end
+    const startDrag = (ev, i, el) => {
+      if (ev.button !== 0) return;
+      const x0 = ev.clientX, y0 = ev.clientY, r = el.getBoundingClientRect();
+      let ghost = null, over = null;
+      const move = (e) => {
+        if (!ghost && Math.hypot(e.clientX - x0, e.clientY - y0) < 6) return;
+        if (!ghost) {
+          ghost = el.cloneNode(true);
+          ghost.classList.add('deck-ghost');
+          Object.assign(ghost.style, { width: r.width + 'px', height: r.height + 'px' });
+          document.body.append(ghost);
+          el.classList.add('dragging');
+        }
+        Object.assign(ghost.style, { left: e.clientX - (x0 - r.left) + 'px', top: e.clientY - (y0 - r.top) + 'px' });
+        const hit = document.elementFromPoint(e.clientX, e.clientY);
+        over = hit && hit.closest('.deck-btn');
+        cells.forEach((c) => c.classList.toggle('drop', c === over && c !== el));
+      };
+      const up = () => {
+        window.removeEventListener('pointermove', move);
+        if (!ghost) return;
+        ghost.remove();
+        el.classList.remove('dragging');
+        cells.forEach((c) => c.classList.remove('drop'));
+        dragged = true;
+        setTimeout(() => { dragged = false; }, 0);
+        if (!over || over === el || !cells.includes(over)) return;
+        let j = +over.dataset.i;
+        if (j < pg.button.length) {
+          [pg.button[i], pg.button[j]] = [pg.button[j], pg.button[i]];
+        } else {
+          const [m] = pg.button.splice(i, 1);
+          pg.button.push(m);
+          j = pg.button.length - 1;
+        }
+        bi = j;
+        save('Moved');
+      };
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up, { once: true });
+    };
     for (let i = 0; i < n; i++) {
       const b = pg.button[i];
       const col = (b && b.color) || 'var(--accent)';
-      grid.append(b
-        ? h('div', { class: 'deck-btn' + (bi === i ? ' sel' : ''), style: { background: `color-mix(in srgb, ${col} 22%, var(--surface))` }, onclick: () => { bi = i; draw(); } },
+      const el = b
+        ? h('div', { class: 'deck-btn' + (bi === i ? ' sel' : ''), style: { background: `color-mix(in srgb, ${col} 22%, var(--surface))` }, onclick: () => { if (dragged) return; bi = i; draw(); } },
           h('div', { class: 'g' }, b.glyph || (b.label || '').slice(0, 2).toUpperCase()), h('div', { class: 'l' }, b.label))
-        : h('div', { class: 'deck-btn empty' + (bi === i ? ' sel' : ''), onclick: () => { pg.button.push({ label: 'New', glyph: '', color: '', action: 'keys', value: '' }); bi = pg.button.length - 1; draw(); } }, '+'));
+        : h('div', { class: 'deck-btn empty' + (bi === i ? ' sel' : ''), onclick: () => { if (dragged) return; pg.button.push({ label: 'New', glyph: '', color: '', action: 'keys', value: '' }); bi = pg.button.length - 1; draw(); } }, '+');
+      el.dataset.i = String(i);
+      if (b) el.addEventListener('pointerdown', (ev) => startDrag(ev, i, el));
+      cells.push(el);
+      grid.append(el);
     }
     next.append(h('div', { class: 'card' }, grid,
       h('div', { class: 'row', style: { marginTop: '10px' } },
@@ -1256,7 +1318,7 @@ let dropHandler = null;
 ['tauri://drag-drop', 'tauri://drag-enter', 'tauri://drag-leave'].forEach((ev) =>
   T.event.listen(ev, (e) => dropHandler && dropHandler(ev, e.payload)));
 
-pages.skins = async () => {
+async function skinsSection(root) {
   const drop = h('div', { class: 'card drop' },
     h('h2', {}, 'Drop .wsz skins here'),
     h('p', {}, 'Classic Winamp 2.x skins work. They are other people’s artwork, so Perch doesn’t ship any; the Winamp Skin Museum has tens of thousands.'),
@@ -1276,7 +1338,7 @@ pages.skins = async () => {
         return h('span', {}, input, h('button', { onclick: () => input.click() }, 'Choose files…'));
       })()));
   const grid = h('div', { class: 'grid2', style: { marginTop: '14px', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))' } });
-  main.append(h('h1', {}, 'Skins'), h('p', { class: 'lede' }, 'The retro player can wear a classic skin. The window stays left of the knob, with big touch buttons underneath.'), drop, grid);
+  root.append(h('h2', { class: 'section' }, 'Retro player skins'), h('p', { class: 'lede' }, 'The retro player can wear a classic Winamp 2.x skin (.wsz). The window stays left of the knob, with big touch buttons underneath.'), drop, grid);
   dropHandler = async (ev, p) => {
     if (ev === 'tauri://drag-enter') drop.classList.add('hot');
     else if (ev === 'tauri://drag-leave') drop.classList.remove('hot');
@@ -1302,7 +1364,7 @@ pages.skins = async () => {
     for (const s of list) grid.append(card(s.name, s.name, s.active, s.error || `${s.sheets} sprite sheets`));
   };
   await draw();
-};
+}
 
 // ------------------------------------------------------------------ device setup
 pages.setup = async () => {

@@ -50,7 +50,8 @@ you arrange things without touching a file:
 
 * **Device setup**: finds the Car Thing over adb, makes a verified backup, installs Perch as the
   boot screen (or restores the stock UI), and starts the hub at login
-* **Screens**: a drag-and-drop builder over a pixel-exact preview (the same renderer the device
+* **Screens**: show or hide each screen with a switch, and a drag-and-drop builder over a
+  pixel-exact preview (the same renderer the device
   runs): move tiles (drop one on another to swap them), resize, hide and rename them, add hidden
   ones back from the tile list, change the grid, pick the pager order. **New screen** makes one of
   your own from any screens' tiles (CPU next to your focus timer and ping, say). The player and the
@@ -60,10 +61,10 @@ you arrange things without touching a file:
 * **Agents**: the agent CLIs on this Mac (Claude Code, Hermes, Grok, Gemini CLI, Codex): sign in or
   install them in Terminal with one click, choose which get a face on the Bots screen, connect
   Claude's questions and permission prompts, Herdr, and install the `perch` command
-* **Music**: connect Spotify; **Voice**: push-to-talk, where your words go, speech recognition;
-  **Notifications**: hub-wide switches, do not disturb, the Notification Center; **Appearance**:
-  theme, accent colour, brightness and idle behaviour; **Skins**: classic `.wsz` skins for the
-  retro player
+* **Music**: connect Spotify, and classic `.wsz` skins for the retro player; **Voice**:
+  push-to-talk, where your words go, speech recognition; **Notifications**: hub-wide switches, do
+  not disturb, the Notification Center; **Appearance**: theme, accent colour, brightness and idle
+  behaviour
 * A live view of what the Car Thing is showing, and a menu-bar icon
 
 ```sh
@@ -123,7 +124,8 @@ so changes appear on the device within a couple of seconds:
 }
 ```
 
-Per screen: `cols`, `rows`, `title`. Per widget: `at`, `span`, `hidden`, `style` (e.g. `"retro"`), `label`.
+Per screen: `cols`, `rows`, `title`, `hidden` (true keeps it off the Car Thing while its module
+keeps running; false shows one its module hides). Per widget: `at`, `span`, `hidden`, `style` (e.g. `"retro"`), `label`.
 This is the file the Mac app's screen builder edits.
 
 A key under `mix/` is a screen of your own, made of other screens' tiles:
@@ -444,7 +446,7 @@ the picture is 2×2 pixels, once a second, and thrown away). Without it, or with
 
 The retro player can wear a classic Winamp 2.x skin (`.wsz`). Perch ships none (they're other
 people's artwork; the [Winamp Skin Museum](https://skins.webamp.org) has plenty). Drop one onto the
-Mac app's Skins page, or put it in `~/.config/perch/skins/` and set it in `hub.toml`:
+Mac app's Music page, or put it in `~/.config/perch/skins/` and set it in `hub.toml`:
 
 ```toml
 [skin]
