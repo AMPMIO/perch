@@ -755,16 +755,18 @@ fn widget(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, r: [f32; 4], pm: &mut P
         "clock" => clock_w(f, ui, w, r, pm, now),
         "image" => image_w(f, ui, w, r, pm),
         "video" => video_w(f, ui, w, r, pm, now, false),
+        "bot" if crate::overhaul::on(ui) => crate::overhaul::bot(f, ui, w, r, pm, now),
         "bot" => crate::bot::draw(f, ui, w, r, pm, now),
         "button" => button(f, ui, sid, w, r, pm, now),
         "menu" => menu(f, ui, sid, w, r, pm),
         "nowplaying" if w.style == "retro" && crate::skin::active(ui) => crate::skin::draw(f, ui, sid, w, r, pm, now),
         "nowplaying" if w.style == "retro" => crate::retro::draw(f, ui, sid, w, r, pm, now),
+        "nowplaying" if crate::overhaul::on(ui) => crate::overhaul::player(f, ui, sid, w, r, pm, now),
         "nowplaying" => nowplaying(f, ui, sid, w, r, pm, now),
         _ => stat(f, ui, w, r, pm),
     }
     if crate::overhaul::on(ui) && !matches!(w.kind.as_str(), "nowplaying" | "image" | "menu" | "bot" | "button" | "video") {
-        crate::overhaul::marks(f, ui, &w.id, r, pm, now);
+        crate::overhaul::marks(f, ui, w, r, pm, now);
     }
 }
 
@@ -1043,14 +1045,14 @@ fn video_w(f: &mut Fonts, ui: &Ui, w: &Widget, r: [f32; 4], pm: &mut Pixmap, now
 // ---------------------------------------------------------------- media card
 
 /// Geometry of the modern media card, shared by drawing and hit-testing so they never drift.
-struct NpGeom {
-    art: [f32; 4],
+pub(crate) struct NpGeom {
+    pub(crate) art: [f32; 4],
     /// Pill buttons under the artwork ("library", "style").
-    under: Vec<(&'static str, [f32; 4])>,
-    tx: f32,
-    seek: [f32; 4],
+    pub(crate) under: Vec<(&'static str, [f32; 4])>,
+    pub(crate) tx: f32,
+    pub(crate) seek: [f32; 4],
     /// Transport row: shuffle?, prev, toggle, next, repeat?
-    row: Vec<(&'static str, [f32; 4])>,
+    pub(crate) row: Vec<(&'static str, [f32; 4])>,
 }
 
 /// Band `i` of `n` from a list of levels of any length: the mean of its share (0..1).
@@ -1067,7 +1069,7 @@ pub fn band(values: &[f32], i: usize, n: usize) -> f32 {
     (values[a..z].iter().sum::<f32>() / (z - a) as f32).clamp(0.0, 1.0)
 }
 
-fn np_geom(w: &Widget, r: [f32; 4]) -> NpGeom {
+pub(crate) fn np_geom(w: &Widget, r: [f32; 4]) -> NpGeom {
     let [x, y, wd, ht] = r;
     let pad = 20.0;
     let has = |c: &str| w.controls.iter().any(|x| x == c);

@@ -205,14 +205,32 @@ pub fn footer(f: &mut Fonts, ui: &Ui, pm: &mut Pixmap, now: Instant) {
 }
 
 /// Live marks on a widget's panel: an activity light, a unit code, and a scan line crossing it.
-pub fn marks(f: &mut Fonts, ui: &Ui, id: &str, r: [f32; 4], pm: &mut Pixmap, now: Instant) {
+pub fn marks(f: &mut Fonts, ui: &Ui, wg: &perch_proto::Widget, r: [f32; 4], pm: &mut Pixmap, now: Instant) {
     let t = &ui.theme;
     let s = secs(ui, now);
     let [x, y, w, h] = r;
     if w < 90.0 || h < 60.0 {
         return;
     }
-    let hsh = hash(id);
+    let hsh = hash(&wg.id);
+    // running hot: a flag in the corner (gauges and bars by their value, bars by the highest)
+    let hot = match wg.kind.as_str() {
+        "gauge" | "bar" => wg.value.map(|v| v / wg.max.unwrap_or(1.0).max(1e-6)),
+        "bars" => wg.values.iter().cloned().reduce(f32::max),
+        _ => None,
+    };
+    if let Some(v) = hot {
+        let flag = if v >= 0.9 { Some(("DANGER", t.err)) } else if v >= 0.75 { Some(("CAUTION", t.warn)) } else { None };
+        if let Some((word, c)) = flag {
+            // bottom left, after the unit code: the widget's own words stay clear
+            let fw = f.width(MONO, 9.0, word) + 10.0;
+            let fx = x + 8.0 + f.width(MONO, 8.0, "UNIT-00") + 8.0;
+            if blink(s, 0.7, 0.7) || word == "CAUTION" {
+                rect(pm, fx, y + h - 16.0, fw, 13.0, c, 255);
+                f.draw(pm, MONO, 9.0, word, fx + 5.0, y + h - 6.0, t.bg);
+            }
+        }
+    }
     let period = 0.6 + (hsh % 10) as f32 * 0.1;
     let lx = (x + w - 14.0).min(t.right_limit(y + 6.0, y + 14.0) - 10.0);
     if lx > x + w * 0.5 && blink(s + (hsh % 7) as f32 * 0.13, period, 0.55) {
@@ -366,6 +384,388 @@ pub fn boot(f: &mut Fonts, ui: &Ui, pm: &mut Pixmap, now: Instant) {
             let s = "ONLINE";
             let sw = f.width(CONDENSED, 120.0, s);
             text(f, pm, CONDENSED, 120.0, s, (w - sw) / 2.0, 290.0, t.ok);
+        }
+    }
+}
+
+/// A chamfered panel outline (corners cut at 45°), filled.
+fn chamfer(pm: &mut Pixmap, x: f32, y: f32, w: f32, h: f32, cut: f32, fill_c: Rgb, fa: u8, edge: Rgb, ea: u8, width: f32) {
+    let pts = [(x + cut, y), (x + w - cut, y), (x + w, y + cut), (x + w, y + h - cut), (x + w - cut, y + h), (x + cut, y + h), (x, y + h - cut), (x, y + cut), (x + cut, y)];
+    if let Some(p) = polyline(&pts) {
+        fill(pm, &p, fill_c, fa);
+        stroke(pm, &p, edge, ea, width, false);
+    }
+}
+
+fn bot_status(state: &str) -> &'static str {
+    match state {
+        "listening" => "RECEIVING",
+        "thinking" => "PROCESSING",
+        "talking" => "TRANSMITTING",
+        "error" => "NO LINK",
+        "starting" => "WAKING",
+        _ => "STANDING BY",
+    }
+}
+
+/// The Bots screen as a consensus console: up to three units side by side (the one you're
+/// talking to lit, its state animated), and the conversation as a comms log under them.
+pub fn bot(f: &mut Fonts, ui: &Ui, w: &perch_proto::Widget, r: [f32; 4], pm: &mut Pixmap, now: Instant) {
+    let t = &ui.theme;
+    let s = secs(ui, now);
+    let [x, y, wd, ht] = r;
+    let state = w.state.as_str();
+    let n = w.items.len();
+    let sel = w.sel.unwrap_or(0) as usize;
+    // which units are on the console: all of up to three, else the one picked and its neighbours
+    let shown: Vec<usize> = if n == 0 {
+        vec![usize::MAX]
+    } else if n <= 3 {
+        (0..n).collect()
+    } else {
+        vec![(sel + n - 1) % n, sel % n, (sel + 1) % n]
+    };
+    let (py, ph) = (y + 6.0, 150.0);
+    let right = t.right_limit(py, py + ph).min(x + wd) - 8.0;
+    let gap = 10.0;
+    let k = shown.len() as f32;
+    let pw = ((right - x - 8.0) - gap * (k - 1.0)) / k;
+    for (slot, &i) in shown.iter().enumerate() {
+        let px = x + 8.0 + slot as f32 * (pw + gap);
+        let picked = n == 0 || i == sel % n.max(1);
+        let item = w.items.get(i);
+        let tone = item.and_then(|it| crate::theme::parse_hex(&it.tone)).unwrap_or(t.accent);
+        let name = if picked && !w.label.is_empty() { w.label.clone() } else { item.map(|it| it.label.clone()).unwrap_or_else(|| "UNIT".into()) };
+        let pulse = 0.5 + 0.5 * (s * 2.4).sin();
+        if picked {
+            chamfer(pm, px, py, pw, ph, 14.0, crate::theme::mix(t.surface, t.accent, 0.10 + 0.08 * pulse), 255, t.accent, 255, 2.0);
+        } else {
+            chamfer(pm, px, py, pw, ph, 14.0, t.surface, 255, t.line, 255, 1.0);
+        }
+        f.draw(pm, MONO, 9.0, &format!("UNIT-{:02}", if n == 0 { 1 } else { i + 1 }), px + 14.0, py + 18.0, t.faint);
+        rect(pm, px + pw - 22.0, py + 10.0, 10.0, 10.0, tone, 255);
+        let nm = f.fit(CONDENSED, 32.0, &name.to_uppercase(), pw - 28.0);
+        f.draw(pm, CONDENSED, 32.0, &nm, px + 14.0, py + 54.0, if picked { t.text } else { t.dim });
+        if let Some(it) = item.filter(|it| !it.sub.is_empty()) {
+            let sub = f.fit(MONO, 10.0, &it.sub.to_uppercase(), pw - 28.0);
+            f.draw(pm, MONO, 10.0, &sub, px + 14.0, py + 72.0, t.faint);
+        }
+        let (word, wc) = if !picked {
+            ("STANDBY", t.faint)
+        } else {
+            let c = match state {
+                "error" => t.err,
+                "" | "idle" => t.ok,
+                _ => t.accent,
+            };
+            (bot_status(state), c)
+        };
+        let on = !picked || !matches!(state, "listening" | "error") || blink(s, 0.6, 0.65);
+        if on {
+            f.draw(pm, CONDENSED, 24.0, word, px + 14.0, py + 104.0, wc);
+        }
+        // the lit unit's activity strip
+        let (sx, sy, sw, sh) = (px + 14.0, py + 116.0, pw - 28.0, ph - 126.0);
+        rect(pm, sx, sy, sw, sh, t.bg, 255);
+        if picked {
+            match state {
+                "listening" => {
+                    let bars = 18;
+                    let bw = sw / bars as f32;
+                    for b in 0..bars {
+                        let v = 0.2 + 0.8 * ((s * 7.0 + b as f32 * 1.7).sin() * (s * 3.1 + b as f32 * 0.6).cos()).abs();
+                        let hh = v * (sh - 2.0);
+                        rect(pm, sx + b as f32 * bw + 1.0, sy + sh - 1.0 - hh, bw - 2.0, hh, t.ok, 255);
+                    }
+                }
+                "thinking" | "starting" => {
+                    let cols = (sw / 22.0) as usize;
+                    for c in 0..cols {
+                        let row = ((s * 6.0) as usize + c * 3) % 9;
+                        let code = format!("{:02X}", hash(&format!("{c}{row}")) & 0xff);
+                        f.draw(pm, MONO, 9.0, &code, sx + 2.0 + c as f32 * 22.0, sy + sh - 3.0, if (c + row) % 4 == 0 { t.accent } else { t.faint });
+                    }
+                }
+                "talking" => {
+                    let pts: Vec<(f32, f32)> = (0..=40)
+                        .map(|i| {
+                            let p = i as f32 * 0.5 - s * 9.0;
+                            (sx + sw * i as f32 / 40.0, sy + sh / 2.0 + (sh / 2.0 - 2.0) * (p.sin() * (s * 5.0 + i as f32 * 0.3).sin()))
+                        })
+                        .collect();
+                    if let Some(p) = polyline(&pts) {
+                        stroke(pm, &p, t.accent, 255, 1.5, false);
+                    }
+                }
+                "error" => hazard_off(pm, sx, sy, sw, sh, t.err, t.bg, (s * 30.0) % 22.0),
+                _ => {
+                    let kx = sx + ((s / 2.5).fract()) * sw;
+                    rect(pm, sx, sy + sh / 2.0, sw, 1.0, t.ok, 90);
+                    rect(pm, kx, sy + 1.0, 2.0, sh - 2.0, t.ok, 200);
+                }
+            }
+        }
+    }
+
+    // the comms log
+    let (lx, ly) = (x + 8.0, py + ph + 12.0);
+    let (lw, lh) = (x + wd - 8.0 - lx, y + ht - 26.0 - ly);
+    rect(pm, lx, ly, lw, lh, t.bg, 255);
+    rect(pm, lx, ly, lw, 1.0, t.line, 255);
+    rect(pm, lx, ly + lh - 1.0, lw, 1.0, t.line, 255);
+    let me = if w.label.is_empty() { "UNIT".to_string() } else { w.label.to_uppercase() };
+    f.draw(pm, MONO, 10.0, &format!("COMMS LOG // {me}"), lx + 8.0, ly + 14.0, t.dim);
+    let mut entries: Vec<(String, String, Rgb)> = w
+        .lines
+        .iter()
+        .map(|l| match l.label.as_str() {
+            "you" => ("YOU".to_string(), l.sub.clone(), t.dim),
+            "tool" => ("TOOL".to_string(), l.sub.clone(), t.faint),
+            _ => (me.clone(), l.sub.clone(), t.text),
+        })
+        .collect();
+    let reply = w.text.trim();
+    if !reply.is_empty() && entries.last().map_or(true, |e| e.1.trim() != reply) {
+        entries.push((me.clone(), reply.to_string(), t.text));
+    }
+    if entries.is_empty() && !w.sub.is_empty() {
+        entries.push(("YOU".into(), w.sub.trim_start_matches("You: ").to_string(), t.dim));
+    }
+    let tx = lx + 70.0;
+    let maxw = lx + lw - 10.0 - tx;
+    let mut rows: Vec<(Option<(String, Rgb)>, String, Rgb)> = Vec::new();
+    for (who, text, c) in entries {
+        for (k, line) in f.wrap(MONO, 13.0, &text, maxw).into_iter().enumerate() {
+            rows.push((if k == 0 { Some((who.clone(), c)) } else { None }, line, c));
+        }
+    }
+    let fit = ((lh - 30.0) / 18.0).floor().max(1.0) as usize;
+    let start = rows.len().saturating_sub(fit);
+    let mut yy = ly + 36.0;
+    if rows.is_empty() {
+        if blink(s, 1.2, 0.7) {
+            f.draw(pm, MONO, 13.0, "HOLD BACK TO TRANSMIT_", lx + 10.0, yy, t.dim);
+        }
+    }
+    for (who, line, c) in &rows[start..] {
+        if let Some((name, nc)) = who {
+            let tag = f.fit(MONO, 11.0, name, 60.0);
+            f.draw(pm, MONO, 11.0, &tag, lx + 10.0, yy, if *nc == t.text { t.accent } else { *nc });
+        }
+        f.draw(pm, MONO, 13.0, line, tx, yy, *c);
+        yy += 18.0;
+    }
+    if state == "talking" && blink(s, 0.5, 0.5) {
+        if let Some((_, last, _)) = rows.last() {
+            let lw = f.width(MONO, 13.0, last);
+            rect(pm, tx + lw + 3.0, yy - 18.0 - 10.0, 7.0, 12.0, t.accent, 255);
+        }
+    }
+    f.draw(pm, MONO, 9.0, "KNOB  SELECT UNIT   //   HOLD BACK  TRANSMIT   //   PRESS  FULL LOG", lx, y + ht - 9.0, t.faint);
+}
+
+fn fmt_t(s: f32) -> String {
+    let s = s.max(0.0) as u32;
+    format!("{:02}:{:02}", s / 60, s % 60)
+}
+
+/// Now Playing as a signal console: the cover under a crosshair and a sweeping scan, the track in
+/// tall caps, the visualiser as a scope with caution and danger zones, a segmented timeline with
+/// time codes, and angular controls. Same places as the normal player, so taps land the same.
+pub fn player(f: &mut Fonts, ui: &Ui, sid: &str, w: &perch_proto::Widget, r: [f32; 4], pm: &mut Pixmap, now: Instant) {
+    let t = &ui.theme;
+    let s = secs(ui, now);
+    let [x, y, wd, ht] = r;
+    let g = crate::render::np_geom(w, r);
+    let playing = w.playing == Some(true);
+    let has = !w.text.is_empty();
+    crate::render::panel(pm, t, x, y, wd, ht);
+
+    // the cover
+    let [ax, ay, art, _] = g.art;
+    match ui.images.get(&w.image) {
+        Some(i) => image_rrect(pm, &i.pm, ax, ay, art, art, 0.0, 1.0),
+        None => {
+            rect(pm, ax, ay, art, art, t.raised, 255);
+            f.centered(pm, CONDENSED, 30.0, "NO IMAGE", ax + art / 2.0, ay + art / 2.0 + 10.0, t.faint);
+        }
+    }
+    rect(pm, ax, ay + art / 2.0, art, 1.0, t.accent, 80);
+    rect(pm, ax + art / 2.0, ay, 1.0, art, t.accent, 80);
+    stroke_rrect(pm, ax + art / 2.0 - 18.0, ay + art / 2.0 - 18.0, 36.0, 36.0, 0.0, t.accent, 120, 1.0);
+    if playing {
+        let k = (s / 3.2).fract();
+        rect(pm, ax, ay + k * (art - 2.0), art, 2.0, t.ok, 150);
+    }
+    for (bx, by, bw, bh) in [(ax - 4.0, ay - 4.0, 24.0, 3.0), (ax - 4.0, ay - 4.0, 3.0, 24.0), (ax + art - 20.0, ay - 4.0, 24.0, 3.0), (ax + art + 1.0, ay - 4.0, 3.0, 24.0), (ax - 4.0, ay + art + 1.0, 24.0, 3.0), (ax - 4.0, ay + art - 20.0, 3.0, 24.0), (ax + art - 20.0, ay + art + 1.0, 24.0, 3.0), (ax + art + 1.0, ay + art - 20.0, 3.0, 24.0)] {
+        rect(pm, bx, by, bw, bh, t.accent, 255);
+    }
+    rect(pm, ax, ay, art, 17.0, t.bg, 210);
+    let src = w.label.split('·').next().unwrap_or("").trim().to_uppercase();
+    let src = if src.is_empty() { "NONE".to_string() } else { src };
+    f.draw(pm, MONO, 9.0, &format!("SIGNAL SOURCE // {src}"), ax + 6.0, ay + 12.0, t.dim);
+
+    // words
+    let tx = g.tx;
+    let edge = x + wd - 20.0;
+    let lim = |yy0: f32, yy1: f32| t.right_limit(yy0, yy1).min(edge) - tx;
+    let ly = ay + 16.0;
+    let (word, wc) = if !has { ("IDLE", t.faint) } else if playing { ("LIVE", t.ok) } else { ("HOLD", t.warn) };
+    let cw = cell(f, pm, tx, ly - 12.0, word, !playing || blink(s, 1.0, 0.7), wc, t.bg, wc);
+    let label = f.fit(MONO, 10.0, &w.label.to_uppercase(), lim(ly - 12.0, ly) - cw - 12.0);
+    f.draw(pm, MONO, 10.0, &label, tx + cw + 8.0, ly, t.dim);
+    let title = if has { w.text.to_uppercase() } else { "NO SIGNAL".into() };
+    let (tsize, ty) = (44.0, ay + 66.0);
+    let tw = lim(ty - 36.0, ty + 6.0);
+    let tlen = f.width(CONDENSED, tsize, &title);
+    let clip = (tx as i32, (ty - 44.0) as i32, (tx + tw) as i32, (ty + 10.0) as i32);
+    if tlen > tw && playing {
+        let span = tlen + 60.0;
+        let off = ((s - 2.0).max(0.0) * 40.0) % span;
+        f.draw_ex(pm, CONDENSED, tsize, &title, tx - off, ty, t.text, 255, clip);
+        f.draw_ex(pm, CONDENSED, tsize, &title, tx - off + span, ty, t.text, 255, clip);
+    } else {
+        let tt = f.fit(CONDENSED, tsize, &title, tw);
+        f.draw(pm, CONDENSED, tsize, &tt, tx, ty, t.text);
+    }
+    if !w.sub.is_empty() {
+        let a = f.fit(CONDENSED, 24.0, &w.sub.to_uppercase(), lim(ty + 10.0, ty + 32.0));
+        f.draw(pm, CONDENSED, 24.0, &a, tx, ty + 30.0, t.dim);
+    }
+    if let Some(it) = w.items.first() {
+        let a = f.fit(MONO, 12.0, &it.label.to_uppercase(), lim(ty + 40.0, ty + 54.0));
+        f.draw(pm, MONO, 12.0, &a, tx, ty + 52.0, t.faint);
+    }
+
+    // the scope
+    let top = ay + 140.0;
+    let bottom = g.seek[1] - 24.0;
+    let right = g.seek[0] + g.seek[2];
+    if bottom - top >= 30.0 {
+        let (sx, sw, sh) = (tx, right - tx, bottom - top);
+        rect(pm, sx, top, sw, sh, t.bg, 255);
+        for (yy, a) in [(top, 255u8), (bottom - 1.0, 255)] {
+            rect(pm, sx, yy, sw, 1.0, t.line, a);
+        }
+        rect(pm, sx, top, 1.0, sh, t.line, 255);
+        rect(pm, sx + sw - 1.0, top, 1.0, sh, t.line, 255);
+        let mut gx = sx + 40.0;
+        while gx < sx + sw {
+            rect(pm, gx, top + 1.0, 1.0, sh - 2.0, t.line, 90);
+            gx += 40.0;
+        }
+        let lvl = |v: f32| bottom - 2.0 - v * (sh - 4.0);
+        rect(pm, sx + 1.0, lvl(0.6), sw - 2.0, 1.0, t.warn, 120);
+        rect(pm, sx + 1.0, lvl(0.85), sw - 2.0, 1.0, t.err, 150);
+        f.right(pm, MONO, 8.0, "CAUTION", sx + sw - 4.0, lvl(0.6) - 2.0, t.warn);
+        f.right(pm, MONO, 8.0, "DANGER", sx + sw - 4.0, lvl(0.85) - 2.0, t.err);
+        if playing && !w.values.is_empty() {
+            let n = w.values.len();
+            let gap = 3.0;
+            let bw = ((sw - 60.0) - gap * (n as f32 - 1.0)) / n as f32;
+            for (i, v) in w.values.iter().enumerate() {
+                let v = v.clamp(0.0, 1.0);
+                let bx = sx + 4.0 + i as f32 * (bw + gap);
+                let mut yy = bottom - 6.0;
+                let mut lv = 0.0;
+                while lv < v {
+                    let c = if lv >= 0.85 { t.err } else if lv >= 0.6 { t.warn } else { t.ok };
+                    rect(pm, bx, yy, bw, 3.0, c, 255);
+                    yy -= 5.0;
+                    lv += 5.0 / (sh - 4.0);
+                }
+            }
+        } else {
+            let mid = top + sh / 2.0;
+            let pts: Vec<(f32, f32)> = (0..=60)
+                .map(|i| {
+                    let p = i as f32 * 1.9 + s * 23.0;
+                    (sx + 2.0 + (sw - 4.0) * i as f32 / 60.0, mid + 1.5 * (p.sin() * (p * 0.37).cos()))
+                })
+                .collect();
+            if let Some(p) = polyline(&pts) {
+                stroke(pm, &p, t.faint, 220, 1.0, false);
+            }
+            if blink(s, 1.4, 0.6) {
+                f.draw(pm, MONO, 11.0, if playing { "NO SIGNAL // AUDIO CAPTURE OFF" } else { "NO SIGNAL" }, sx + 10.0, top + 16.0, t.faint);
+            }
+        }
+    }
+
+    // the timeline
+    let dur = w.max.unwrap_or(0.0);
+    let [px, py, pw, _] = g.seek;
+    let segs = (pw / 10.0) as usize;
+    let pos = if dur > 0.0 { ui.media_position(sid, w, now) } else { 0.0 };
+    let frac = if dur > 0.0 { (pos / dur).clamp(0.0, 1.0) } else { 0.0 };
+    let lit = (frac * segs as f32) as usize;
+    for i in 0..segs {
+        let c = if i < lit { t.accent } else if i == lit && dur > 0.0 && (blink(s, 0.5, 0.5) || !playing) { t.text } else { t.raised };
+        rect(pm, px + i as f32 * 10.0, py - 2.0, 8.0, 10.0, c, 255);
+    }
+    if dur > 0.0 {
+        f.draw(pm, MONO, 13.0, &format!("T+{}", fmt_t(pos)), px, py + 28.0, t.dim);
+        f.right(pm, MONO, 13.0, &format!("T-{}", fmt_t(dur - pos)), px + pw, py + 28.0, t.dim);
+    }
+
+    // controls: angular boxes in the same places as the normal player's
+    for (name, z) in &g.row {
+        let (bx, by, bw, bh) = (z[0] + 4.0, z[1] + 14.0, z[2] - 8.0, z[3] - 28.0);
+        let (cx, cy) = (bx + bw / 2.0, by + bh / 2.0);
+        let c = if has { t.text } else { t.faint };
+        match *name {
+            "toggle" => {
+                chamfer(pm, bx, by, bw, bh, 10.0, if has { t.accent } else { t.raised }, 255, t.accent, 255, 1.0);
+                let ink = if has { t.bg } else { t.faint };
+                if playing {
+                    rect(pm, cx - 11.0, cy - 13.0, 8.0, 26.0, ink, 255);
+                    rect(pm, cx + 3.0, cy - 13.0, 8.0, 26.0, ink, 255);
+                } else {
+                    poly(pm, &[(cx - 9.0, cy - 15.0), (cx - 9.0, cy + 15.0), (cx + 15.0, cy)], ink, 255);
+                }
+            }
+            "prev" | "next" => {
+                chamfer(pm, bx, by, bw, bh, 8.0, t.surface, 255, t.line, 255, 1.0);
+                let d = if *name == "next" { 1.0 } else { -1.0 };
+                poly(pm, &[(cx - 9.0 * d, cy - 11.0), (cx - 9.0 * d, cy + 11.0), (cx + 9.0 * d, cy)], c, 255);
+                rect(pm, cx + 10.0 * d - 1.5, cy - 11.0, 3.0, 22.0, c, 255);
+            }
+            "shuffle" | "repeat" => {
+                let (word, on) = if *name == "shuffle" {
+                    (if w.shuffle == "smart" { "SMART" } else { "SHUF" }, w.shuffle != "off" && !w.shuffle.is_empty())
+                } else {
+                    (if w.repeat == "one" { "RPT 1" } else { "RPT" }, w.repeat != "off" && !w.repeat.is_empty())
+                };
+                chamfer(pm, bx, by, bw, bh, 8.0, if on { t.ok } else { t.surface }, 255, if on { t.ok } else { t.line }, 255, 1.0);
+                f.centered(pm, MONO, 11.0, word, cx, cy + 4.0, if on { t.bg } else { t.dim });
+            }
+            _ => {}
+        }
+    }
+    for (name, z) in &g.under {
+        chamfer(pm, z[0], z[1], z[2], z[3], 8.0, t.surface, 255, t.line, 255, 1.0);
+        let label = match *name {
+            "library" => "LIBRARY",
+            _ if w.style == "retro" => "MODERN",
+            _ => "RETRO",
+        };
+        f.centered(pm, CONDENSED, 20.0, label, z[0] + z[2] / 2.0, z[1] + z[3] / 2.0 + 7.0, t.text);
+    }
+
+    // volume: a segmented meter over the cover while it changes
+    if let (Some(level), Some(age)) = (w.level, ui.level_age(sid, &w.id, now)) {
+        if age < 1.5 {
+            let a = ((1.5 - age) / 0.3).clamp(0.0, 1.0);
+            rect(pm, ax, ay + art / 2.0 - 46.0, art, 92.0, t.bg, (a * 220.0) as u8);
+            let v = format!("VOL {:.0}", level.clamp(0.0, 1.0) * 100.0);
+            let vw = f.width(CONDENSED, 40.0, &v);
+            f.draw_ex(pm, CONDENSED, 40.0, &v, ax + (art - vw) / 2.0, ay + art / 2.0 + 4.0, t.text, (a * 255.0) as u8, (0, 0, W as i32, H as i32));
+            let n = 20;
+            let sw = (art - 40.0) / n as f32;
+            for i in 0..n {
+                let on = (i as f32) < level * n as f32;
+                rect(pm, ax + 20.0 + i as f32 * sw, ay + art / 2.0 + 18.0, sw - 2.0, 12.0, if on { t.accent } else { t.raised }, (a * 255.0) as u8);
+            }
         }
     }
 }

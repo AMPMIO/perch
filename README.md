@@ -529,7 +529,7 @@ optional; anything you leave out is the default look. Changes apply live, no res
 
 ### Overhaul mode
 
-![Overhaul mode: boot sequence, a stats screen, an incoming question, the homelab](docs/img/overhaul.png)
+![Overhaul mode: boot sequence, stats, an incoming question, the player, the Bots console, the homelab](docs/img/overhaul.png)
 
 **Overhaul** isn't a palette: it's one fully designed command-centre look, the same for
 everyone and not editable (accent and theme files don't touch it). Pick it like a theme. It
@@ -537,8 +537,13 @@ boots with a system log typing in, an emblem assembling and a sync bar filling t
 wipes onto your screen. Every screen gets a slanted tab with its sector code, status cells,
 a crawling hazard band, a seconds-ticking clock and a ruler that never stops; a scan sweeps the
 hex field; every panel has an activity light, a unit code and its own scan line; a ticker along
-the bottom streams codes, a sync trace and the system state. A question arrives as a full-screen
-ALERT strobe between hazard bands, then settles into the alarm card. It's always moving, so it
+the bottom streams codes, a sync trace and the system state; a gauge or meter running hot gets a
+CAUTION or a blinking DANGER flag. The player becomes a signal console (the cover under a
+crosshair and a sweeping scan, the visualiser as a scope with caution and danger zones, a
+segmented timeline with time codes), and the Bots screen a consensus console: up to three units
+side by side, the one you're talking to lit and animated (receiving, processing, transmitting),
+over a comms log. A question arrives as a full-screen ALERT strobe between hazard bands, then
+settles into the alarm card. It's always moving, so it
 draws 30 frames a second (about 20 ms a frame on the Car Thing). Inspired by 90s anime mecha
 interfaces; every name, code and letter in it is Perch's own.
 
@@ -648,9 +653,8 @@ frames.
 
 Next, in this order:
 
-* **Overhaul mode, part two**: its own player (signal analysis with the visualiser as a scope),
-  the Bots screen as a three-panel consensus display, gauges with caution and danger marks,
-  Japanese-style system labels (needs an OFL CJK font)
+* **Overhaul mode, part three**: its own menus, Settings, Notification Center, quick menu and
+  standby faces; Japanese-style system labels (needs an OFL CJK font)
 * **Gaming, part two**: perch-hub on Windows for frame rates (PresentMon), and live game data
   (Counter-Strike 2, Dota 2, League of Legends local APIs)
 
