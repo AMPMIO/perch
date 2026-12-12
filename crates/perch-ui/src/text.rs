@@ -1,10 +1,14 @@
-//! Text: embedded faces, rasterised lazily per (face, char, size) with ab_glyph and cached as
-//! coverage masks. Only glyphs actually drawn are ever parsed.
+//! Text: embedded faces, rasterised lazily per (face, char, size, subpixel offset) with ab_glyph
+//! and cached as coverage masks. Only glyphs actually drawn are ever parsed.
 //!
-//! Drawing code asks for a *logical* face (`SANS`, `BOLD`, `MONO`, the display widths, `MINCHO`);
-//! the theme's type family decides which file that is (`Fonts::set_family`). A glyph the chosen
-//! face lacks falls back to DejaVu, then to the Japanese face. All fonts are SIL OFL or the DejaVu
-//! licence; see fonts/LICENSE-*.
+//! Drawing code asks for a *logical* face (`SANS`, `SEMI`, `STRONG`, `BOLD`, `MONO`, the display
+//! widths, `MINCHO`); the theme's type family decides which file that is (`Fonts::set_family`).
+//! A glyph the chosen face lacks falls back to DejaVu, then to the Japanese face. All fonts are
+//! SIL OFL or the DejaVu licence; see fonts/LICENSE-*.
+//!
+//! Sizes: by default `px` is ab_glyph's scale (the line height), which is how the older screens
+//! were tuned. OR a face with `EXACT` and `px` means what it does in CSS and in the Pen designs:
+//! the em size, with no per-family fudge. The design-faithful screens use `EXACT` throughout.
 
 use std::collections::HashMap;
 
@@ -13,7 +17,9 @@ use tiny_skia::Pixmap;
 
 use crate::theme::Rgb;
 
+/// Medium (500).
 pub const SANS: usize = 0;
+/// The family's heaviest cut: ExtraBold (800) where it has one, else Bold.
 pub const BOLD: usize = 1;
 pub const MONO: usize = 2;
 /// Tall, condensed display type (Archivo ExtraBold at 62% width).
@@ -22,9 +28,15 @@ pub const CONDENSED: usize = 3;
 pub const NARROW: usize = 4;
 /// Shippori Mincho B1 ExtraBold, cut to the Japanese that Second Impact draws (fonts/jp-chars.txt).
 pub const MINCHO: usize = 5;
-const LOGICAL: usize = 6;
+/// SemiBold (600).
+pub const SEMI: usize = 6;
+/// Bold (700).
+pub const STRONG: usize = 7;
+const LOGICAL: usize = 8;
+/// OR into a face: `px` is the em size (CSS / Pen), not ab_glyph's line-height scale.
+pub const EXACT: usize = 0x100;
 
-static FILES: [&[u8]; 17] = [
+static FILES: [&[u8]; 22] = [
     include_bytes!("../fonts/DejaVuSans.ttf"),
     include_bytes!("../fonts/DejaVuSans-Bold.ttf"),
     include_bytes!("../fonts/DejaVuSansMono.ttf"),
@@ -42,39 +54,51 @@ static FILES: [&[u8]; 17] = [
     include_bytes!("../fonts/InterTight-Bold.ttf"),
     include_bytes!("../fonts/VT323-Regular.ttf"),
     include_bytes!("../fonts/Oswald-SemiBold.ttf"),
+    include_bytes!("../fonts/Manrope-SemiBold.ttf"),
+    include_bytes!("../fonts/Manrope-Bold.ttf"),
+    include_bytes!("../fonts/Archivo-SemiBold.ttf"),
+    include_bytes!("../fonts/Figtree-SemiBold.ttf"),
+    include_bytes!("../fonts/Figtree-Bold.ttf"),
 ];
 const DJV_SANS: usize = 0;
 const DJV_BOLD: usize = 1;
 const DJV_MONO: usize = 2;
 const JP: usize = 5;
 
-/// The faces a type family uses for SANS, BOLD, MONO, CONDENSED, NARROW and MINCHO, with a size
-/// factor so families with a small x-height (VT323) read at the sizes the screens ask for.
+/// The files a type family uses for each logical face, with a size factor so families with a
+/// small x-height (VT323) read at the sizes the older screens ask for. `EXACT` ignores it.
 fn family(name: &str) -> [(usize, f32); LOGICAL] {
-    let base = [(0, 1.0), (1, 1.0), (2, 1.0), (3, 1.0), (4, 1.0), (5, 1.0)];
-    let mut m = base;
+    let mut m = [(0, 1.0), (1, 1.0), (2, 1.0), (3, 1.0), (4, 1.0), (5, 1.0), (1, 1.0), (1, 1.0)];
     match name {
         "manrope" => {
             m[SANS] = (6, 1.0);
+            m[SEMI] = (17, 1.0);
+            m[STRONG] = (18, 1.0);
             m[BOLD] = (7, 1.0);
         }
         "archivo" => {
             m[SANS] = (8, 1.0);
+            m[SEMI] = (19, 1.0);
+            m[STRONG] = (9, 1.0);
             m[BOLD] = (9, 1.0);
             m[NARROW] = (10, 1.08);
         }
         "figtree" => {
             m[SANS] = (11, 1.02);
+            m[SEMI] = (20, 1.02);
+            m[STRONG] = (21, 1.02);
             m[BOLD] = (12, 1.02);
         }
         "inter" => {
             m[SANS] = (13, 1.0);
+            m[SEMI] = (14, 1.0);
+            m[STRONG] = (14, 1.0);
             m[BOLD] = (14, 1.0);
         }
         "vt323" => {
-            m[SANS] = (15, 1.34);
-            m[BOLD] = (15, 1.34);
-            m[MONO] = (15, 1.34);
+            for f in [SANS, SEMI, STRONG, BOLD, MONO] {
+                m[f] = (15, 1.34);
+            }
         }
         "oswald" => {
             m[CONDENSED] = (16, 1.0);
@@ -91,11 +115,16 @@ struct Glyph {
     cov: Vec<u8>,
 }
 
+/// Glyph sizes are cached in quarter pixels; x positions in quarter pixels too.
+const Q: f32 = 4.0;
+
 pub struct Fonts {
     faces: Vec<FontRef<'static>>,
+    /// em size / ab_glyph scale, per file: what `EXACT` multiplies by
+    em: Vec<f32>,
     map: [(usize, f32); LOGICAL],
     fam: String,
-    glyphs: HashMap<(usize, char, u32), Option<Glyph>>,
+    glyphs: HashMap<(usize, char, u32, u8), Option<Glyph>>,
     advances: HashMap<(usize, char, u32), f32>,
 }
 
@@ -110,8 +139,9 @@ impl Default for Fonts {
 
 impl Fonts {
     pub fn new() -> Self {
-        let faces = FILES.iter().map(|b| FontRef::try_from_slice(b).expect("embedded font")).collect();
-        Fonts { faces, map: family(""), fam: String::new(), glyphs: HashMap::new(), advances: HashMap::new() }
+        let faces: Vec<FontRef<'static>> = FILES.iter().map(|b| FontRef::try_from_slice(b).expect("embedded font")).collect();
+        let em = faces.iter().map(|f| f.height_unscaled() / f.units_per_em().unwrap_or(1000.0)).collect();
+        Fonts { faces, em, map: family(""), fam: String::new(), glyphs: HashMap::new(), advances: HashMap::new() }
     }
 
     /// Switch the type family (cheap; cached glyphs are kept per file).
@@ -126,46 +156,51 @@ impl Fonts {
         c.is_control() || self.faces[p].glyph_id(c).0 != 0
     }
 
-    /// The file and pixel size that draw `c` for logical face `f` at `px`.
+    /// The file and size (quarter pixels of ab_glyph scale) that draw `c` for face `f` at `px`.
     fn pick(&self, f: usize, c: char, px: f32) -> (usize, u32) {
-        let (p, scale) = self.map[f.min(LOGICAL - 1)];
-        let size = |k: f32| (px * k).round().max(1.0) as u32;
+        let exact = f & EXACT != 0;
+        let (p, scale) = self.map[(f & 0xff).min(LOGICAL - 1)];
+        let size = |p: usize, k: f32| {
+            let k = if exact { self.em[p] } else { k };
+            (px * k * Q).round().max(Q) as u32
+        };
         if self.has(p, c) {
-            return (p, size(scale));
+            return (p, size(p, scale));
         }
-        let fb = match f {
+        let fb = match f & 0xff {
             MONO => DJV_MONO,
             SANS => DJV_SANS,
             _ => DJV_BOLD,
         };
         if self.has(fb, c) {
-            return (fb, size(1.0));
+            return (fb, size(fb, 1.0));
         }
         if self.has(JP, c) {
-            return (JP, size(1.0));
+            return (JP, size(JP, 1.0));
         }
-        (p, size(scale))
+        (p, size(p, scale))
     }
 
-    fn advance(&mut self, p: usize, c: char, px: u32) -> f32 {
+    fn advance(&mut self, p: usize, c: char, q: u32) -> f32 {
         let face = &self.faces[p];
         *self
             .advances
-            .entry((p, c, px))
-            .or_insert_with(|| face.as_scaled(PxScale::from(px as f32)).h_advance(face.glyph_id(c)))
+            .entry((p, c, q))
+            .or_insert_with(|| face.as_scaled(PxScale::from(q as f32 / Q)).h_advance(face.glyph_id(c)))
     }
 
-    fn kern(&self, p: usize, a: char, b: char, px: u32) -> f32 {
+    fn kern(&self, p: usize, a: char, b: char, q: u32) -> f32 {
         let face = &self.faces[p];
-        face.as_scaled(PxScale::from(px as f32)).kern(face.glyph_id(a), face.glyph_id(b))
+        face.as_scaled(PxScale::from(q as f32 / Q)).kern(face.glyph_id(a), face.glyph_id(b))
     }
 
-    fn glyph(&mut self, p: usize, c: char, px: u32) -> Option<&Glyph> {
+    fn glyph(&mut self, p: usize, c: char, q: u32, sub: u8) -> Option<&Glyph> {
         let face = &self.faces[p];
         self.glyphs
-            .entry((p, c, px))
+            .entry((p, c, q, sub))
             .or_insert_with(|| {
-                let g = face.glyph_id(c).with_scale_and_position(PxScale::from(px as f32), point(0.0, 0.0));
+                let pos = point(sub as f32 / Q, 0.0);
+                let g = face.glyph_id(c).with_scale_and_position(PxScale::from(q as f32 / Q), pos);
                 let og = face.outline_glyph(g)?;
                 let b = og.px_bounds();
                 let (w, h) = (b.width() as u32, b.height() as u32);
@@ -181,7 +216,34 @@ impl Fonts {
             .as_ref()
     }
 
+    /// The face's ascender at `px`: the distance from the top of a line box to the baseline.
+    /// With `EXACT` this is where Pen and CSS put the baseline of a text box at `top`.
+    pub fn ascent(&self, f: usize, px: f32) -> f32 {
+        let (p, q) = self.pick(f, 'A', px);
+        self.faces[p].as_scaled(PxScale::from(q as f32 / Q)).ascent()
+    }
+
+    /// The natural line height (ascender + descender) at `px`.
+    pub fn line_height(&self, f: usize, px: f32) -> f32 {
+        let (p, q) = self.pick(f, 'A', px);
+        let s = self.faces[p].as_scaled(PxScale::from(q as f32 / Q));
+        s.ascent() - s.descent()
+    }
+
+    /// Baseline of line `i` in a text box whose top is `top`, with `lh` (a multiple of the em, as
+    /// in Pen's lineHeight) or the natural line height when `lh` is 0. Half-leading, as CSS.
+    pub fn baseline(&self, f: usize, px: f32, top: f32, lh: f32, i: usize) -> f32 {
+        let nat = self.line_height(f, px);
+        let line = if lh > 0.0 { lh * px } else { nat };
+        top + (line - nat) / 2.0 + self.ascent(f, px) + line * i as f32
+    }
+
     pub fn width(&mut self, f: usize, px: f32, s: &str) -> f32 {
+        self.width_t(f, px, s, 0.0)
+    }
+
+    /// Width with `track` pixels of letter spacing after every character (as Pen measures it).
+    pub fn width_t(&mut self, f: usize, px: f32, s: &str, track: f32) -> f32 {
         let mut w = 0.0;
         let mut prev: Option<(char, usize, u32)> = None;
         for c in s.chars() {
@@ -191,7 +253,7 @@ impl Fonts {
                     w += self.kern(p, pc, c, size);
                 }
             }
-            w += self.advance(p, c, size);
+            w += self.advance(p, c, size) + track;
             prev = Some((c, p, size));
         }
         w
@@ -200,13 +262,29 @@ impl Fonts {
     /// Draw `s` with its baseline at `baseline`. Returns the advance width.
     pub fn draw(&mut self, pm: &mut Pixmap, f: usize, px: f32, s: &str, x: f32, baseline: f32, rgb: Rgb) -> f32 {
         let clip = (0, 0, pm.width() as i32, pm.height() as i32);
-        self.draw_ex(pm, f, px, s, x, baseline, rgb, 255, clip)
+        self.draw_full(pm, f, px, s, x, baseline, rgb, 255, clip, 0.0)
+    }
+
+    /// Draw with letter spacing.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_t(&mut self, pm: &mut Pixmap, f: usize, px: f32, s: &str, x: f32, baseline: f32, rgb: Rgb, track: f32) -> f32 {
+        let clip = (0, 0, pm.width() as i32, pm.height() as i32);
+        self.draw_full(pm, f, px, s, x, baseline, rgb, 255, clip, track)
     }
 
     /// Draw with alpha and a clip rectangle.
     #[allow(clippy::too_many_arguments)]
     pub fn draw_ex(
         &mut self, pm: &mut Pixmap, f: usize, px: f32, s: &str, x: f32, baseline: f32, rgb: Rgb, alpha: u8, clip: Clip,
+    ) -> f32 {
+        self.draw_full(pm, f, px, s, x, baseline, rgb, alpha, clip, 0.0)
+    }
+
+    /// Everything: alpha, a clip rectangle and letter spacing. Glyphs sit on quarter pixels.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_full(
+        &mut self, pm: &mut Pixmap, f: usize, px: f32, s: &str, x: f32, baseline: f32, rgb: Rgb, alpha: u8, clip: Clip,
+        track: f32,
     ) -> f32 {
         let pw = pm.width() as i32;
         let (cx0, cy0) = (clip.0.max(0), clip.1.max(0));
@@ -223,11 +301,13 @@ impl Fonts {
                 }
             }
             let adv = self.advance(p, c, size);
-            let gx = pen.round() as i32;
+            let qx = (pen * Q).round();
+            let gx = (qx / Q).floor() as i32;
+            let sub = (qx - gx as f32 * Q) as u8;
             if gx > cx1 {
                 break;
             }
-            if let Some(g) = self.glyph(p, c, size) {
+            if let Some(g) = self.glyph(p, c, size, sub) {
                 let data = pm.data_mut();
                 for row in 0..g.h as i32 {
                     let yy = by + g.off.1 + row;
@@ -252,7 +332,7 @@ impl Fonts {
                     }
                 }
             }
-            pen += adv;
+            pen += adv + track;
             prev = Some((c, p, size));
         }
         pen - x

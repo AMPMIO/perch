@@ -547,7 +547,8 @@ Object.
 The type is bundled and free: Manrope, Archivo and Archivo Narrow, Figtree, Inter Tight, VT323,
 Oswald, IBM Plex Mono, JetBrains Mono and Shippori Mincho B1, all under the SIL Open Font License
 (see `crates/perch-ui/fonts` and `apps/perch-app/ui/fonts`). `scripts/fonts.py` rebuilds them from
-the Google Fonts sources.
+the Google Fonts sources. Icons are [Lucide](https://lucide.dev) (ISC licence), the set the designs
+use; `scripts/icons.py` turns the ones Perch draws into path data.
 
 ### Second Impact
 

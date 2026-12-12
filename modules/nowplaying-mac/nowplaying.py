@@ -41,14 +41,14 @@ APPS = {
   set s to player state as string
   if s is "stopped" then return "stopped"
   set t to current track
-  return s & d & (name of t) & d & (artist of t) & d & (album of t) & d & (player position as string) & d & ((duration of t) / 1000 as string) & d & (artwork url of t) & d & (sound volume as string) & d & (id of t) & d & (shuffling as string) & d & (repeating as string)
+  return s & d & (name of t) & d & (artist of t) & d & (album of t) & d & (player position as string) & d & ((duration of t) / 1000 as string) & d & (artwork url of t) & d & (sound volume as string) & d & (id of t) & d & (shuffling as string) & d & (repeating as string) & d & (track number of t as string)
 end tell""",
     "Music": """tell application "Music"
   set d to ASCII character 31
   set s to player state as string
   if s is "stopped" then return "stopped"
   set t to current track
-  return s & d & (name of t) & d & (artist of t) & d & (album of t) & d & (player position as string) & d & (duration of t as string) & d & "" & d & (sound volume as string) & d & (persistent ID of t) & d & (shuffle enabled as string) & d & (song repeat as string)
+  return s & d & (name of t) & d & (artist of t) & d & (album of t) & d & (player position as string) & d & (duration of t as string) & d & "" & d & (sound volume as string) & d & (persistent ID of t) & d & (shuffle enabled as string) & d & (song repeat as string) & d & (track number of t as string) & d & (track count of t as string) & d & (year of t as string)
 end tell""",
 }
 MUSIC_ART = """tell application "Music"
@@ -106,9 +106,12 @@ def poll(app):
         repeat = "all" if f[10] == "true" else "off"
     else:
         repeat = {"one": "one", "all": "all"}.get(f[10], "off")
+    more = f[11:] + ["", "", ""]
+    whole = lambda v: int(num(v)) or None  # noqa: E731
     return {"app": app, "playing": f[0] == "playing", "title": f[1], "artist": f[2], "album": f[3],
             "pos": num(f[4]), "dur": num(f[5]), "art": f[6], "vol": num(f[7]) / 100.0, "id": f[8],
-            "shuffle": shuffle, "repeat": repeat}
+            "shuffle": shuffle, "repeat": repeat, "n": whole(more[0]), "of": whole(more[1]),
+            "year": whole(more[2])}
 
 
 def load_prefs():
@@ -179,14 +182,42 @@ def push_art(s):
         print(f"art: {e}", file=sys.stderr)
 
 
+# year, track number of the album and what plays next, per track: Music says the first two over
+# AppleScript; for Spotify they come from the Web API when it is connected (two calls a track)
+extra = {}
+
+
+def fetch_extra(key, s):
+    if s["app"] != "Spotify" or not sp.ready:
+        return
+    ex = extra.setdefault(key, {})
+    try:
+        if "year" not in ex:
+            t = sp.call("GET", "/tracks/" + s["id"].split(":")[-1]) or {}
+            al = t.get("album") or {}
+            ex.update(year=(al.get("release_date") or "")[:4] or None, n=t.get("track_number"),
+                      of=al.get("total_tracks"))
+        q = (sp.call("GET", "/me/player/queue") or {}).get("queue") or []
+        ex["next"] = q[0].get("name") if q else None
+        ex["at"] = time.time()
+    except Exception as e:  # extras are best effort
+        print(f"media: track details: {e}", file=sys.stderr)
+        ex["at"] = time.time() + 60
+    if cur["track"] == key and cur["s"]:
+        p.patch("now", widget(cur["s"]))
+
+
 def widget(s):
     if not s:
         return w.nowplaying("np", source=f"{host}", style=style, playing=False, controls=CONTROLS,
                             shuffle="off", repeat="off")
+    ex = extra.get((s["app"], s["id"]), {})
     return w.nowplaying("np", title=s["title"], artist=s["artist"], album=s["album"],
                         source=f"{s['app']} · {host}", image="art", position=round(s["pos"], 1),
                         duration=s["dur"], playing=s["playing"], level=s["vol"], style=style,
-                        controls=CONTROLS, shuffle=cur["shuffle"], repeat=cur["repeat"])
+                        controls=CONTROLS, shuffle=cur["shuffle"], repeat=cur["repeat"],
+                        year=ex.get("year") or s.get("year"), track=ex.get("n") or s.get("n"),
+                        tracks=ex.get("of") or s.get("of"), next=ex.get("next"))
 
 
 def control(cmd):
@@ -483,6 +514,10 @@ while not p.closed:
             push_art(s)
             p.patch("now", widget(s))
             cur["sent_at"] = time.time()
+            later(fetch_extra, key, s)
+        elif p.is_visible("now") and time.time() - extra.get(key, {}).get("at", time.time()) > 60:
+            extra[key]["at"] = time.time()
+            later(fetch_extra, key, s)  # the queue can change under the same track
         # the device interpolates position; resync on state changes and every 10 s
         state = (s["playing"], s["title"], cur["shuffle"], cur["repeat"])
         if state != cur["state"] or time.time() - cur["sent_at"] > 10:

@@ -27,11 +27,16 @@ LATIN = (
 # (source file, {axis: value}, device file name or None, app file name or None)
 STATIC = [
     ("Manrope[wght].ttf", {"wght": 500}, "Manrope-Medium.ttf", None),
+    ("Manrope[wght].ttf", {"wght": 600}, "Manrope-SemiBold.ttf", None),
+    ("Manrope[wght].ttf", {"wght": 700}, "Manrope-Bold.ttf", None),
     ("Manrope[wght].ttf", {"wght": 800}, "Manrope-ExtraBold.ttf", None),
     ("Archivo[wdth,wght].ttf", {"wdth": 100, "wght": 500}, "Archivo-Medium.ttf", None),
+    ("Archivo[wdth,wght].ttf", {"wdth": 100, "wght": 600}, "Archivo-SemiBold.ttf", None),
     ("Archivo[wdth,wght].ttf", {"wdth": 100, "wght": 700}, "Archivo-Bold.ttf", None),
     ("ArchivoNarrow[wght].ttf", {"wght": 700}, "ArchivoNarrow-Bold.ttf", None),
     ("Figtree[wght].ttf", {"wght": 500}, "Figtree-Medium.ttf", None),
+    ("Figtree[wght].ttf", {"wght": 600}, "Figtree-SemiBold.ttf", None),
+    ("Figtree[wght].ttf", {"wght": 700}, "Figtree-Bold.ttf", None),
     ("Figtree[wght].ttf", {"wght": 800}, "Figtree-ExtraBold.ttf", None),
     ("InterTight[wght].ttf", {"wght": 500}, "InterTight-Medium.ttf", None),
     ("InterTight[wght].ttf", {"wght": 700}, "InterTight-Bold.ttf", None),

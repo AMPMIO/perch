@@ -993,7 +993,8 @@ impl Ui {
         }
         // the badge corner of the header opens the Notification Center
         if let Key::Tap(x, y) = k {
-            if y < crate::render::HEADER_H && x > 360.0 && self.prefs.center && cur != INBOX {
+            let bleed = self.screens.get(&cur).map(|s| crate::render::fullbleed(s, &self.theme)).unwrap_or(false);
+            if y < crate::render::HEADER_H && x > 360.0 && self.prefs.center && cur != INBOX && !bleed {
                 return self.show(INBOX, 1, now);
             }
         }

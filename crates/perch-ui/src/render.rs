@@ -21,9 +21,22 @@ fn keepout_aware(kind: &str) -> bool {
     matches!(kind, "nowplaying" | "menu" | "list" | "video" | "bot")
 }
 
+/// Now Playing in a theme with its own layout owns the whole screen, as designed: no header (each
+/// layout carries its own source line and clock where the design puts them).
+pub fn fullbleed(s: &Screen, t: &Theme) -> bool {
+    t.mode != "overhaul"
+        && crate::np::styled(t)
+        && s.widgets.len() == 1
+        && s.widgets[0].kind == "nowplaying"
+        && s.widgets[0].style != "retro"
+}
+
 /// Grid placement: (widget index, [x, y, w, h]). Explicit `at` first-come, others auto-flow.
 /// Cells that would reach under the keep-out circle (the knob) are narrowed to clear it.
 pub fn layout(s: &Screen, t: &Theme) -> Vec<(usize, [f32; 4])> {
+    if fullbleed(s, t) {
+        return vec![(0, [0.0, 0.0, W as f32, H as f32])];
+    }
     let cols = s.cols.max(1) as usize;
     let rows = s.rows.max(1) as usize;
     let [x0, y0, w, h] = CONTENT;
@@ -207,7 +220,8 @@ impl Renderer {
             (None, _) => empty_state(&mut self.fonts, ui, pm, now),
         }
         let overhaul = crate::overhaul::on(ui);
-        if full.is_none() || trans.is_some() {
+        let bleed = ui.current_screen().map(|s| fullbleed(s, &ui.theme)).unwrap_or(false);
+        if (full.is_none() || trans.is_some()) && !bleed {
             if overhaul {
                 crate::overhaul::header(&mut self.fonts, ui, pm, now);
                 crate::overhaul::footer(&mut self.fonts, ui, pm, now);
@@ -231,13 +245,10 @@ impl Renderer {
                 stroke(pm, &p, t.accent, 230, 2.0, false);
             }
         }
-        // scanlines sit over everything, like the glass of a CRT
+        // the glass of a CRT sits over everything: bloom, scanlines, vignette, a slight bulge
+        // (the design's own shader settings)
         if ui.theme.deco == Deco::Scanlines {
-            let mut y = 0.0;
-            while y < H as f32 {
-                rect(pm, 0.0, y, W as f32, 1.0, [0, 0, 0], 46);
-                y += 3.0;
-            }
+            crate::fx::crt(pm, ui.theme.accent, 3.0, 0.5, 0.9, 0.45, 0.12);
         }
         if overhaul {
             crate::overhaul::boot(&mut self.fonts, ui, pm, now);
@@ -1123,7 +1134,7 @@ pub(crate) fn np_geom(w: &Widget, r: [f32; 4]) -> NpGeom {
 
 /// Tap zones of a modern media card. "seek" reports the tapped fraction (0..1000).
 pub fn np_zones(w: &Widget, r: [f32; 4], t: &Theme) -> Vec<(&'static str, [f32; 4])> {
-    let g = if crate::np::styled(t) && t.mode != "overhaul" { crate::np::geom(t, w, r) } else { np_geom(w, r) };
+    let g = if crate::np::applies(t, r) { crate::np::geom(t, w, r) } else { np_geom(w, r) };
     let mut z = g.row.clone();
     z.extend(g.under.iter().cloned());
     if w.max.unwrap_or(0.0) > 0.0 {
@@ -1180,8 +1191,8 @@ pub(crate) fn repeat_icon(f: &mut Fonts, pm: &mut Pixmap, cx: f32, cy: f32, stat
 /// equaliser, self-advancing progress, a volume overlay when `level` changes, and
 /// finger-sized controls along the bottom.
 fn nowplaying(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, r: [f32; 4], pm: &mut Pixmap, now: Instant) {
-    if crate::np::styled(&ui.theme) && ui.theme.mode != "overhaul" {
-        return crate::np::draw(f, ui, sid, w, r, pm, now);
+    if crate::np::applies(&ui.theme, r) {
+        return crate::np::draw(f, ui, sid, w, pm, now);
     }
     let t = &ui.theme;
     let [x, y, wd, ht] = r;

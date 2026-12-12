@@ -62,7 +62,7 @@ Common: `id` (required), `kind`, `label` (small caps heading), `tone`
 | `image` | `image` id, cover-fit with rounded corners |
 | `bot` | an agent's face: `label` name, `state` (`idle`/`starting`/`listening`/`thinking`/`talking`/`error`, animated by the device), `tone` colour (`#rrggbb`), `text` latest answer, `sub` what you said or what it's doing, `items[]` the roster (`label`, `sub` kind/model, `tone`) drawn as dots, `sel` this bot |
 | `video` | `image` id fed by `frame` messages, cover-fit; `label` in a pill (red dot while frames arrive, "paused" after 2 s without); `text` while waiting for the first frame; `style: "full"` fills the screen, no header |
-| `nowplaying` | `text` title, `sub` artist, `items[0].label` album, `label` source, `image` art, `value` position s, `max` duration s, `playing`, `level` volume 0..1; `style`: `""` modern or `"retro"`; `controls[]` (`shuffle` `repeat` `library` `style`), `shuffle` (`off`/`on`/`smart`), `repeat` (`off`/`one`/`all`) |
+| `nowplaying` | `text` title, `sub` artist, `items[0].label` album (its `sub` the year, its `value` the track number, `"3/9"`), `items[1].label` what plays next, `label` source, `image` art, `value` position s, `max` duration s, `playing`, `level` volume 0..1; `style`: `""` modern or `"retro"`; `controls[]` (`shuffle` `repeat` `library` `style`), `shuffle` (`off`/`on`/`smart`), `repeat` (`off`/`one`/`all`) |
 
 Animation is the device's job: gauge/bar values ease to new targets, media position advances on
 its own while `playing`, and a changed `level` shows a volume ring. Send state, not frames.

@@ -5,7 +5,24 @@ commits that shipped them.
 
 ## Unreleased
 
+### Changed
+- Now Playing in every theme is now drawn to its Pen design, number for number: it takes the
+  whole screen as designed (no header), uses the designs' icons (Lucide: Library is a row of
+  leaning books, Retro a record), real blurred drop shadows and the 1 px lit edge on raised
+  controls, the designs' weights (600 and 700 cuts added) and letter spacing, mip-mapped album
+  art, and Phosphor's full CRT glass (bloom, scanlines, vignette, a slight curve) with the
+  design's dither. Side by side with the Pen exports the difference is about one level in 255.
+- Long titles fit: smaller, then two lines (three on Sleeve), then an ellipsis, and nothing runs
+  under the knob or its ring.
+
+### Fixed
+- Type on the device was about a quarter smaller than designed: ab_glyph sizes text by line
+  height, CSS and Pen by the em. Design-faithful screens now size by the em (`text::EXACT`).
+
 ### Added
+- Now Playing can show the year, the track number and what plays next (`year`, `track`, `tracks`,
+  `next` in the Python SDK). The Mac module reads them from Music, and from Spotify's Web API
+  when it is connected (two calls per track).
 - Themes redesigned in Pen and rebuilt for the Car Thing and Perch for Mac: **Object** (the
   default), **Sleeve**, **Daylight**, **Nightfall**, **Phosphor** and **Swiss**. Each has its own
   type family and its own Now Playing: a progress ring around the knob (Object), the cover flush

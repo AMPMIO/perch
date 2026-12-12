@@ -132,8 +132,21 @@ class w:
 
     @staticmethod
     def nowplaying(id, title="", artist="", album=None, source="", image=None, position=None,
-                   duration=None, playing=None, level=None, **kw):
-        items = [{"label": album}] if album else None
+                   duration=None, playing=None, level=None, year=None, track=None, tracks=None,
+                   next=None, **kw):
+        """`year`, `track` (number) of `tracks` and `next` (the title that plays next) are optional;
+        themes that have room show them. They travel in items: [album, up next]."""
+        items = []
+        if album or year or track or next:
+            it = {"label": album or ""}
+            if year:
+                it["sub"] = str(year)
+            if track:
+                it["value"] = f"{track}/{tracks}" if tracks else str(track)
+            items.append(it)
+        if next:
+            items.append({"label": next, "value": "next"})
+        items = items or None
         return w._mk("nowplaying", id, source, text=title, sub=artist, items=items, image=image,
                      value=position, max=duration, playing=playing, level=level, **kw)
 

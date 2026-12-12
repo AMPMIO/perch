@@ -11,6 +11,9 @@
 //! * [`render`] layout + widgets + overlays -> one 800x480 frame
 
 pub mod draw;
+pub mod fx;
+pub mod icons;
+mod icons_data;
 pub mod images;
 pub mod np;
 pub mod local;
