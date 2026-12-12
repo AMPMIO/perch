@@ -93,6 +93,9 @@ fn main() {
                         perch_ui::draw::stroke(&mut pm, &path, [255, 40, 200], 255, 2.0, false);
                     }
                 }
+                if let Some(dir) = std::path::Path::new(out).parent().filter(|d| !d.as_os_str().is_empty()) {
+                    let _ = std::fs::create_dir_all(dir);
+                }
                 pm.save_png(out).expect("save png");
                 println!("rendered {out} ({ms:.1} ms)");
             }
