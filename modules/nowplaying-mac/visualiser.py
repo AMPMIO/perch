@@ -3,12 +3,14 @@
 Runs perch-spectrum (spectrum.swift, built on first use) only while Now Playing is on screen and
 something plays, and patches its bands into the widget as `values` (0..1, low to high, ~20 a second).
 macOS asks perch-hub once for Screen & System Audio Recording; without it the bars stay animated
-but don't follow the music. PERCH_MEDIA_VISUALISER=off never starts it.
+but don't follow the music, and it tries again a minute later (so allowing it later just works).
+PERCH_MEDIA_VISUALISER=off never starts it.
 """
 import os
 import subprocess
 import sys
 import threading
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SOURCE = os.path.join(HERE, "spectrum.swift")
@@ -21,12 +23,12 @@ class Visualiser:
         self.bands, self.fps = bands, fps
         self.off = os.environ.get("PERCH_MEDIA_VISUALISER", "on").strip().lower() in ("0", "off", "no", "false")
         self.proc = None
-        self.denied = False
+        self.denied = 0.0  # when macOS last said no
         self.broken = False
         self.sent = None
 
     def want(self, on):
-        if on and not (self.off or self.denied or self.broken):
+        if on and not (self.off or self.broken or time.time() - self.denied < 60):
             self.start()
         else:
             self.stop()
@@ -84,8 +86,8 @@ class Visualiser:
             if line.startswith("denied: "):
                 if not self.denied:
                     print("visualiser: Screen & System Audio Recording isn't allowed for perch-hub; "
-                          "the bars won't follow the music until it is (then restart the hub)", file=sys.stderr)
-                self.denied = True
+                          "the bars won't follow the music until it is (checked again every minute)", file=sys.stderr)
+                self.denied = time.time()
             elif line.startswith(("failed: ", "stopped: ", "nothing: ")):
                 print(f"visualiser: {line}", file=sys.stderr)
             elif line.startswith("source: "):
