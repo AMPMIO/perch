@@ -18,6 +18,13 @@ commits that shipped them.
 ### Fixed
 - Type on the device was about a quarter smaller than designed: ab_glyph sizes text by line
   height, CSS and Pen by the em. Design-faithful screens now size by the em (`text::EXACT`).
+- Now Playing is fast on the Car Thing: the still part of each layout is drawn once per track
+  and the moving parts on top (Object 37 to 4 ms a frame, Daylight 29 to 2, Phosphor 100 to 27,
+  its CRT glass recomputing only the rows that changed).
+- Perch for Mac: the Agents page cards and the Device setup steps were squeezed by styles meant
+  for the new Overview and Buttons pages; both are back to clean cards. Album art and Photo frame
+  previews under Standby showed the big clock when nothing was playing or no photos were set;
+  they now show a sample (your current track's cover, or a drawn landscape).
 
 ### Added
 - Now Playing can show the year, the track number and what plays next (`year`, `track`, `tracks`,

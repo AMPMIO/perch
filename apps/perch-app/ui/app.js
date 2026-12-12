@@ -222,12 +222,12 @@ pages.overview = async () => {
     const a = await invoke('agents_now').catch(() => null);
     const rows = [];
     for (const r of (a && a.recent) || []) {
-      rows.push(h('div', { class: 'agent' }, h('div', { class: 'ico' }, r.name.slice(0, 1).toUpperCase()),
+      rows.push(h('div', { class: 'ov-agent' }, h('div', { class: 'ico' }, r.name.slice(0, 1).toUpperCase()),
         h('div', {}, h('b', {}, r.name), h('div', { class: 'small muted' }, r.who === 'bot' ? 'replied' : 'you asked')),
         h('span', { class: 'state' }, ago(r.ago_s))));
     }
     if (a && a.herdr_total) {
-      rows.push(h('div', { class: 'agent' }, h('div', { class: 'ico' }, '>'),
+      rows.push(h('div', { class: 'ov-agent' }, h('div', { class: 'ico' }, '>'),
         h('div', {}, h('b', {}, 'Herdr'), h('div', { class: 'small muted' }, `${a.herdr_total} sessions`)),
         h('span', { class: 'state' }, h('span', { class: 'dot ' + (a.herdr_working ? 'warn' : 'ok') }), a.herdr_working ? `${a.herdr_working} working` : 'all idle')));
     }
@@ -625,8 +625,8 @@ pages.buttons = async () => {
     const ids = menuIds();
 
     // 1 · 2 · 3, as on the device
-    const step = (n, text) => h('div', { class: 'step' }, h('span', { class: 'n' }, n), h('span', {}, text));
-    box.append(h('div', { class: 'steps' },
+    const step = (n, text) => h('div', { class: 'qstep' }, h('span', { class: 'n' }, n), h('span', {}, text));
+    box.append(h('div', { class: 'qsteps' },
       step(1, hold === 5 ? 'Hold button 5 (above the knob) for half a second' : hold ? `Hold button ${hold} for half a second` : 'No button opens it (see the top buttons)'),
       step(2, 'Turn the knob to move round the wheel'),
       step(3, 'Press the knob to choose; Back closes')));

@@ -237,6 +237,46 @@ pub fn render_png(renderer: &mut Renderer, snap: &Snapshot, ov: &Overrides, scre
     Ok(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)))
 }
 
+/// A stand-in picture for previews: a dusk sky, a low sun and two ranges of hills, drawn here
+/// so there is no image to ship.
+fn sample_picture(w: u32, h: u32) -> Option<Pixmap> {
+    use tiny_skia::{Color, FillRule, GradientStop, LinearGradient, Paint, PathBuilder, Point, Rect, SpreadMode, Transform};
+    let mut pm = Pixmap::new(w, h)?;
+    let (fw, fh) = (w as f32, h as f32);
+    let sky = LinearGradient::new(
+        Point::from_xy(0.0, 0.0),
+        Point::from_xy(0.0, fh * 0.75),
+        vec![GradientStop::new(0.0, Color::from_rgba8(38, 42, 88, 255)), GradientStop::new(1.0, Color::from_rgba8(238, 128, 96, 255))],
+        SpreadMode::Pad,
+        Transform::identity(),
+    )?;
+    pm.fill_rect(Rect::from_xywh(0.0, 0.0, fw, fh)?, &Paint { shader: sky, ..Paint::default() }, Transform::identity(), None);
+    let mut fill = |c: [u8; 3], path: Option<tiny_skia::Path>| {
+        if let Some(p) = path {
+            let mut paint = Paint::default();
+            paint.set_color_rgba8(c[0], c[1], c[2], 255);
+            paint.anti_alias = true;
+            pm.fill_path(&p, &paint, FillRule::Winding, Transform::identity(), None);
+        }
+    };
+    fill([255, 196, 108], PathBuilder::from_circle(fw * 0.42, fh * 0.52, fh.min(fw) * 0.2));
+    let hills = |base: f32, amp: f32, phase: f32| {
+        let mut pb = PathBuilder::new();
+        pb.move_to(0.0, fh);
+        for i in 0..=48 {
+            let x = fw * i as f32 / 48.0;
+            let y = fh * (base + amp * ((x / fw * 6.0 + phase).sin() * 0.6 + (x / fw * 13.0 + phase * 2.0).sin() * 0.25));
+            pb.line_to(x, y);
+        }
+        pb.line_to(fw, fh);
+        pb.close();
+        pb.finish()
+    };
+    fill([44, 74, 92], hills(0.62, 0.05, 0.3));
+    fill([30, 40, 70], hills(0.74, 0.04, 2.1));
+    Some(pm)
+}
+
 /// One standby face, as the Car Thing would draw it now.
 pub fn render_standby(renderer: &mut Renderer, snap: &Snapshot, face: &str) -> Result<String, String> {
     let mut ui = Ui::new();
@@ -252,6 +292,35 @@ pub fn render_standby(renderer: &mut Renderer, snap: &Snapshot, face: &str) -> R
     }
     for s in &snap.status.screens {
         ui.apply(Msg::ScreenSet(s.clone()), 0, now);
+    }
+    // faces that need something to show get a sample in the preview when there's nothing now:
+    // the current track's cover as if it were playing (or a drawn one), a drawn landscape photo
+    let b64 = |pm: &Pixmap| pm.encode_png().ok().map(|p| base64::engine::general_purpose::STANDARD.encode(p));
+    if face == "album" && ui.album().is_none() {
+        let current = snap.status.screens.iter().flat_map(|s| s.widgets.iter()).find(|w| w.kind == "nowplaying" && !w.image.is_empty() && !w.text.is_empty()).cloned();
+        let mut w = match current {
+            Some(w) => w,
+            None => {
+                if let Some(png) = sample_picture(480, 480).as_ref().and_then(b64) {
+                    ui.apply(Msg::ImagePut(ImagePut { id: "preview/art".into(), png, ..Default::default() }), 0, now);
+                }
+                perch_proto::Widget {
+                    id: "np".into(),
+                    kind: "nowplaying".into(),
+                    text: "Low Tide".into(),
+                    sub: "Halden Vale".into(),
+                    image: "preview/art".into(),
+                    ..Default::default()
+                }
+            }
+        };
+        w.playing = Some(true);
+        ui.apply(Msg::ScreenSet(Screen { id: "preview/np".into(), widgets: vec![w], ..Default::default() }), 0, now);
+    }
+    if face == "photos" && ui.photo_ids().is_empty() {
+        if let Some(png) = sample_picture(1200, 720).as_ref().and_then(b64) {
+            ui.apply(Msg::ImagePut(ImagePut { id: "photo/sample".into(), png, ..Default::default() }), 0, now);
+        }
     }
     ui.prefs.standby_faces = vec![face.to_string()];
     ui.standby_start(false, now);
@@ -468,6 +537,21 @@ mod tests {
         net.span = Some([2, 1]);
         let s = Screen { id: "sysmon/main".into(), cols: 4, rows: 2, widgets: vec![w("cpu", "gauge"), w("cores", "bars"), w("mem", "gauge"), net, w("disk", "bar"), w("top", "list")], ..Default::default() };
         Snapshot { status: Status { screens: vec![s], ..Default::default() }, ..Default::default() }
+    }
+
+    #[test]
+    fn album_and_photo_previews_show_a_sample_not_the_clock() {
+        let mut r = Renderer::new();
+        let s = snap();
+        let clock = render_standby(&mut r, &s, "clock").unwrap();
+        for face in ["album", "photos"] {
+            let png = render_standby(&mut r, &s, face).unwrap();
+            if let Ok(dir) = std::env::var("PERCH_DUMP") {
+                let raw = base64::engine::general_purpose::STANDARD.decode(png.trim_start_matches("data:image/png;base64,")).unwrap();
+                std::fs::write(format!("{dir}/standby-{face}.png"), raw).unwrap();
+            }
+            assert_ne!(png, clock, "{face} preview fell back to the clock");
+        }
     }
 
     fn at(sn: &Snapshot, ov: &Overrides) -> Vec<(String, u8, u8, u8, u8)> {
