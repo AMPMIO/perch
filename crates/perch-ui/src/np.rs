@@ -330,6 +330,26 @@ pub(crate) fn draw(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, pm: &mut Pixma
     }
 }
 
+/// Everything the still part of a layout depends on: the theme, the track, the controls and the
+/// picture, but not the position, level or meters (those are drawn every frame on top).
+fn still_key(ui: &Ui, w: &Widget, extra: &[&str]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    let t = &ui.theme;
+    (t.layout.as_str(), t.font.as_str(), t.bg, t.surface, t.raised, t.line, t.text, t.dim, t.faint, t.accent).hash(&mut h);
+    t.keepout.map(|v| v as i32).hash(&mut h);
+    (&w.text, &w.sub, &w.label, w.playing, &w.shuffle, &w.repeat, &w.controls, &w.style).hash(&mut h);
+    w.max.map(|m| m as i64).hash(&mut h);
+    for it in &w.items {
+        (&it.label, &it.sub, &it.value).hash(&mut h);
+    }
+    if let Some(i) = ui.images.get(&w.image) {
+        fx::image_id(&i.pm).hash(&mut h);
+    }
+    extra.hash(&mut h);
+    h.finish()
+}
+
 /// A rectangle outline drawn inside its box, `wd` px thick.
 fn frame(pm: &mut Pixmap, z: [f32; 4], wd: f32, c: Rgb) {
     let [x, y, w, h] = z;
@@ -352,24 +372,35 @@ const OBJECT_KEYS: [(&str, [f32; 4]); 7] = [
 ];
 
 fn object(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, pm: &mut Pixmap, now: Instant) {
+    fx::layer(pm, still_key(ui, w, &[]), |pm| object_pass(f, ui, sid, w, pm, now, true));
+    object_pass(f, ui, sid, w, pm, now, false);
+}
+
+/// `still`: the part that only changes with the track; otherwise what moves every frame.
+#[allow(clippy::too_many_arguments)]
+fn object_pass(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, pm: &mut Pixmap, now: Instant, still: bool) {
     let t = &ui.theme;
     let d = track(ui, sid, w, now);
-    fx::backdrop(pm, t.bg, rgba(t.accent, 0x2E), 0.2, 0.3, 0.65, 0.8);
-
     let art = [32.0, 32.0, 280.0, 280.0];
-    fx::shadow(pm, 32.0, 32.0, 280.0, 280.0, 18.0, 0.0, 16.0, 32.0, 0.0, [0, 0, 0, 0x99]);
-    artwork(ui, w, pm, art, 18.0);
-    fx::inner(pm, 32.0, 32.0, 280.0, 280.0, 18.0, 0.0, 1.0, 0.0, [255, 255, 255, 0x26]);
+    if still {
+        fx::backdrop(pm, t.bg, rgba(t.accent, 0x2E), 0.2, 0.3, 0.65, 0.8);
+        fx::shadow(pm, 32.0, 32.0, 280.0, 280.0, 18.0, 0.0, 16.0, 32.0, 0.0, [0, 0, 0, 0x99]);
+        artwork(ui, w, pm, art, 18.0);
+        fx::inner(pm, 32.0, 32.0, 280.0, 280.0, 18.0, 0.0, 1.0, 0.0, [255, 255, 255, 0x26]);
+    }
 
     // the text column stops short of the ring around the knob
     let (x, right) = (344.0, 704.0);
-    let rest = [8.0, 14.0, 10.0, 12.0];
-    for (i, r) in rest.iter().enumerate() {
-        let h = eq(ui, w, now, i, *r, 14.0);
-        fill_rrect(pm, x + i as f32 * 6.0, 62.0 - h, 3.0, h, 1.5, t.accent, 255);
+    if still {
+        let s = ell(f, BOLD, 13.0, 1.4, &w.label.to_uppercase(), right - 375.0);
+        tx(f, pm, BOLD, 13.0, 1.4, &s, 375.0, 46.0, t.faint);
+    } else {
+        let rest = [8.0, 14.0, 10.0, 12.0];
+        for (i, r) in rest.iter().enumerate() {
+            let h = eq(ui, w, now, i, *r, 14.0);
+            fill_rrect(pm, x + i as f32 * 6.0, 62.0 - h, 3.0, h, 1.5, t.accent, 255);
+        }
     }
-    let s = ell(f, BOLD, 13.0, 1.4, &w.label.to_uppercase(), right - 375.0);
-    tx(f, pm, BOLD, 13.0, 1.4, &s, 375.0, 46.0, t.faint);
 
     // the title sits on the design's baseline; two lines push the rest down
     let k = Fit { size: 58.0, one_min: 44.0, multi: 40.0, min: 32.0, lines: 2, tr_em: -1.6 / 58.0 };
@@ -377,34 +408,34 @@ fn object(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, pm: &mut Pixmap, now: I
     let (size, lines) = fit(f, BOLD, d.title, right - 14.0 - 342.0, &k);
     let face = BOLD | EXACT;
     let base = f.baseline(face, 58.0, 74.0, 0.0, 0);
-    let mut dy = 0.0;
-    if lines.len() == 1 {
-        f.draw_t(pm, face, size, &lines[0], 342.0, base, t.text, size * k.tr_em);
-    } else {
-        let b0 = 74.0 + f.ascent(face, size);
-        for (i, l) in lines.iter().enumerate() {
-            f.draw_t(pm, face, size, l, 342.0, b0 + i as f32 * size * 1.04, t.text, size * k.tr_em);
+    let b0 = 74.0 + f.ascent(face, size);
+    let dy = if lines.len() == 1 { 0.0 } else { (b0 + (lines.len() - 1) as f32 * size * 1.04 - base).max(0.0) };
+    if still {
+        if lines.len() == 1 {
+            f.draw_t(pm, face, size, &lines[0], 342.0, base, t.text, size * k.tr_em);
+        } else {
+            for (i, l) in lines.iter().enumerate() {
+                f.draw_t(pm, face, size, l, 342.0, b0 + i as f32 * size * 1.04, t.text, size * k.tr_em);
+            }
         }
-        dy = (b0 + (lines.len() - 1) as f32 * size * 1.04 - base).max(0.0);
-    }
-    if !d.artist.is_empty() {
-        let s = ell(f, STRONG, 24.0, 0.0, d.artist, right - x);
-        tx(f, pm, STRONG, 24.0, 0.0, &s, x, 150.0 + dy, t.dim);
-    }
-    let album = if d.year.is_empty() { d.album.to_string() } else { format!("{} · {}", d.album, d.year) };
-    if !d.album.is_empty() {
-        let s = ell(f, SEMI, 16.0, 0.0, &album, right - x);
-        tx(f, pm, SEMI, 16.0, 0.0, &s, x, 184.0 + dy, t.faint);
-    }
-    if d.live {
+        if !d.artist.is_empty() {
+            let s = ell(f, STRONG, 24.0, 0.0, d.artist, right - x);
+            tx(f, pm, STRONG, 24.0, 0.0, &s, x, 150.0 + dy, t.dim);
+        }
+        let album = if d.year.is_empty() { d.album.to_string() } else { format!("{} · {}", d.album, d.year) };
+        if !d.album.is_empty() {
+            let s = ell(f, SEMI, 16.0, 0.0, &album, right - x);
+            tx(f, pm, SEMI, 16.0, 0.0, &s, x, 184.0 + dy, t.faint);
+        }
+        if !d.next.is_empty() && 308.0 + dy < 350.0 {
+            let s = ell(f, BOLD, 13.0, 1.2, &format!("UP NEXT   {}", d.next), right - x);
+            tx(f, pm, BOLD, 13.0, 1.2, &s, x, 290.0 + dy, t.faint);
+        }
+    } else if d.live {
         let ew = tx(f, pm, BOLD, 40.0, -0.5, &fmt_time(d.pos), x, 226.0 + dy, t.text);
         if d.dur > 0.0 {
             tx(f, pm, STRONG, 16.0, 0.0, &format!("of {}", fmt_time(d.dur)), x + ew + 10.0, 248.0 + dy, t.faint);
         }
-    }
-    if !d.next.is_empty() && 308.0 + dy < 350.0 {
-        let s = ell(f, BOLD, 13.0, 1.2, &format!("UP NEXT   {}", d.next), right - x);
-        tx(f, pm, BOLD, 13.0, 1.2, &s, x, 290.0 + dy, t.faint);
     }
 
     // the ring around the knob: its no-go zone, put to work. Pen's angles run anticlockwise from
@@ -412,10 +443,11 @@ fn object(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, pm: &mut Pixmap, now: I
     let [kx, ky, kr] = t.keepout;
     if kr > 0.0 {
         let rm = kr + 20.0;
-        if let Some(p) = arc_path(kx, ky, rm, -132.0, -104.0) {
-            stroke(pm, &p, t.raised, 255, 8.0, false);
-        }
-        if d.dur > 0.0 {
+        if still {
+            if let Some(p) = arc_path(kx, ky, rm, -132.0, -104.0) {
+                stroke(pm, &p, t.raised, 255, 8.0, false);
+            }
+        } else if d.dur > 0.0 {
             let sw = 104.0 * d.frac;
             if let Some(p) = arc_path(kx, ky, rm, -132.0, -sw) {
                 stroke(pm, &p, t.accent, 255, 8.0, false);
@@ -425,6 +457,10 @@ fn object(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, pm: &mut Pixmap, now: I
             fx::shadow(pm, px - 9.0, py - 9.0, 18.0, 18.0, 9.0, 0.0, 2.0, 6.0, 0.0, [0, 0, 0, 0x80]);
             circle(pm, px, py, 9.0, t.text, 255);
         }
+    }
+    if !still {
+        volume(f, ui, sid, w, art, 18.0, pm, now);
+        return;
     }
 
     // raised round controls: a lit top, a soft shadow underneath
@@ -461,7 +497,6 @@ fn object(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, pm: &mut Pixmap, now: I
             circle(pm, bx + r, 449.0, 3.0, t.accent, 255);
         }
     }
-    volume(f, ui, sid, w, art, 18.0, pm, now);
 }
 
 // ---------------------------------------------------------------- sleeve
@@ -477,11 +512,24 @@ const SLEEVE_KEYS: [(&str, [f32; 4]); 7] = [
 ];
 
 fn sleeve(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, pm: &mut Pixmap, now: Instant) {
+    fx::layer(pm, still_key(ui, w, &[]), |pm| sleeve_still(f, ui, sid, w, pm, now));
+    let t = &ui.theme;
+    let d = track(ui, sid, w, now);
+    let x = 392.0;
+    if d.dur > 0.0 {
+        tx(f, pm, STRONG, 16.0, 0.0, &fmt_time(d.pos), x, 330.0, t.text);
+        tx_right(f, pm, STRONG, 16.0, 0.0, &format!("−{}", fmt_time(d.dur - d.pos)), 771.0, 330.0, t.dim);
+        rect(pm, x, 355.0, 384.0 * d.frac, 3.0, t.accent, 255);
+        rect(pm, x + 384.0 * d.frac - 1.0, 348.0, 3.0, 17.0, t.accent, 255);
+    }
+    volume(f, ui, sid, w, [0.0, 0.0, 368.0, 368.0], 0.0, pm, now);
+}
+
+fn sleeve_still(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, pm: &mut Pixmap, now: Instant) {
     let t = &ui.theme;
     let d = track(ui, sid, w, now);
     rect(pm, 0.0, 0.0, W as f32, H as f32, t.bg, 255);
-    let art = [0.0, 0.0, 368.0, 368.0];
-    artwork(ui, w, pm, art, 0.0);
+    artwork(ui, w, pm, [0.0, 0.0, 368.0, 368.0], 0.0);
 
     let (x, right) = (392.0, 722.0);
     let side = match d.num {
@@ -517,11 +565,7 @@ fn sleeve(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, pm: &mut Pixmap, now: I
         tx(f, pm, SANS, 16.0, 0.0, &s, x, 294.0, t.dim);
     }
     if d.dur > 0.0 {
-        tx(f, pm, STRONG, 16.0, 0.0, &fmt_time(d.pos), x, 330.0, t.text);
-        tx_right(f, pm, STRONG, 16.0, 0.0, &format!("−{}", fmt_time(d.dur - d.pos)), 771.0, 330.0, t.dim);
         rect(pm, x, 356.0, 384.0, 1.0, t.line, 255);
-        rect(pm, x, 355.0, 384.0 * d.frac, 3.0, t.accent, 255);
-        rect(pm, x + 384.0 * d.frac - 1.0, 348.0, 3.0, 17.0, t.accent, 255);
     }
 
     // the spine: one strip of labelled keys
@@ -546,7 +590,6 @@ fn sleeve(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, pm: &mut Pixmap, now: I
         let cap = caption(w, name).to_uppercase();
         tx_center(f, pm, STRONG, 10.0, 1.4, &cap, cx, top + size + 8.0, if main { ink } else { t.faint });
     }
-    volume(f, ui, sid, w, art, 0.0, pm, now);
 }
 
 // ---------------------------------------------------------------- tiles (Daylight, Nightfall)
@@ -562,6 +605,19 @@ const TILE_KEYS: [(&str, [f32; 4]); 7] = [
 ];
 
 fn tiles(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, pm: &mut Pixmap, now: Instant) {
+    fx::layer(pm, still_key(ui, w, &[]), |pm| tiles_still(f, ui, sid, w, pm, now));
+    let t = &ui.theme;
+    let d = track(ui, sid, w, now);
+    if d.live {
+        tx(f, pm, BOLD, 32.0, -0.5, &fmt_time(d.pos), 362.0, 226.0, t.text);
+    }
+    if d.dur > 0.0 {
+        fill_rrect(pm, 362.0, 276.0, (332.0 * d.frac).max(10.0), 10.0, 5.0, t.accent, 255);
+    }
+    volume(f, ui, sid, w, [28.0, 28.0, 296.0, 296.0], 24.0, pm, now);
+}
+
+fn tiles_still(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, pm: &mut Pixmap, now: Instant) {
     let t = &ui.theme;
     let d = track(ui, sid, w, now);
     let light = t.light();
@@ -575,9 +631,8 @@ fn tiles(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, pm: &mut Pixmap, now: In
     let ink = if light { [255, 255, 255] } else { mix([0, 0, 0], t.accent, 0.08) };
     rect(pm, 0.0, 0.0, W as f32, H as f32, t.bg, 255);
 
-    let art = [28.0, 28.0, 296.0, 296.0];
     fx::shadow(pm, 28.0, 28.0, 296.0, 296.0, 24.0, 0.0, 10.0, 24.0, 0.0, art_sh);
-    artwork(ui, w, pm, art, 24.0);
+    artwork(ui, w, pm, [28.0, 28.0, 296.0, 296.0], 24.0);
 
     // what's playing
     fx::shadow(pm, 340.0, 28.0, 376.0, 168.0, 24.0, 0.0, 4.0, 14.0, 0.0, tile_sh);
@@ -615,20 +670,14 @@ fn tiles(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, pm: &mut Pixmap, now: In
     // where it is
     fx::shadow(pm, 340.0, 208.0, 376.0, 116.0, 24.0, 0.0, 4.0, 14.0, 0.0, tile_sh);
     fill_rrect(pm, 340.0, 208.0, 376.0, 116.0, 24.0, t.surface, 255);
-    if d.live {
-        tx(f, pm, BOLD, 32.0, -0.5, &fmt_time(d.pos), x, 226.0, t.text);
-    }
     if d.dur > 0.0 {
         tx_right(f, pm, STRONG, 16.0, 0.0, &fmt_time(d.dur), 694.0, 245.0, t.faint);
     }
     fill_rrect(pm, x, 276.0, inner, 10.0, 5.0, t.raised, 255);
-    if d.dur > 0.0 {
-        fill_rrect(pm, x, 276.0, (inner * d.frac).max(10.0), 10.0, 5.0, t.accent, 255);
-    }
     let foot = if !d.next.is_empty() {
         format!("Up next: {}", d.next)
     } else if !d.host.is_empty() {
-        format!("Playing on {}", d.host)
+        format!("{} on {}", if d.playing { "Playing" } else { "Paused" }, d.host)
     } else {
         String::new()
     };
@@ -661,7 +710,6 @@ fn tiles(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, pm: &mut Pixmap, now: In
             icons::centered(pm, icon_for(w, name), cx, by + bh / 2.0, size, c, 255);
         }
     }
-    volume(f, ui, sid, w, art, 24.0, pm, now);
 }
 
 // ---------------------------------------------------------------- radio (Phosphor)
@@ -728,18 +776,77 @@ fn tri_fill(pm: &mut Pixmap, pts: [(f32, f32); 3], c: Rgb) {
     }
 }
 
+/// The second subtitle line: "from <album>. Up next: <title>".
+fn radio_line2(d: &Track) -> String {
+    let mut line = String::new();
+    if !d.album.is_empty() {
+        line = format!("from {}.", d.album);
+    }
+    if !d.next.is_empty() {
+        line = format!("{line} Up next: {}", d.next).trim().to_string();
+    }
+    line.trim_end_matches('.').to_string()
+}
+
 fn radio(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, pm: &mut Pixmap, now: Instant) {
+    let ch = ui.nav_list().iter().position(|s| s == sid).map(|i| i + 1).unwrap_or(1);
+    fx::layer(pm, still_key(ui, w, &[&ch.to_string()]), |pm| radio_still(f, ui, sid, w, pm, now, ch));
     let t = &ui.theme;
     let d = track(ui, sid, w, now);
     let secs = now.saturating_duration_since(ui.started).as_secs_f32();
     let blink = (secs * 2.0) as i32 % 2 == 0;
+
+    rect(pm, 20.0, 12.0, 12.0, 12.0, if d.playing || blink { t.accent } else { t.raised }, 255);
+    tx(f, pm, SANS, 22.0, 0.0, &clock(ui, now, true), 612.0, 4.0, t.dim);
+
+    // level meter
+    let level = if !d.playing {
+        0.0
+    } else if !w.values.is_empty() {
+        (0..4).map(|i| band(&w.values, i, 4)).sum::<f32>() / 4.0 * 1.2
+    } else {
+        0.6 + 0.15 * (secs * 3.1).sin()
+    };
+    let lit = (level.clamp(0.0, 1.0) * 14.0).round() as usize;
+    for i in 0..14 {
+        let h = 6.6 + 2.2 * i as f32;
+        rect(pm, 322.0 + i as f32 * 14.0, 82.0 - h, 9.0, h, if i < lit { t.accent } else { t.raised }, 255);
+    }
+
+    // the big readout between the seek arrows
+    let readout = if d.live { format!("{:02}:{:02}", d.pos as u32 / 60, d.pos as u32 % 60) } else { "--:--".into() };
+    let mut size = 150.0;
+    while size > 80.0 && tw(f, SANS, size, 2.0, &readout) > 344.0 {
+        size -= 4.0;
+    }
+    tx(f, pm, SANS, size, 2.0, &readout, 306.0, 100.0 + (150.0 - size) / 2.0, t.accent);
+
+    // the dial's needle at the playhead
+    let [kx, ky, kr] = t.keepout;
+    if kr > 0.0 && d.dur > 0.0 {
+        let a = (134.0 + 94.0 * d.frac).to_radians();
+        let at = |r: f32| (kx + r * a.cos(), ky - r * a.sin());
+        if let Some(p) = polyline(&[at(kr), at(kr + 38.0)]) {
+            stroke(pm, &p, t.accent, 255, 4.0, false);
+        }
+    }
+    if blink {
+        let line2 = radio_line2(&d);
+        let s = ell(f, SANS, 26.0, 0.0, &line2, 700.0);
+        let lw = tw(f, SANS, 26.0, 0.0, &s);
+        tx(f, pm, SANS, 26.0, 0.0, "_", 36.0 + lw, 354.0, t.dim);
+    }
+    volume(f, ui, sid, w, [30.0, 52.0, 212.0, 212.0], 0.0, pm, now);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn radio_still(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, pm: &mut Pixmap, now: Instant, ch: usize) {
+    let t = &ui.theme;
+    let d = track(ui, sid, w, now);
     rect(pm, 0.0, 0.0, W as f32, H as f32, t.bg, 255);
 
     // the radio's status line
-    rect(pm, 20.0, 12.0, 12.0, 12.0, if d.playing || blink { t.accent } else { t.raised }, 255);
-    let ch = ui.nav_list().iter().position(|s| s == sid).map(|i| i + 1).unwrap_or(1);
     tx(f, pm, SANS, 22.0, 0.0, &format!("RX   CH-{ch:02} MEDIA   LINK STABLE"), 40.0, 4.0, t.accent);
-    tx(f, pm, SANS, 22.0, 0.0, &clock(ui, now, true), 612.0, 4.0, t.dim);
     rect(pm, 20.0, 32.0, 708.0, 1.0, t.line, 255);
 
     // the picture window
@@ -755,32 +862,11 @@ fn radio(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, pm: &mut Pixmap, now: In
     let s = ell(f, SANS, 18.0, 0.0, &src, 236.0);
     tx(f, pm, SANS, 18.0, 0.0, &s, 20.0, 280.0, t.faint);
 
-    // level meter
     tx(f, pm, SANS, 20.0, 0.0, "LVL", 286.0, 56.0, t.faint);
-    let level = if !d.playing {
-        0.0
-    } else if !w.values.is_empty() {
-        (0..4).map(|i| band(&w.values, i, 4)).sum::<f32>() / 4.0 * 1.2
-    } else {
-        0.6 + 0.15 * (secs * 3.1).sin()
-    };
-    let lit = (level.clamp(0.0, 1.0) * 14.0).round() as usize;
-    for i in 0..14 {
-        let h = 6.6 + 2.2 * i as f32;
-        rect(pm, 322.0 + i as f32 * 14.0, 82.0 - h, 9.0, h, if i < lit { t.accent } else { t.raised }, 255);
-    }
     if let Some((n, of)) = d.num {
         let s = if of > 0 { format!("TRK {n:02}/{of:02}") } else { format!("TRK {n:02}") };
         tx(f, pm, SANS, 20.0, 0.0, &s, 286.0, 96.0, t.faint);
     }
-
-    // the big readout between the seek arrows
-    let readout = if d.live { format!("{:02}:{:02}", d.pos as u32 / 60, d.pos as u32 % 60) } else { "--:--".into() };
-    let mut size = 150.0;
-    while size > 80.0 && tw(f, SANS, size, 2.0, &readout) > 344.0 {
-        size -= 4.0;
-    }
-    tx(f, pm, SANS, size, 2.0, &readout, 306.0, 100.0 + (150.0 - size) / 2.0, t.accent);
     tri_fill(pm, [(296.0, 166.0), (270.0, 186.0), (296.0, 206.0)], t.dim);
     tri_fill(pm, [(660.0, 166.0), (686.0, 186.0), (660.0, 206.0)], t.dim);
     tx(f, pm, SANS, 20.0, 0.0, if d.playing || !d.live { "ELAPSED" } else { "HOLD" }, 314.0, 254.0, t.faint);
@@ -789,7 +875,7 @@ fn radio(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, pm: &mut Pixmap, now: In
         tx(f, pm, SANS, 20.0, 0.0, &s, 540.0, 254.0, t.dim);
     }
 
-    // the knob is the tuning dial: 0 to 100 down its left side, the needle at the playhead
+    // the knob is the tuning dial: 0 to 100 down its left side
     let [kx, ky, kr] = t.keepout;
     if kr > 0.0 {
         let at = |deg: f32, r: f32| {
@@ -807,12 +893,6 @@ fn radio(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, pm: &mut Pixmap, now: In
                 tx_center(f, pm, SANS, 18.0, 0.0, &(i * 5).to_string(), lx, ly - 9.0, t.faint);
             }
         }
-        if d.dur > 0.0 {
-            let deg = 134.0 + 94.0 * d.frac;
-            if let Some(p) = polyline(&[at(deg, kr), at(deg, kr + 38.0)]) {
-                stroke(pm, &p, t.accent, 255, 4.0, false);
-            }
-        }
     }
 
     // subtitles and the keys
@@ -820,18 +900,8 @@ fn radio(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, pm: &mut Pixmap, now: In
     let line1 = if d.artist.is_empty() { d.title.to_string() } else { format!("{}: {}", d.artist.to_uppercase(), d.title) };
     let s = ell(f, SANS, 34.0, 0.0, &line1, 728.0);
     tx(f, pm, SANS, 34.0, 0.0, &s, 36.0, 320.0, t.text);
-    let mut line2 = String::new();
-    if !d.album.is_empty() {
-        line2 = format!("from {}.", d.album);
-    }
-    if !d.next.is_empty() {
-        line2 = format!("{line2} Up next: {}", d.next).trim().to_string();
-    }
-    let s = ell(f, SANS, 26.0, 0.0, line2.trim_end_matches('.'), 700.0);
-    let lw = tx(f, pm, SANS, 26.0, 0.0, &s, 36.0, 354.0, t.dim);
-    if blink {
-        tx(f, pm, SANS, 26.0, 0.0, "_", 36.0 + lw, 354.0, t.dim);
-    }
+    let s = ell(f, SANS, 26.0, 0.0, &radio_line2(&d), 700.0);
+    tx(f, pm, SANS, 26.0, 0.0, &s, 36.0, 354.0, t.dim);
     let ink = t.bg;
     for (name, z) in RADIO_KEYS {
         if !offers(w, name) {
@@ -881,7 +951,6 @@ fn radio(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, pm: &mut Pixmap, now: In
             }
         }
     }
-    volume(f, ui, sid, w, art, 0.0, pm, now);
 }
 
 // ---------------------------------------------------------------- swiss
@@ -897,6 +966,20 @@ const SWISS_KEYS: [(&str, [f32; 4]); 7] = [
 ];
 
 fn swiss(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, pm: &mut Pixmap, now: Instant) {
+    fx::layer(pm, still_key(ui, w, &[]), |pm| swiss_still(f, ui, sid, w, pm, now));
+    let t = &ui.theme;
+    let d = track(ui, sid, w, now);
+    tx(f, pm, STRONG, 14.0, 0.0, &clock(ui, now, false), 532.0, 16.0, t.text);
+    if d.live {
+        tx(f, pm, STRONG, 40.0, -1.0, &fmt_time(d.pos), 28.0, 268.0, t.text);
+    }
+    if d.dur > 0.0 {
+        rect(pm, 28.0, 326.0, 496.0 * d.frac, 6.0, t.accent, 255);
+    }
+    volume(f, ui, sid, w, [560.0, 180.0, 160.0, 160.0], 0.0, pm, now);
+}
+
+fn swiss_still(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, pm: &mut Pixmap, now: Instant) {
     let t = &ui.theme;
     let d = track(ui, sid, w, now);
     // the ground and its six-column grid come from the theme's backdrop (render::draw_deco)
@@ -910,7 +993,6 @@ fn swiss(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, pm: &mut Pixmap, now: In
         let s = if of > 0 { format!("{n:02} / {of:02}") } else { format!("{n:02}") };
         tx(f, pm, SANS, 14.0, 0.0, &s, 406.0, 16.0, t.dim);
     }
-    tx(f, pm, STRONG, 14.0, 0.0, &clock(ui, now, false), 532.0, 16.0, t.text);
     rect(pm, 28.0, 44.0, 712.0, 2.0, t.line, 255);
 
     // the title, as big as it will go before the knob
@@ -939,19 +1021,11 @@ fn swiss(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, pm: &mut Pixmap, now: In
     }
     let s = ell(f, SANS, 18.0, 0.0, &line, 516.0);
     tx(f, pm, SANS, 18.0, 0.0, &s, 28.0, 230.0, t.dim);
-    let art = [560.0, 180.0, 160.0, 160.0];
-    artwork(ui, w, pm, art, 0.0);
-
-    if d.live {
-        tx(f, pm, STRONG, 40.0, -1.0, &fmt_time(d.pos), 28.0, 268.0, t.text);
-    }
+    artwork(ui, w, pm, [560.0, 180.0, 160.0, 160.0], 0.0);
     if d.dur > 0.0 {
         tx_right(f, pm, SANS, 18.0, 0.0, &fmt_time(d.dur), 515.0, 288.0, t.dim);
     }
     rect(pm, 28.0, 328.0, 496.0, 2.0, t.line, 255);
-    if d.dur > 0.0 {
-        rect(pm, 28.0, 326.0, 496.0 * d.frac, 6.0, t.accent, 255);
-    }
 
     // seven equal squares
     for (name, z) in SWISS_KEYS {
@@ -992,5 +1066,4 @@ fn swiss(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, pm: &mut Pixmap, now: In
             rect(pm, z[0] + z[2] - 16.0, z[1] + 6.0, 10.0, 10.0, t.accent, 255);
         }
     }
-    volume(f, ui, sid, w, art, 0.0, pm, now);
 }

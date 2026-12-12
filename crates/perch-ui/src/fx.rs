@@ -258,6 +258,42 @@ pub fn backdrop(pm: &mut Pixmap, bg: Rgb, glow: Rgba, cx: f32, cy: f32, rx: f32,
     });
 }
 
+thread_local! {
+    static BASE: RefCell<Option<(u64, Pixmap)>> = const { RefCell::new(None) };
+}
+
+/// The still part of a screen, cached: on a new `key` it is drawn by `make` over a copy of
+/// what `pm` already holds, kept, and from then on just copied in (one memcpy). Draw only what
+/// moves (time, progress, meters) after it. One slot: the screen on show.
+pub fn layer(pm: &mut Pixmap, key: u64, make: impl FnOnce(&mut Pixmap)) {
+    // a transition draws onto a transparent layer; don't let that ground be reused later
+    let key = key ^ (pm.data().get(3).copied().unwrap_or(0) as u64) << 56;
+    BASE.with(|b| {
+        let mut b = b.borrow_mut();
+        let fresh = b.as_ref().is_some_and(|(k, p)| *k == key && p.width() == pm.width() && p.height() == pm.height());
+        if !fresh {
+            let mut base = pm.clone();
+            make(&mut base);
+            *b = Some((key, base));
+        }
+        if let Some((_, base)) = b.as_ref() {
+            pm.data_mut().copy_from_slice(base.data());
+        }
+    });
+}
+
+/// A cheap identity for a picture: its size and a sparse sample of its pixels.
+pub fn image_id(src: &Pixmap) -> u64 {
+    let mut hs = std::collections::hash_map::DefaultHasher::new();
+    (src.width(), src.height()).hash(&mut hs);
+    let d = src.data();
+    let step = (d.len() / 97).max(1);
+    for i in (0..d.len()).step_by(step) {
+        d[i].hash(&mut hs);
+    }
+    hs.finish()
+}
+
 /// Halve a pixmap by averaging 2x2 blocks (one mip level).
 fn halve(src: &Pixmap) -> Option<Pixmap> {
     let (w, h) = (src.width() / 2, src.height() / 2);
@@ -280,15 +316,7 @@ fn halve(src: &Pixmap) -> Option<Pixmap> {
 /// Album art drawn the way a browser would: mip-mapped down to the size it is shown at, then
 /// filtered, with anti-aliased rounded corners. Made once per picture and size, then cached.
 pub fn art(pm: &mut Pixmap, src: &Pixmap, x: f32, y: f32, w: f32, h: f32, r: f32) {
-    // identity of the picture: its size and a sparse sample of its pixels
-    let mut hs = std::collections::hash_map::DefaultHasher::new();
-    (src.width(), src.height()).hash(&mut hs);
-    let d = src.data();
-    let step = (d.len() / 97).max(1);
-    for i in (0..d.len()).step_by(step) {
-        d[i].hash(&mut hs);
-    }
-    let id = hs.finish();
+    let id = image_id(src);
     let (fx, fy) = (x - x.floor(), y - y.floor());
     let key = key_of("art", &[w, h, r, fx, fy, (id & 0xffff) as f32, (id >> 16 & 0xffff) as f32, (id >> 32 & 0xffff) as f32], &[]);
     sprite(pm, key, x, y, w.ceil() as u32 + 1, h.ceil() as u32 + 1, |s| {
@@ -315,6 +343,9 @@ struct CrtLut {
     mul: Vec<u16>,
     /// glow added for a blurred level 0..255, per channel (g squared x glow x tint)
     bloom: [[u16; 256]; 3],
+    /// the last frame before and after the glass, so unchanged rows are copied, not recomputed
+    prev_src: Vec<u8>,
+    prev_out: Vec<u8>,
 }
 
 thread_local! {
@@ -385,52 +416,95 @@ pub fn crt(pm: &mut Pixmap, tint: Rgb, pitch: f32, depth: f32, glow: f32, vig: f
                     *v = (gf * gf * glow * tint[ch] as f32).round() as u16;
                 }
             }
-            *c = Some(CrtLut { key, from, wx, wy, mul, bloom });
+            *c = Some(CrtLut { key, from, wx, wy, mul, bloom, prev_src: Vec::new(), prev_out: Vec::new() });
         }
-        let Some(lut) = c.as_ref() else { return };
+        let Some(lut) = c.as_mut() else { return };
         let src = pm.data().to_vec();
-        // the bloom: a soft copy at half size (a 7 px disc is a Gaussian of about 3.5 px)
-        let (hw, hh) = (w / 2, h / 2);
-        let mut half = [vec![0u8; hw * hh], vec![0u8; hw * hh], vec![0u8; hw * hh]];
-        for y in 0..hh {
-            let (r0, r1) = (2 * y * w * 4, (2 * y + 1) * w * 4);
-            for x in 0..hw {
-                let (a, b) = (r0 + 8 * x, r1 + 8 * x);
-                for (ch, buf) in half.iter_mut().enumerate() {
-                    let v = src[a + ch] as u32 + src[a + 4 + ch] as u32 + src[b + ch] as u32 + src[b + 4 + ch] as u32;
-                    buf[y * hw + x] = ((v + 2) / 4) as u8;
-                }
-            }
-        }
-        for buf in half.iter_mut() {
-            blur_u8(buf, hw, hh, 1.75);
-        }
-        let out = pm.data_mut();
         let row = w * 4;
-        for y in 0..h {
-            let hrow = (y / 2).min(hh - 1) * hw;
-            for x in 0..w {
-                let i = y * w + x;
-                let p0 = lut.from[i] as usize * 4;
-                let sx0 = lut.from[i] as usize % w;
-                let p1 = if sx0 + 1 < w { p0 + 4 } else { p0 };
-                let p2 = if p0 + row < src.len() { p0 + row } else { p0 };
-                let p3 = if sx0 + 1 < w { p2 + 4 } else { p2 };
-                let (fx, fy) = (lut.wx[i] as u32, lut.wy[i] as u32);
-                let (ix, iy) = (255 - fx, 255 - fy);
-                let hi = hrow + (x / 2).min(hw - 1);
-                let m = lut.mul[i] as u32;
-                for ch in 0..3 {
-                    let top = src[p0 + ch] as u32 * ix + src[p1 + ch] as u32 * fx;
-                    let bot = src[p2 + ch] as u32 * ix + src[p3 + ch] as u32 * fx;
-                    let col = (top * iy + bot * fy) / (255 * 255);
-                    let v = (col + lut.bloom[ch][half[ch][hi] as usize] as u32) * m >> 8;
-                    out[i * 4 + ch] = v.min(255) as u8;
+        // which rows changed since the last frame; the glass reaches ~20 px (bloom and bulge)
+        let fresh = lut.prev_src.len() != src.len();
+        let mut need = vec![fresh; h];
+        if !fresh {
+            const REACH: usize = 24;
+            for y in 0..h {
+                if src[y * row..(y + 1) * row] != lut.prev_src[y * row..(y + 1) * row] {
+                    for n in need.iter_mut().take((y + REACH + 1).min(h)).skip(y.saturating_sub(REACH)) {
+                        *n = true;
+                    }
                 }
-                out[i * 4 + 3] = 255;
+            }
+            if !need.iter().any(|n| *n) {
+                pm.data_mut().copy_from_slice(&lut.prev_out);
+                return;
             }
         }
+        let mut out = if fresh { vec![0u8; src.len()] } else { std::mem::take(&mut lut.prev_out) };
+        let (hw, hh) = (w / 2, h / 2);
+        let mut y = 0;
+        while y < h {
+            if !need[y] {
+                y += 1;
+                continue;
+            }
+            let start = y;
+            while y < h && need[y] {
+                y += 1;
+            }
+            crt_rows(lut, &src, &mut out, w, h, hw, hh, start, y);
+        }
+        pm.data_mut().copy_from_slice(&out);
+        lut.prev_out = out;
+        lut.prev_src = src;
     });
+}
+
+/// The glass for output rows `y0..y1`: a blurred half-size copy of the band (with room for the
+/// blur to reach in), then bulge, bloom, scanlines and vignette per pixel, in integers.
+#[allow(clippy::too_many_arguments)]
+fn crt_rows(lut: &CrtLut, src: &[u8], out: &mut [u8], w: usize, h: usize, hw: usize, hh: usize, y0: usize, y1: usize) {
+    const PAD: usize = 12;
+    let (ha, hb) = ((y0 / 2).saturating_sub(PAD), ((y1 + 1) / 2 + PAD).min(hh));
+    let rows = hb - ha;
+    let mut half = [vec![0u8; hw * rows], vec![0u8; hw * rows], vec![0u8; hw * rows]];
+    for hy in 0..rows {
+        let sy = (ha + hy) * 2;
+        let (r0, r1) = (sy * w * 4, (sy + 1).min(h - 1) * w * 4);
+        for x in 0..hw {
+            let (a, b) = (r0 + 8 * x, r1 + 8 * x);
+            for (ch, buf) in half.iter_mut().enumerate() {
+                let v = src[a + ch] as u32 + src[a + 4 + ch] as u32 + src[b + ch] as u32 + src[b + 4 + ch] as u32;
+                buf[hy * hw + x] = ((v + 2) / 4) as u8;
+            }
+        }
+    }
+    // the bloom: a 7 px disc is a Gaussian of about 3.5 px, 1.75 at half size
+    for buf in half.iter_mut() {
+        blur_u8(buf, hw, rows, 1.75);
+    }
+    let row = w * 4;
+    for y in y0..y1 {
+        let hrow = ((y / 2).clamp(ha, hb - 1) - ha) * hw;
+        for x in 0..w {
+            let i = y * w + x;
+            let p0 = lut.from[i] as usize * 4;
+            let sx0 = lut.from[i] as usize % w;
+            let p1 = if sx0 + 1 < w { p0 + 4 } else { p0 };
+            let p2 = if p0 + row < src.len() { p0 + row } else { p0 };
+            let p3 = if sx0 + 1 < w { p2 + 4 } else { p2 };
+            let (fx, fy) = (lut.wx[i] as u32, lut.wy[i] as u32);
+            let (ix, iy) = (255 - fx, 255 - fy);
+            let hi = hrow + (x / 2).min(hw - 1);
+            let m = lut.mul[i] as u32;
+            for ch in 0..3 {
+                let top = src[p0 + ch] as u32 * ix + src[p1 + ch] as u32 * fx;
+                let bot = src[p2 + ch] as u32 * ix + src[p3 + ch] as u32 * fx;
+                let col = (top * iy + bot * fy) / (255 * 255);
+                let v = (col + lut.bloom[ch][half[ch][hi] as usize] as u32) * m >> 8;
+                out[i * 4 + ch] = v.min(255) as u8;
+            }
+            out[i * 4 + 3] = 255;
+        }
+    }
 }
 
 /// A circle path helper for callers that only have a centre.
