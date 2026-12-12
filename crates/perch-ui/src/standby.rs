@@ -135,6 +135,7 @@ pub fn draw(f: &mut Fonts, ui: &Ui, pm: &mut Pixmap, now: Instant) {
         "photos" => photos(f, ui, pm, now, sb),
         "analog" => analog(f, ui, pm, now),
         "words" => words(f, ui, pm, now),
+        _ if crate::overhaul::on(ui) => crate::overhaul::standby_clock(f, ui, pm, now, hms(ui, now), &date_line(ui, now)),
         _ => big_clock(f, ui, pm, now),
     }
     // which face, for a moment after it changes

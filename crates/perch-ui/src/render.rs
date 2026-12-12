@@ -758,6 +758,7 @@ fn widget(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, r: [f32; 4], pm: &mut P
         "bot" if crate::overhaul::on(ui) => crate::overhaul::bot(f, ui, w, r, pm, now),
         "bot" => crate::bot::draw(f, ui, w, r, pm, now),
         "button" => button(f, ui, sid, w, r, pm, now),
+        "menu" if crate::overhaul::on(ui) => crate::overhaul::menu(f, ui, sid, w, r, pm, now),
         "menu" => menu(f, ui, sid, w, r, pm),
         "nowplaying" if w.style == "retro" && crate::skin::active(ui) => crate::skin::draw(f, ui, sid, w, r, pm, now),
         "nowplaying" if w.style == "retro" => crate::retro::draw(f, ui, sid, w, r, pm, now),

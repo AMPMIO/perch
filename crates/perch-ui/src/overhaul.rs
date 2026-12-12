@@ -769,3 +769,115 @@ pub fn player(f: &mut Fonts, ui: &Ui, sid: &str, w: &perch_proto::Widget, r: [f3
         }
     }
 }
+
+/// Lists (Settings, the Notification Center, the library, issues) as a terminal index: numbered
+/// chamfered rows, the picked one lit with a cursor, tabs as angular cells. Same geometry as the
+/// normal list, so touch and the knob land the same.
+pub fn menu(f: &mut Fonts, ui: &Ui, sid: &str, w: &perch_proto::Widget, r: [f32; 4], pm: &mut Pixmap, now: Instant) {
+    let t = &ui.theme;
+    let s = secs(ui, now);
+    let g = crate::render::menu_geom(t, w, r);
+    let active = w.tab.unwrap_or(0) as usize;
+    for (i, (z, label)) in g.tabs.iter().zip(&w.tabs).enumerate() {
+        let on = i == active;
+        chamfer(pm, z[0], z[1], z[2], z[3], 10.0, if on { t.accent } else { t.surface }, 255, if on { t.accent } else { t.line }, 255, 1.0);
+        f.draw(pm, MONO, 9.0, &format!("{:02}", i + 1), z[0] + 10.0, z[1] + 14.0, if on { t.bg } else { t.faint });
+        let lab = f.fit(CONDENSED, 22.0, &label.to_uppercase(), z[2] - 20.0);
+        f.centered(pm, CONDENSED, 22.0, &lab, z[0] + z[2] / 2.0, z[1] + z[3] / 2.0 + 9.0, if on { t.bg } else { t.dim });
+    }
+    let n = w.items.len();
+    let [lx0, ly0, lw0, lh0] = g.list;
+    if n == 0 {
+        let msg = if w.text.is_empty() { "NO ENTRIES" } else { w.text.as_str() };
+        let on = blink(s, 1.2, 0.7);
+        if on {
+            f.centered(pm, MONO, 15.0, &msg.to_uppercase(), lx0 + lw0 / 2.0, ly0 + lh0 / 2.0, t.dim);
+        }
+        return;
+    }
+    let st = ui.menu_state(sid, w);
+    let sel = st.sel.min(n - 1);
+    let top = crate::render::menu_top(sel, st.top, g.visible, n);
+    for i in top..(top + g.visible).min(n) {
+        let it = &w.items[i];
+        let ry = ly0 + (i - top) as f32 * g.row_h;
+        let rh = g.row_h - 6.0;
+        let rw = t.right_limit(ry, ry + rh).min(lx0 + lw0) - lx0;
+        let picked = i == sel;
+        if picked {
+            chamfer(pm, lx0, ry, rw, rh, 10.0, crate::theme::mix(t.surface, t.accent, 0.16), 255, t.accent, 255, 2.0);
+            if blink(s, 0.8, 0.6) {
+                rect(pm, lx0 + 8.0, ry + 14.0, 5.0, rh - 28.0, t.accent, 255);
+            }
+        } else {
+            chamfer(pm, lx0, ry, rw, rh, 10.0, t.surface, 255, t.line, 255, 1.0);
+        }
+        f.draw(pm, MONO, 11.0, &format!("{:02}", i + 1), lx0 + 20.0, ry + rh / 2.0 + 4.0, if picked { t.accent } else { t.faint });
+        let mut tx = lx0 + 48.0;
+        if !it.tone.is_empty() {
+            rect(pm, tx, ry + rh / 2.0 - 5.0, 10.0, 10.0, t.tone_or(&it.tone, t.dim), 255);
+            tx += 20.0;
+        }
+        let vw = if it.value.is_empty() { 0.0 } else { f.width(MONO, 14.0, &it.value.to_uppercase()) + 16.0 };
+        if vw > 0.0 {
+            f.right(pm, MONO, 14.0, &it.value.to_uppercase(), lx0 + rw - 18.0, ry + rh / 2.0 + 5.0, if picked { t.text } else { t.dim });
+        }
+        let avail = lx0 + rw - 18.0 - vw - tx;
+        let lab = f.fit(CONDENSED, 24.0, &it.label.to_uppercase(), avail);
+        if it.sub.is_empty() {
+            f.draw(pm, CONDENSED, 24.0, &lab, tx, ry + rh / 2.0 + 8.0, if picked { t.text } else { t.dim });
+        } else {
+            f.draw(pm, CONDENSED, 24.0, &lab, tx, ry + 28.0, if picked { t.text } else { t.dim });
+            let sub = f.fit(MONO, 12.0, &it.sub.to_uppercase(), avail);
+            f.draw(pm, MONO, 12.0, &sub, tx, ry + 48.0, t.faint);
+        }
+    }
+    if n > g.visible {
+        let track = lh0 - 6.0;
+        let segs = 12;
+        let sh = track / segs as f32;
+        let first = (top as f32 / n as f32 * segs as f32) as usize;
+        let last = (((top + g.visible) as f32 / n as f32) * segs as f32).ceil() as usize;
+        for k in 0..segs {
+            let on = k >= first && k < last.max(first + 1);
+            rect(pm, W as f32 - 10.0, ly0 + k as f32 * sh, 5.0, sh - 2.0, if on { t.accent } else { t.raised }, 255);
+        }
+    }
+}
+
+/// The standby clock in overhaul mode: the time as a huge readout between hazard bands, the date,
+/// and the link state. It redraws once a second, so nothing here sweeps.
+pub fn standby_clock(f: &mut Fonts, ui: &Ui, pm: &mut Pixmap, now: Instant, hms: Option<(i64, i64, i64)>, date: &str) {
+    let t = &ui.theme;
+    let (w, h) = (W as f32, H as f32);
+    hazard_off(pm, 0.0, 0.0, w, 16.0, t.warn, t.bg, 0.0);
+    hazard_off(pm, 0.0, h - 16.0, w, 16.0, t.warn, t.bg, 11.0);
+    f.draw(pm, MONO, 12.0, "STANDBY MODE  //  LINK SECURE", 24.0, 42.0, t.dim);
+    let right = t.right_limit(60.0, 400.0).min(w) - 24.0;
+    let Some((hh, mm, ss)) = hms else {
+        f.draw(pm, CONDENSED, 40.0, "AWAITING TIME SIGNAL", 24.0, h / 2.0, t.faint);
+        return;
+    };
+    let s = format!("{hh:02}:{mm:02}");
+    let size = f.shrink_to_fit(CONDENSED, 230.0, 80.0, &s, right - 24.0 - 120.0);
+    let tw = f.width(CONDENSED, size, &s);
+    let x0 = 24.0 + ((right - 24.0) - (tw + 110.0)) / 2.0;
+    let base = h / 2.0 + size * 0.36;
+    f.draw(pm, CONDENSED, size, &s, x0, base, t.text);
+    let sec = format!("{ss:02}");
+    f.draw(pm, CONDENSED, 72.0, &sec, x0 + tw + 18.0, base, t.accent);
+    f.draw(pm, MONO, 11.0, "SEC", x0 + tw + 22.0, base - 70.0, t.faint);
+    // the minute as sixty cells
+    let (cx, cy, cw) = (x0, base + 26.0, (tw + 110.0) / 60.0);
+    for k in 0..60 {
+        let on = k <= ss;
+        rect(pm, cx + k as f32 * cw, cy, cw - 2.0, 8.0, if on { t.accent } else { t.raised }, 255);
+    }
+    f.draw(pm, MONO, 18.0, &date.to_uppercase(), x0, cy + 40.0, t.dim);
+    let mut x = 24.0;
+    for (word, c) in [("LINK", if ui.hub { t.ok } else { t.err }), ("SYNC", t.ok), ("PWR", t.dim)] {
+        x += cell(f, pm, x, h - 44.0, word, true, c, t.bg, t.faint) + 6.0;
+    }
+    let _ = now;
+    f.right(pm, MONO, 11.0, "TOUCH OR PRESS TO RESUME", w - 24.0, h - 32.0, t.faint);
+}

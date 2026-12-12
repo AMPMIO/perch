@@ -542,7 +542,9 @@ CAUTION or a blinking DANGER flag. The player becomes a signal console (the cove
 crosshair and a sweeping scan, the visualiser as a scope with caution and danger zones, a
 segmented timeline with time codes), and the Bots screen a consensus console: up to three units
 side by side, the one you're talking to lit and animated (receiving, processing, transmitting),
-over a comms log. A question arrives as a full-screen ALERT strobe between hazard bands, then
+over a comms log. Lists (Settings, the Notification Center, the library) become a numbered index
+with a blinking cursor, and the standby clock a huge readout between hazard bands with the minute
+as sixty cells. A question arrives as a full-screen ALERT strobe between hazard bands, then
 settles into the alarm card. It's always moving, so it
 draws 30 frames a second (about 20 ms a frame on the Car Thing). Inspired by 90s anime mecha
 interfaces; every name, code and letter in it is Perch's own.
@@ -653,8 +655,8 @@ frames.
 
 Next, in this order:
 
-* **Overhaul mode, part three**: its own menus, Settings, Notification Center, quick menu and
-  standby faces; Japanese-style system labels (needs an OFL CJK font)
+* **Overhaul mode, part three**: the quick menu and the other standby faces in its style;
+  Japanese-style system labels (needs an OFL CJK font)
 * **Gaming, part two**: perch-hub on Windows for frame rates (PresentMon), and live game data
   (Counter-Strike 2, Dota 2, League of Legends local APIs)
 
