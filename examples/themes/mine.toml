@@ -27,3 +27,4 @@ alert   = "alarm"     # card | alarm   (how questions from agents arrive)
 display = "condensed" # bold | condensed | narrow | mono   (titles and big numbers)
 codes   = true        # system codes on panel labels ("3F // CPU") and ruler ticks on frames
 caps    = true        # screen titles in capitals
+motion  = "wipe"      # slide | fade | wipe | glitch | none   (how screens change)

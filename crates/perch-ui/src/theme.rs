@@ -52,6 +52,8 @@ pub struct Theme {
     pub codes: bool,
     /// Screen titles in capitals.
     pub caps: bool,
+    /// How screens change: "slide" | "fade" | "wipe" | "glitch" | "none".
+    pub motion: String,
 }
 
 impl Default for Theme {
@@ -79,6 +81,7 @@ impl Default for Theme {
             display: crate::text::BOLD,
             codes: false,
             caps: false,
+            motion: "slide".into(),
         }
     }
 }
@@ -170,6 +173,9 @@ impl Theme {
         }
         if let Some(c) = t.caps {
             self.caps = c;
+        }
+        if let Some(m) = &t.motion {
+            self.motion = if ["slide", "fade", "wipe", "glitch", "none"].contains(&m.as_str()) { m.clone() } else { "slide".into() };
         }
     }
 

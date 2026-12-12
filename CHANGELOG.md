@@ -6,6 +6,8 @@ commits that shipped them.
 ## Unreleased
 
 ### Added
+- Themes: each has its own screen change (`motion`: slide, fade, wipe, glitch, none), and Perch
+  for Mac has a theme editor with a live preview that saves to `~/.config/perch/themes/`.
 - Bots: a split view (the default): the face on the left, the live conversation on the right
   (your words, its answers as they stream, what it is doing). `PERCH_BOTS_LAYOUT=face` for the
   old look. Widgets can carry `lines`, a transcript.

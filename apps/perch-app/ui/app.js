@@ -929,9 +929,52 @@ pages.appearance = async () => {
   });
   (async () => { for (const { t, img } of tiles) { try { img.src = await invoke('theme_preview', { name: t.id }); } catch (e) {} } })();
 
-  main.append(h('h1', {}, 'Appearance'), h('p', { class: 'lede' }, 'A theme sets the whole look: colours, type, panels and how questions arrive. The media player tints itself from the album art in every theme.'),
-    h('div', { class: 'card' }, h('h2', {}, 'Theme'), grid,
-      h('p', { class: 'hint' }, 'Make your own: copy a theme into ~/.config/perch/themes/<name>.toml and change what you like. It shows up here.')),
+  // the editor: start from any theme, change anything, see it on the current screen
+  const editor = h('div', { class: 'card' });
+  const openEditor = async (from) => {
+    const base = await invoke('theme_get', { name: from }).catch(() => ({}));
+    const th = Object.assign({}, base);
+    delete th.name; delete th.skin; delete th.keepout;
+    const img = h('img', { class: 'editor-preview', alt: '' });
+    let timer = null;
+    const refresh = () => { clearTimeout(timer); timer = setTimeout(async () => { try { img.src = await invoke('theme_preview_custom', { theme: th }); } catch (e) {} }, 200); };
+    const name = h('input', { type: 'text', placeholder: 'Name, e.g. Midnight', value: themes.find((x) => x.id === from && x.custom) ? from : '' });
+    const colour = (k, label) => { const i = h('input', { type: 'color', value: th[k] || '#000000' }); i.addEventListener('input', () => { th[k] = i.value; refresh(); }); return h('label', { class: 'tok' }, i, h('span', {}, label)); };
+    const choose = (k, label, opts) => { const s = h('select', {}, opts.map((o) => h('option', { value: o }, o || 'none'))); s.value = th[k] || opts[0]; s.addEventListener('change', () => { th[k] = s.value; refresh(); }); return h('label', {}, h('span', { class: 'small muted' }, label), s); };
+    const flag = (k, label) => h('label', { class: 'row' }, sw(!!th[k], (on) => { th[k] = on; refresh(); }), h('span', {}, label));
+    const radius = h('input', { type: 'range', min: 0, max: 24, value: th.radius ?? 16 });
+    radius.addEventListener('input', () => { th.radius = +radius.value; refresh(); });
+    editor.replaceChildren(h('div', { class: 'spread' }, h('h2', {}, 'Make your own'), h('button', { onclick: () => editor.replaceChildren(editorIntro()) }, 'Close')),
+      h('div', { class: 'editor' },
+        h('div', {}, img),
+        h('div', {},
+          h('div', { class: 'toks' }, [['bg', 'Background'], ['surface', 'Panels'], ['raised', 'Buttons'], ['line', 'Lines'], ['text', 'Text'], ['dim', 'Labels'], ['faint', 'Hints'], ['accent', 'Accent'], ['ok', 'Good'], ['warn', 'Warning'], ['err', 'Alarm']].map(([k, l]) => colour(k, l))),
+          h('div', { class: 'form-row' },
+            choose('panel', 'Panels', ['card', 'frame', 'flat']),
+            choose('deco', 'Background', ['', 'hex', 'grid', 'dots', 'scanlines']),
+            choose('gauge', 'Gauges', ['ring', 'segments']),
+            choose('display', 'Big type', ['bold', 'condensed', 'narrow', 'mono']),
+            choose('alert', 'Questions', ['card', 'alarm']),
+            choose('motion', 'Changing screens', ['slide', 'fade', 'wipe', 'glitch', 'none'])),
+          h('div', { class: 'row', style: { marginTop: '12px', gap: '18px' } }, flag('codes', 'System codes'), flag('caps', 'Capital titles'),
+            h('label', { class: 'row' }, h('span', { class: 'small muted' }, 'Corners'), radius)),
+          h('div', { class: 'row', style: { marginTop: '16px' } }, name,
+            h('button', { class: 'primary', onclick: async () => {
+              await attempt(() => invoke('theme_save', { name: name.value, theme: th }), 'Saved and on the Car Thing');
+              go('appearance');
+            } }, 'Save and use it')))));
+    refresh();
+  };
+  const editorIntro = () => {
+    const from = h('select', {}, themes.map((x) => h('option', { value: x.id }, x.title)));
+    from.value = chosen;
+    return h('div', { class: 'spread' }, h('div', {}, h('h2', {}, 'Make your own'), h('p', { class: 'small muted' }, 'Start from any theme, change colours, panels, type and motion, and watch it on the current screen.')),
+      h('div', { class: 'row' }, from, h('button', { class: 'primary', onclick: () => openEditor(from.value) }, 'Edit a copy')));
+  };
+  editor.append(editorIntro());
+
+  main.append(h('h1', {}, 'Appearance'), h('p', { class: 'lede' }, 'A theme sets the whole look: colours, type, panels, how questions arrive and how screens change. The media player tints itself from the album art in every theme.'),
+    h('div', { class: 'card' }, h('h2', {}, 'Theme'), grid), editor,
     h('div', { class: 'overview' }, wrap,
       h('div', { class: 'stats' },
         h('div', { class: 'card' }, h('h2', {}, 'Accent'), h('p', {}, 'Use the theme’s own, or pick one to override it.'), sw_),

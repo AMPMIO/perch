@@ -221,3 +221,11 @@ h3.section { margin: 26px 0 10px; font-size: 13px; color: var(--dim); text-trans
 .deck-btn.sel { border-color: var(--text); }
 .deck-btn.empty { background: none; border: 2px dashed var(--line); color: var(--faint); font-size: 26px; }
 .deck-btn.empty.sel { border-color: var(--accent); }
+
+/* theme editor */
+.editor { display: grid; grid-template-columns: minmax(300px, 1fr) minmax(320px, 1fr); gap: 18px; margin-top: 12px; align-items: start; }
+.editor-preview { width: 100%; aspect-ratio: 5 / 3; border-radius: 8px; background: #000; }
+.toks { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
+.tok { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.tok input[type=color] { width: 34px; height: 28px; border: none; background: none; padding: 0; }
+.editor .form-row label { min-width: 120px; }

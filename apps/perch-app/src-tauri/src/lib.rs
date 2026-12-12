@@ -314,6 +314,55 @@ fn set_theme(name: String) -> Result<(), String> {
     config::set_theme(&name)
 }
 
+/// A theme in full (a built-in or one of yours), for the editor.
+#[tauri::command]
+fn theme_get(name: String) -> perch_proto::Theme {
+    let pick = perch_proto::Theme { name: Some(name), ..Default::default() };
+    perch_proto::themes::resolve(&pick, config::custom_theme)
+}
+
+/// Save your theme as ~/.config/perch/themes/<name>.toml and switch to it.
+#[tauri::command(async)]
+fn theme_save(name: String, theme: perch_proto::Theme) -> Result<String, String> {
+    let slug: String = name.trim().to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect::<String>().trim_matches('-').to_string();
+    if slug.is_empty() {
+        return Err("Give it a name".into());
+    }
+    if perch_proto::themes::builtin(&slug).is_some() {
+        return Err(format!("{slug} is a built-in theme; pick another name"));
+    }
+    let mut t = theme;
+    t.name = None;
+    t.skin = None;
+    t.keepout = None;
+    let text = toml::to_string(&t).map_err(|e| e.to_string())?;
+    let dir = paths::config_dir().join("themes");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    std::fs::write(dir.join(format!("{slug}.toml")), format!("# Made in Perch for Mac. Every key is optional.\n{text}")).map_err(|e| e.to_string())?;
+    config::set_theme(&slug)?;
+    Ok(slug)
+}
+
+/// The screen on the Car Thing now, in a theme that isn't saved yet (the editor's preview).
+#[tauri::command(async)]
+fn theme_preview_custom(state: State<'_, AppState>, theme: perch_proto::Theme) -> Result<String, String> {
+    let mut snap = snapshot(&state, Duration::from_millis(1500))?;
+    let ov = builder::load_overrides();
+    let skin = snap.status.theme.as_ref().and_then(|t| t.skin.clone());
+    let mut t = perch_proto::themes::resolve(&perch_proto::Theme { name: Some("perch".into()), ..Default::default() }, |_| None);
+    t.overlay(&theme);
+    t.name = Some("preview".into());
+    t.skin = skin;
+    snap.status.theme = Some(t);
+    let id = if snap.status.visible.is_empty() || snap.status.visible.starts_with("device/") {
+        snap.status.order.first().or(snap.status.screens.first().map(|s| &s.id)).cloned().unwrap_or_default()
+    } else {
+        snap.status.visible.clone()
+    };
+    let mut r = state.renderer.lock().map_err(|e| e.to_string())?;
+    builder::render_png(&mut r, &snap, &ov, &id, false)
+}
+
 /// The screen on the Car Thing right now, drawn in theme `name` (with no accent override).
 #[tauri::command(async)]
 fn theme_preview(state: State<'_, AppState>, name: String) -> Result<String, String> {
@@ -645,6 +694,9 @@ pub fn run() {
             set_accent,
             themes,
             set_theme,
+            theme_get,
+            theme_save,
+            theme_preview_custom,
             notes_settings,
             save_notes,
             standby_state,

@@ -44,6 +44,7 @@ fn perch() -> Theme {
         display: s("bold"),
         codes: Some(false),
         caps: Some(false),
+        motion: s("slide"),
         ..colours("perch", "#08090c", "#13151b", "#1f222b", "#262934", "#eeeef4", "#8e93a4", "#545868", "#ffa838", "#48de8e", "#ffca48", "#ee5858")
     }
 }
@@ -60,6 +61,7 @@ fn hexfield() -> Theme {
         display: s("condensed"),
         codes: Some(true),
         caps: Some(true),
+        motion: s("wipe"),
         ..colours("hexfield", "#050307", "#0c0812", "#1c1426", "#33264a", "#f4efe4", "#b3a7c9", "#5f5476", "#ff7a1a", "#3cff8f", "#ffd21a", "#ff2e3b")
     }
 }
@@ -75,6 +77,7 @@ fn relay() -> Theme {
         display: s("mono"),
         codes: Some(true),
         caps: Some(true),
+        motion: s("glitch"),
         ..colours("relay", "#03040a", "#0a0f1c", "#121a2c", "#1b2438", "#e8e8e8", "#75859e", "#3c4a63", "#c5ff1a", "#c5ff1a", "#ffe600", "#ff2e2e")
     }
 }
@@ -90,6 +93,7 @@ fn phosphor() -> Theme {
         display: s("mono"),
         codes: Some(false),
         caps: Some(true),
+        motion: s("glitch"),
         ..colours("phosphor", "#020a04", "#04140a", "#0a2614", "#0f3a1e", "#8dffa8", "#45c56a", "#1f6b35", "#b6ff6a", "#8dffa8", "#e6ff5c", "#ff6a5c")
     }
 }
@@ -105,6 +109,7 @@ fn paper() -> Theme {
         display: s("bold"),
         codes: Some(false),
         caps: Some(false),
+        motion: s("fade"),
         ..colours("paper", "#efebe2", "#fbf9f4", "#e2ddd1", "#d4cdbd", "#1b1a17", "#5f5a50", "#a19a8b", "#d1361f", "#2e7d32", "#b26a00", "#c62828")
     }
 }
@@ -120,6 +125,7 @@ fn swiss() -> Theme {
         display: s("narrow"),
         codes: Some(false),
         caps: Some(false),
+        motion: s("wipe"),
         ..colours("swiss", "#f4f4f2", "#ffffff", "#e4e4e0", "#cfcfca", "#111111", "#555555", "#9a9a96", "#e30613", "#111111", "#e30613", "#e30613")
     }
 }
@@ -135,6 +141,7 @@ fn contrast() -> Theme {
         display: s("bold"),
         codes: Some(false),
         caps: Some(false),
+        motion: s("none"),
         ..colours("contrast", "#000000", "#000000", "#2a2a2a", "#ffffff", "#ffffff", "#e6e6e6", "#a0a0a0", "#ffd400", "#3cff6e", "#ffd400", "#ff4040")
     }
 }

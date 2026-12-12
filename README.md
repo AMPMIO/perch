@@ -485,7 +485,10 @@ name = "hexfield"
 accent = "#ff3b8d"   # optional: any key here overrides the theme's own
 ```
 
-Your own: copy [`examples/themes/mine.toml`](examples/themes/mine.toml) to
+Each theme also has its own way of changing screens (slide, fade, a wipe with a bright edge,
+a glitch). Make your own on the Appearance page: start from any theme, change every colour,
+the panels, type, gauges, alerts and motion, and watch it on the current screen as you go. Or by
+hand: copy [`examples/themes/mine.toml`](examples/themes/mine.toml) to
 `~/.config/perch/themes/<name>.toml`, change what you like, and pick `<name>`. Every key is
 optional; anything you leave out is the default look. Changes apply live, no restart.
 
@@ -595,8 +598,6 @@ frames.
 
 Next, in this order:
 
-* **Themes, part two**: motion per theme (transitions, how gauges move), theme-styled menus
-  and quick menu, and a theme editor in Perch for Mac
 * **Tiles from other screens**: build your own screen from any module's tiles
 * **A visualiser that follows the music**: the Mac captures what's playing and sends real levels
   (today's bars are animated, not measured)

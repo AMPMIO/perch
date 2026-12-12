@@ -213,6 +213,9 @@ pub struct Theme {
     /// Screen titles in capitals.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub caps: Option<bool>,
+    /// How screens change: "slide" | "fade" | "wipe" | "glitch" | "none".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motion: Option<String>,
 }
 
 impl Theme {
@@ -221,7 +224,7 @@ impl Theme {
         macro_rules! take {
             ($($f:ident),*) => { $( if o.$f.is_some() { self.$f = o.$f.clone(); } )* };
         }
-        take!(bg, surface, raised, line, text, dim, faint, accent, ok, warn, err, radius, keepout, skin, name, panel, deco, gauge, alert, display, codes, caps);
+        take!(bg, surface, raised, line, text, dim, faint, accent, ok, warn, err, radius, keepout, skin, name, panel, deco, gauge, alert, display, codes, caps, motion);
     }
 }
 

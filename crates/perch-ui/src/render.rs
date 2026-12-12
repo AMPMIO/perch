@@ -153,14 +153,51 @@ impl Renderer {
                     video_w(&mut self.fonts, ui, w, [0.0, 0.0, W as f32, H as f32], pm, now, true);
                 }
             }
+            (Some(s), Some(_)) if ui.theme.motion == "none" => draw_screen(&mut self.fonts, ui, s, pm, now),
             (Some(s), Some(k)) => {
                 let layer = self.layer.get_or_insert_with(|| Pixmap::new(W, H).expect("layer"));
                 layer.fill(Color::TRANSPARENT);
                 draw_screen(&mut self.fonts, ui, s, layer, now);
                 let e = ease_out(k);
-                let dx = (1.0 - e) * 56.0 * ui.nav_dir as f32;
-                let paint = PixmapPaint { opacity: e, ..PixmapPaint::default() };
-                pm.draw_pixmap(dx.round() as i32, 0, layer.as_ref(), &paint, Transform::identity(), None);
+                let dir = ui.nav_dir as f32;
+                match ui.theme.motion.as_str() {
+                    "fade" => {
+                        let paint = PixmapPaint { opacity: e, ..PixmapPaint::default() };
+                        pm.draw_pixmap(0, 0, layer.as_ref(), &paint, Transform::identity(), None);
+                    }
+                    "wipe" => {
+                        // the new screen is uncovered behind a bright edge, in the direction of travel
+                        let edge = e * W as f32;
+                        let (x0, x1) = if dir >= 0.0 { (0.0, edge) } else { (W as f32 - edge, W as f32) };
+                        if let Some(mut mask) = tiny_skia::Mask::new(W, H) {
+                            if let Some(r) = tiny_skia::Rect::from_ltrb(x0, 0.0, x1.max(x0 + 1.0), H as f32) {
+                                mask.fill_path(&tiny_skia::PathBuilder::from_rect(r), tiny_skia::FillRule::Winding, false, Transform::identity());
+                            }
+                            pm.draw_pixmap(0, 0, layer.as_ref(), &PixmapPaint::default(), Transform::identity(), Some(&mask));
+                        }
+                        let bx = if dir >= 0.0 { edge } else { W as f32 - edge };
+                        rect(pm, bx - 2.0, HEADER_H, 3.0, H as f32 - HEADER_H, ui.theme.accent, 220);
+                    }
+                    "glitch" => {
+                        // split channels that snap together, and a few torn lines
+                        let jit = (1.0 - e) * 18.0 * ((k * 97.0).sin() * 0.7 + 0.3);
+                        for (off, a) in [(jit, 0.35f32), (-jit, 0.35)] {
+                            let paint = PixmapPaint { opacity: a * (1.0 - e), ..PixmapPaint::default() };
+                            pm.draw_pixmap(off.round() as i32, 0, layer.as_ref(), &paint, Transform::identity(), None);
+                        }
+                        let paint = PixmapPaint { opacity: e, ..PixmapPaint::default() };
+                        pm.draw_pixmap(0, 0, layer.as_ref(), &paint, Transform::identity(), None);
+                        for n in 0..3 {
+                            let yy = HEADER_H + ((k * 13.0 + n as f32 * 0.37).fract()) * (H as f32 - HEADER_H);
+                            rect(pm, 0.0, yy, W as f32, 2.0 + n as f32, ui.theme.accent, ((1.0 - e) * 200.0) as u8);
+                        }
+                    }
+                    _ => {
+                        let dx = (1.0 - e) * 56.0 * dir;
+                        let paint = PixmapPaint { opacity: e, ..PixmapPaint::default() };
+                        pm.draw_pixmap(dx.round() as i32, 0, layer.as_ref(), &paint, Transform::identity(), None);
+                    }
+                }
             }
             (Some(s), None) => draw_screen(&mut self.fonts, ui, s, pm, now),
             (None, _) => empty_state(&mut self.fonts, ui, pm, now),
