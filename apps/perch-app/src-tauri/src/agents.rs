@@ -27,7 +27,7 @@ struct Known {
 const KNOWN: &[Known] = &[
     Known { id: "claude", title: "Claude Code", about: "Anthropic’s coding agent. Talks to you on the Bots screen and asks permission there.", bin: "claude", signin: "claude auth login", install: "npm install -g @anthropic-ai/claude-code", docs: "", kind: "claude", command: &[] },
     Known { id: "hermes", title: "Hermes", about: "Nous Research’s agent, over ACP: one live session, tool approvals on the device.", bin: "hermes", signin: "hermes setup", install: "", docs: "https://github.com/NousResearch/hermes-agent", kind: "hermes", command: &[] },
-    Known { id: "grok", title: "Grok", about: "xAI’s agent CLI, over ACP.", bin: "grok", signin: "grok login", install: "", docs: "", kind: "grok", command: &[] },
+    Known { id: "grok", title: "Grok Build", about: "xAI’s coding agent CLI (grok), over ACP. Not Grok Bot: that one is below.", bin: "grok", signin: "grok login", install: "", docs: "", kind: "grok", command: &[] },
     Known { id: "gemini", title: "Gemini CLI", about: "Google’s agent, over ACP.", bin: "gemini", signin: "gemini", install: "npm install -g @google/gemini-cli", docs: "", kind: "acp", command: &["gemini", "--experimental-acp"] },
     Known { id: "codex", title: "Codex", about: "OpenAI’s coding agent, one answer per question.", bin: "codex", signin: "codex login", install: "npm install -g @openai/codex", docs: "", kind: "command", command: &["codex", "exec", "--skip-git-repo-check", "{text}"] },
 ];
@@ -210,6 +210,279 @@ pub fn set_bot(id: &str, on: bool) -> Result<(), String> {
         let _ = std::fs::copy(&p, p.with_extension("toml.bak"));
     }
     std::fs::write(&p, doc.to_string()).map_err(|e| e.to_string())
+}
+
+// ------------------------------------------------------------------ other connections
+
+#[derive(Serialize, Clone, Debug)]
+pub struct Remote {
+    pub name: String,
+    pub kind: String,
+    pub host: String,
+}
+
+#[derive(Serialize, Clone, Debug)]
+pub struct GrokBotRow {
+    pub name: String,
+    pub pinned: bool,
+    pub on: bool,
+}
+
+#[derive(Serialize, Clone, Debug)]
+pub struct Connections {
+    /// Agents on other machines (a [[bot]] with host).
+    pub remote: Vec<Remote>,
+    /// ssh Host aliases and Tailscale machines to pick from.
+    pub hosts: Vec<String>,
+    pub herdr_installed: bool,
+    pub herdr_on: bool,
+    pub grokbot_installed: bool,
+    /// "app" or "slack" ("" = off)
+    pub grokbot_via: String,
+    pub grokbots: Vec<GrokBotRow>,
+    pub slack_channel: String,
+    pub slack_bot_user: String,
+    pub slack_token_set: bool,
+}
+
+fn bot_tables(doc: &Option<DocumentMut>) -> Vec<Table> {
+    doc.as_ref()
+        .and_then(|d| d.get("bot"))
+        .and_then(Item::as_array_of_tables)
+        .map(|a| a.iter().cloned().collect())
+        .unwrap_or_default()
+}
+
+fn s(t: &Table, k: &str) -> String {
+    t.get(k).and_then(Item::as_str).unwrap_or("").to_string()
+}
+
+/// ssh Host aliases (no wildcards) and Tailscale machine names.
+fn hosts() -> Vec<String> {
+    let mut out: Vec<String> = std::fs::read_to_string(paths::home().join(".ssh/config"))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("Host ").or_else(|| l.trim().strip_prefix("host ")))
+        .flat_map(|l| l.split_whitespace().map(str::to_string).collect::<Vec<_>>())
+        .filter(|h| !h.contains('*') && !h.contains('?'))
+        .collect();
+    let ts = ["/Applications/Tailscale.app/Contents/MacOS/Tailscale", "/opt/homebrew/bin/tailscale", "/usr/local/bin/tailscale"]
+        .into_iter()
+        .find(|p| std::path::Path::new(p).exists());
+    if let Some(ts) = ts {
+        let json = run_with_timeout(Command::new(ts).args(["status", "--json"]), Duration::from_secs(5));
+        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&json) {
+            for p in v.get("Peer").and_then(|p| p.as_object()).map(|o| o.values().cloned().collect::<Vec<_>>()).unwrap_or_default() {
+                if let Some(n) = p.get("HostName").and_then(|n| n.as_str()) {
+                    let n = n.to_lowercase().replace(' ', "-");
+                    if !out.contains(&n) {
+                        out.push(n);
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+pub fn connections() -> Connections {
+    let doc = read_bots();
+    let tables = bot_tables(&doc);
+    let remote = tables
+        .iter()
+        .filter(|t| !s(t, "host").is_empty())
+        .map(|t| Remote { name: s(t, "name"), kind: s(t, "kind"), host: s(t, "host") })
+        .collect();
+    let herdr_installed = paths::home().join(".local/bin/herdr-core").exists();
+    let herdr_on = match &doc {
+        Some(_) => tables.iter().any(|t| s(t, "kind") == "herdr"),
+        None => herdr_installed,
+    };
+    let grok = tables.iter().find(|t| s(t, "kind") == "grokbot");
+    let via = grok.map(|t| { let v = s(t, "via"); if v.is_empty() { "app".to_string() } else { v } }).unwrap_or_default();
+    let cached: Vec<serde_json::Value> = std::fs::read_to_string(paths::config_dir().join("grokbot-bots.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default();
+    let want: Vec<String> = grok
+        .and_then(|t| t.get("bots"))
+        .map(|b| match b.as_str() {
+            Some("all") => cached.iter().filter_map(|x| x.get("name")?.as_str().map(str::to_string)).collect(),
+            Some("pinned") => cached.iter().filter(|x| x.get("pinned").and_then(|p| p.as_bool()) == Some(true)).filter_map(|x| x.get("name")?.as_str().map(str::to_string)).collect(),
+            _ => b.as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default(),
+        })
+        .unwrap_or_default();
+    let grokbots = cached
+        .iter()
+        .filter_map(|x| {
+            let name = x.get("name")?.as_str()?.to_string();
+            Some(GrokBotRow { on: via == "app" && want.contains(&name), pinned: x.get("pinned").and_then(|p| p.as_bool()).unwrap_or(false), name })
+        })
+        .collect();
+    let slack = tables.iter().find(|t| s(t, "kind") == "grokbot" && s(t, "via") == "slack");
+    Connections {
+        remote,
+        hosts: hosts(),
+        herdr_installed,
+        herdr_on,
+        grokbot_installed: std::path::Path::new("/Applications/Grok Bot.app").exists(),
+        grokbot_via: via,
+        grokbots,
+        slack_channel: slack.map(|t| s(t, "channel")).unwrap_or_default(),
+        slack_bot_user: slack.map(|t| s(t, "bot_user")).unwrap_or_default(),
+        slack_token_set: !crate::config::module_env("bots").get("PERCH_SLACK_TOKEN").map(String::as_str).unwrap_or("").is_empty(),
+    }
+}
+
+/// bots.toml as a document, starting from the Bots screen's defaults when it doesn't exist yet.
+fn bots_doc() -> Result<DocumentMut, String> {
+    if let Some(d) = read_bots() {
+        return Ok(d);
+    }
+    let found = detect(false);
+    let mut d: DocumentMut = HEADER.parse().map_err(|e| format!("{e}"))?;
+    let mut arr = ArrayOfTables::new();
+    for kk in KNOWN.iter().filter(|kk| DEFAULT_BOTS.contains(&kk.id) && found.iter().any(|f| f.0 == kk.id && !f.1.is_empty())) {
+        arr.push(bot_table(kk));
+    }
+    if paths::home().join(".local/bin/herdr-core").exists() {
+        let mut t = Table::new();
+        t["kind"] = value("herdr");
+        arr.push(t);
+    }
+    d["bot"] = Item::ArrayOfTables(arr);
+    Ok(d)
+}
+
+fn save_bots(doc: &DocumentMut) -> Result<(), String> {
+    std::fs::create_dir_all(paths::config_dir()).map_err(|e| e.to_string())?;
+    let p = bots_file();
+    if p.exists() {
+        let _ = std::fs::copy(&p, p.with_extension("toml.bak"));
+    }
+    std::fs::write(&p, doc.to_string()).map_err(|e| e.to_string())
+}
+
+fn bots_arr(doc: &mut DocumentMut) -> Result<&mut ArrayOfTables, String> {
+    if !doc.contains_array_of_tables("bot") {
+        doc["bot"] = Item::ArrayOfTables(ArrayOfTables::new());
+    }
+    doc["bot"].as_array_of_tables_mut().ok_or_else(|| "bots.toml: `bot` isn't a list of [[bot]] tables".to_string())
+}
+
+/// An agent on another machine, run over ssh (Hermes or Claude Code installed there).
+pub fn remote_add(name: &str, kind: &str, host: &str) -> Result<(), String> {
+    let (name, host) = (name.trim(), host.trim());
+    if name.is_empty() || host.is_empty() || host.starts_with('-') || host.contains(char::is_whitespace) {
+        return Err("Give it a name and a machine".into());
+    }
+    if !matches!(kind, "hermes" | "claude") {
+        return Err("Hermes or Claude Code".into());
+    }
+    let mut doc = bots_doc()?;
+    let arr = bots_arr(&mut doc)?;
+    arr.retain(|t| s(t, "name") != name);
+    let mut t = Table::new();
+    t["name"] = value(name);
+    t["kind"] = value(kind);
+    t["host"] = value(host);
+    arr.push(t);
+    save_bots(&doc)
+}
+
+pub fn remote_remove(name: &str) -> Result<(), String> {
+    let mut doc = bots_doc()?;
+    bots_arr(&mut doc)?.retain(|t| !(s(t, "name") == name && !s(t, "host").is_empty()));
+    save_bots(&doc)
+}
+
+/// Can this Mac reach `host` over ssh without a password, and is the agent there? In words.
+pub fn remote_check(host: &str, kind: &str) -> String {
+    if host.is_empty() || host.starts_with('-') || host.contains(char::is_whitespace) {
+        return "Pick a machine".into();
+    }
+    let bin = if kind == "claude" { "claude" } else { "hermes" };
+    let script = format!(r#"export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; command -v {bin} >/dev/null && {bin} --version 2>/dev/null | head -1 || echo MISSING"#);
+    let out = Command::new("ssh")
+        .args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "StrictHostKeyChecking=yes", host, &script])
+        .stdin(Stdio::null())
+        .output();
+    match out {
+        Err(e) => format!("Couldn't run ssh: {e}"),
+        Ok(o) => {
+            let err = String::from_utf8_lossy(&o.stderr);
+            let text = String::from_utf8_lossy(&o.stdout).trim().to_string();
+            if err.contains("Permission denied") {
+                format!("{host} doesn’t accept this Mac’s SSH key yet. On {host}, add the line from ~/.ssh/*.pub on this Mac to ~/.ssh/authorized_keys (and turn on Remote Login).")
+            } else if err.contains("Host key verification failed") || err.contains("No ED25519 host key") {
+                format!("This Mac doesn’t know {host}’s key yet: run ssh {host} once in Terminal and answer yes.")
+            } else if err.contains("Could not resolve") || err.contains("timed out") || err.contains("No route") {
+                format!("Can’t reach {host}: is it on and on the same network or tailnet?")
+            } else if text.contains("MISSING") {
+                format!("Reached {host}, but {bin} isn’t installed there (or not on its PATH).")
+            } else if o.status.success() {
+                format!("OK: {} on {host}", if text.is_empty() { bin.to_string() } else { text })
+            } else {
+                err.lines().last().unwrap_or("ssh failed").to_string()
+            }
+        }
+    }
+}
+
+pub fn set_herdr(on: bool) -> Result<(), String> {
+    let mut doc = bots_doc()?;
+    let arr = bots_arr(&mut doc)?;
+    arr.retain(|t| s(t, "kind") != "herdr");
+    if on {
+        let mut t = Table::new();
+        t["kind"] = value("herdr");
+        arr.push(t);
+    }
+    save_bots(&doc)
+}
+
+/// Which of your Grok Bots get a face, through the app ([] turns the app connection off).
+pub fn set_grokbots(names: Vec<String>) -> Result<(), String> {
+    let mut doc = bots_doc()?;
+    let arr = bots_arr(&mut doc)?;
+    arr.retain(|t| !(s(t, "kind") == "grokbot" && s(t, "via") != "slack" && s(t, "name").is_empty()));
+    if !names.is_empty() {
+        let mut t = Table::new();
+        t["kind"] = value("grokbot");
+        t["via"] = value("app");
+        let mut a = Array::new();
+        for n in names {
+            a.push(n);
+        }
+        t["bots"] = value(a);
+        arr.push(t);
+    }
+    save_bots(&doc)
+}
+
+/// A Grok Bot (or any bot) in Slack: where it is, its user id, and your token (kept in the
+/// Bots module's options, not in bots.toml). An empty channel removes it.
+pub fn set_grok_slack(name: &str, channel: &str, bot_user: &str, token: Option<String>) -> Result<(), String> {
+    let mut doc = bots_doc()?;
+    let arr = bots_arr(&mut doc)?;
+    arr.retain(|t| !(s(t, "kind") == "grokbot" && s(t, "via") == "slack"));
+    if !channel.trim().is_empty() {
+        let mut t = Table::new();
+        t["name"] = value(if name.trim().is_empty() { "Grok Bot" } else { name.trim() });
+        t["kind"] = value("grokbot");
+        t["via"] = value("slack");
+        t["channel"] = value(channel.trim());
+        if !bot_user.trim().is_empty() {
+            t["bot_user"] = value(bot_user.trim());
+        }
+        t["token_env"] = value("PERCH_SLACK_TOKEN");
+        arr.push(t);
+    }
+    save_bots(&doc)?;
+    if let Some(tok) = token.filter(|t| !t.trim().is_empty()) {
+        crate::config::set_module_env("bots", "PERCH_SLACK_TOKEN", tok.trim())?;
+    }
+    Ok(())
 }
 
 /// Open bots.toml in your text editor, writing the current setup into it first if it's new.

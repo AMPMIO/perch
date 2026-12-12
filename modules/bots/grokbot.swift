@@ -1,0 +1,183 @@
+// perch-grokbot: talks to your Bots in the Grok Bot desktop app through macOS Accessibility,
+// for the Bots screen. Grok Bot has no public API, so this reads and uses the app's window the
+// way a screen reader does: the Bot list, the conversation, the Prompt box.
+//
+//   perch-grokbot list                one JSON line: [{"name": "...", "pinned": true}, ...]
+//   perch-grokbot peek                the open conversation's shape: authors and lengths, no text
+//   perch-grokbot send <bot> <text>   picks the Bot, sends the text, then one JSON line per change:
+//                                     {"text": "reply so far"} ... {"done": true} | {"error": "..."}
+//
+// Needs the app open (it can be in the background) and Accessibility for whoever runs this
+// (perch-hub already has it for shortcuts). Built on first use by bots.py.
+import AppKit
+import ApplicationServices
+
+let BUNDLE = "com.anysphere.sand"
+
+func out(_ obj: Any) {
+    if let d = try? JSONSerialization.data(withJSONObject: obj), let s = String(data: d, encoding: .utf8) {
+        print(s)
+        fflush(stdout)
+    }
+}
+
+func fail(_ msg: String) -> Never {
+    out(["error": msg])
+    exit(1)
+}
+
+func attr(_ el: AXUIElement, _ name: String) -> AnyObject? {
+    var v: AnyObject?
+    return AXUIElementCopyAttributeValue(el, name as CFString, &v) == .success ? v : nil
+}
+
+func str(_ el: AXUIElement, _ name: String) -> String { (attr(el, name) as? String) ?? "" }
+func role(_ el: AXUIElement) -> String { str(el, "AXRole") }
+func sub(_ el: AXUIElement) -> String { str(el, "AXSubrole") }
+func label(_ el: AXUIElement) -> String {
+    let t = str(el, "AXTitle")
+    return t.isEmpty ? str(el, "AXDescription") : t
+}
+func kids(_ el: AXUIElement) -> [AXUIElement] { (attr(el, "AXChildren") as? [AXUIElement]) ?? [] }
+
+/// Every element under `el` (depth first) that matches, without descending into matches.
+func find(_ el: AXUIElement, _ depth: Int = 0, _ pred: (AXUIElement) -> Bool) -> [AXUIElement] {
+    if depth > 60 { return [] }
+    if pred(el) { return [el] }
+    return kids(el).flatMap { find($0, depth + 1, pred) }
+}
+
+func firstMatch(_ el: AXUIElement, _ pred: (AXUIElement) -> Bool) -> AXUIElement? { find(el, 0, pred).first }
+
+func appElement() -> AXUIElement {
+    guard AXIsProcessTrusted() else { fail("Accessibility is off for perch-hub (System Settings › Privacy & Security › Accessibility)") }
+    guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: BUNDLE).first else {
+        fail("Grok Bot isn't open on this Mac")
+    }
+    let el = AXUIElementCreateApplication(app.processIdentifier)
+    // Electron builds its web accessibility tree only when asked
+    AXUIElementSetAttributeValue(el, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+    return el
+}
+
+func window(_ app: AXUIElement) -> AXUIElement {
+    for _ in 0..<20 {
+        if let w = (attr(app, "AXWindows") as? [AXUIElement])?.first, firstMatch(w, { role($0) == "AXWebArea" }) != nil {
+            return w
+        }
+        Thread.sleep(forTimeInterval: 0.25)
+    }
+    fail("Grok Bot has no window open")
+}
+
+func botButtons(_ win: AXUIElement) -> [(name: String, pinned: Bool, el: AXUIElement)] {
+    guard let list = firstMatch(win, { label($0) == "Bot list" }) else { return [] }
+    var res: [(String, Bool, AXUIElement)] = []
+    for group in kids(list) {
+        let pinned = firstMatch(group, { label($0) == "Pinned Bots" }) != nil
+        for b in find(group, 0, { role($0) == "AXButton" }) {
+            var name = label(b)
+            if name.hasSuffix(", Main Bot") { name = String(name.dropLast(", Main Bot".count)) }
+            if !name.isEmpty { res.append((name, pinned, b)) }
+        }
+    }
+    return res
+}
+
+func heading(_ win: AXUIElement) -> String {
+    firstMatch(win, { str($0, "AXDOMIdentifier") == "sand-conversation-heading" }).map(label) ?? ""
+}
+
+/// The conversation: (author, text) per message, oldest first.
+func transcript(_ win: AXUIElement) -> [(author: String, text: String)] {
+    guard let log = firstMatch(win, { sub($0) == "AXApplicationLog" }) else { return [] }
+    let time = try! NSRegularExpression(pattern: "\\s+\\d{1,2}:\\d{2}(:\\d{2})?(\\s?[AP]M)?$")
+    var res: [(String, String)] = []
+    for art in find(log, 0, { sub($0) == "AXDocumentArticle" }) {
+        let t = label(art)
+        let author = time.stringByReplacingMatches(in: t, range: NSRange(t.startIndex..., in: t), withTemplate: "")
+        let words = find(art, 0, { role($0) == "AXStaticText" }).map { str($0, "AXValue") }.filter { !$0.isEmpty }
+        res.append((author, words.joined(separator: " ").replacingOccurrences(of: "  ", with: " ")))
+    }
+    return res
+}
+
+func press(_ el: AXUIElement) -> Bool { AXUIElementPerformAction(el, kAXPressAction as CFString) == .success }
+
+func list() {
+    let win = window(appElement())
+    out(botButtons(win).map { ["name": $0.name, "pinned": $0.pinned] as [String: Any] })
+}
+
+func send(_ bot: String, _ text: String) {
+    let win = window(appElement())
+    if heading(win) != bot {
+        guard let b = botButtons(win).first(where: { $0.name == bot }) else { fail("No Bot called \(bot) in Grok Bot") }
+        _ = press(b.el)
+        var ok = false
+        for _ in 0..<40 where !ok {
+            Thread.sleep(forTimeInterval: 0.15)
+            ok = heading(win) == bot
+        }
+        if !ok { fail("Couldn't open \(bot) in Grok Bot") }
+        Thread.sleep(forTimeInterval: 0.6)
+    }
+    let before = transcript(win).count
+    guard let prompt = firstMatch(win, { role($0) == "AXTextArea" && label($0) == "Prompt" }) else { fail("Grok Bot's Prompt box isn't there") }
+    AXUIElementSetAttributeValue(prompt, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+    AXUIElementSetAttributeValue(prompt, kAXValueAttribute as CFString, text as CFString)
+    Thread.sleep(forTimeInterval: 0.4)
+    // send: the Send button when it shows, else Return straight to the app
+    let form = firstMatch(win, { sub($0) == "AXLandmarkForm" }) ?? win
+    var sent = false
+    if let btn = firstMatch(form, { role($0) == "AXButton" && ["send", "send message", "submit"].contains(label($0).lowercased()) }) {
+        sent = press(btn)
+    }
+    if !sent, let app = NSRunningApplication.runningApplications(withBundleIdentifier: BUNDLE).first {
+        let src = CGEventSource(stateID: .hidSystemState)
+        for down in [true, false] {
+            CGEvent(keyboardEventSource: src, virtualKey: 0x24, keyDown: down)?.postToPid(app.processIdentifier)
+        }
+        sent = true
+    }
+    // our message should land in the conversation within a few seconds
+    var landed = false
+    for _ in 0..<40 where !landed {
+        Thread.sleep(forTimeInterval: 0.25)
+        landed = transcript(win).dropFirst(before).contains { $0.author == "You" }
+    }
+    if !landed { fail("The message didn't go through: check the Grok Bot window") }
+    out(["sent": true])
+    // then the Bot's answer: everything it posts after ours, until it's been quiet a while
+    var last = "", quietSince = Date(), started = Date()
+    while Date().timeIntervalSince(started) < 1800 {
+        Thread.sleep(forTimeInterval: 1.0)
+        let msgs = transcript(win).dropFirst(before)
+        guard let mine = msgs.lastIndex(where: { $0.author == "You" }) else { continue }
+        let reply = msgs[(mine + 1)...].filter { $0.author != "You" }.map(\.text).joined(separator: "\n\n")
+        if reply != last {
+            last = reply
+            quietSince = Date()
+            out(["text": reply])
+        } else if !last.isEmpty && Date().timeIntervalSince(quietSince) > 12 {
+            break
+        }
+    }
+    out(["done": true])
+}
+
+func peek() {
+    let win = window(appElement())
+    let t = transcript(win)
+    out(["bot": heading(win), "messages": t.count, "last": t.suffix(6).map { ["author": $0.author, "chars": $0.text.count] as [String: Any] }])
+}
+
+let args = CommandLine.arguments
+switch args.count > 1 ? args[1] : "" {
+case "list": list()
+case "peek": peek()
+case "send" where args.count > 3: send(args[2], args[3])
+default:
+    print("usage: perch-grokbot list | send <bot> <text>")
+    exit(2)
+}

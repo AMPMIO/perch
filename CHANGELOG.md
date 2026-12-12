@@ -6,11 +6,17 @@ commits that shipped them.
 ## Unreleased
 
 ### Added
+- Bots: Herdr sessions (every Claude Code and Codex session, by its Herdr title; what you say
+  is typed in, the answer read off its screen), Grok Bot through its Mac app (Accessibility) or
+  through Slack, and agents on other machines that work there (their own home folder, the usual
+  install folders on the PATH). The Agents page sets all of these up, with an ssh check.
 - Screens page: a switch on every screen shows or hides it on the Car Thing (its module keeps
   running), including screens a module keeps hidden. Stored as `hidden` in `layouts.json`.
 - Deck page: drag a button onto another to swap them, or onto an empty spot to move it.
 
 ### Changed
+- The Grok CLI is called Grok Build on the Bots screen and Agents page, so it isn't mistaken
+  for Grok Bot.
 - Classic skins fill more of the screen: the window grows until something you read or tap would
   reach the knob (only the title-bar buttons and the mono/stereo lights may sit under it), and
   the touch bar takes the rest of the height.

@@ -195,6 +195,51 @@ fn set_accent(hex: String) -> Result<(), String> {
 }
 
 #[tauri::command(async)]
+fn connections() -> agents::Connections {
+    agents::connections()
+}
+
+#[tauri::command(async)]
+fn remote_add(name: String, kind: String, host: String) -> Result<(), String> {
+    agents::remote_add(&name, &kind, &host)?;
+    system::hub_restart()?;
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn remote_remove(name: String) -> Result<(), String> {
+    agents::remote_remove(&name)?;
+    system::hub_restart()?;
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn remote_check(host: String, kind: String) -> String {
+    agents::remote_check(&host, &kind)
+}
+
+#[tauri::command(async)]
+fn set_herdr(on: bool) -> Result<(), String> {
+    agents::set_herdr(on)?;
+    system::hub_restart()?;
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn set_grokbots(names: Vec<String>) -> Result<(), String> {
+    agents::set_grokbots(names)?;
+    system::hub_restart()?;
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn set_grok_slack(name: String, channel: String, bot_user: String, token: Option<String>) -> Result<(), String> {
+    agents::set_grok_slack(&name, &channel, &bot_user, token)?;
+    system::hub_restart()?;
+    Ok(())
+}
+
+#[tauri::command(async)]
 fn agents(refresh: bool) -> agents::AgentsState {
     agents::state(refresh)
 }
@@ -740,6 +785,13 @@ pub fn run() {
             set_theme,
             new_mix,
             tile_sources,
+            connections,
+            remote_add,
+            remote_remove,
+            remote_check,
+            set_herdr,
+            set_grokbots,
+            set_grok_slack,
             set_screen_shown,
             theme_get,
             theme_save,

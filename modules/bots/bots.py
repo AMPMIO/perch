@@ -29,6 +29,23 @@ Configure in ~/.config/perch/bots.toml (without one: Hermes, Claude and Grok if 
   kind = "command"
   command = ["ollama", "run", "llama3.2", "{text}"]
 
+  [[bot]]
+  kind = "herdr"               # every Claude Code and Codex session in Herdr, by its title
+  apps = ["claude-code", "codex"]
+
+  [[bot]]
+  kind = "grokbot"             # your Bots in the Grok Bot app (it has no public API)
+  via = "app"                  # app: through its window (Accessibility) | slack: through Slack
+  bots = ["TARS"]              # or "all"; names as in the app's Bot list
+
+  [[bot]]
+  name = "TARS"
+  kind = "grokbot"
+  via = "slack"
+  token_env = "PERCH_SLACK_TOKEN"   # a Slack user token (xoxp-...) that can post and read there
+  channel = "C0123456789"           # where the Bot is: a channel or your DM with it
+  bot_user = "U0123456789"          # the Bot's Slack user id: mentioned, and read back
+
 Other keys: cwd (where the agent works, default your home folder), speak = true (read answers
 aloud on the Mac with `say`; voice = "Samantha"), brief = false (don't ask for short answers).
 """
@@ -62,13 +79,15 @@ BRIEF = ("(Sent from Perch: a small 800x480 screen on the user's desk, usually s
          "Keep the answer short, one to three sentences unless asked for more, no markdown.)")
 KINDS = {
     "hermes": {"transport": "acp", "command": ["hermes", "acp"], "about": "Hermes"},
-    "grok": {"transport": "acp", "command": ["grok", "agent", "stdio"], "about": "Grok"},
+    "grok": {"transport": "acp", "command": ["grok", "agent", "stdio"], "about": "Grok Build"},
     "claude": {"transport": "claude", "command": ["claude"], "about": "Claude Code"},
     "acp": {"transport": "acp", "command": [], "about": "ACP agent"},
     "command": {"transport": "command", "command": [], "about": "Command"},
+    "herdr": {"transport": "herdr", "command": [], "about": "Herdr"},
+    "grokbot": {"transport": "grokbot", "command": [], "about": "Grok Bot"},
 }
 FIXES = {
-    "grok": "Grok isn't signed in. Run grok login in Terminal on the Mac, then press to try again.",
+    "grok": "Grok Build isn't signed in. Run grok login in Terminal on the Mac, then press to try again.",
     "claude": "Claude Code isn't signed in. Run claude in Terminal on the Mac and /login, then try again.",
 }
 IDLE_STOP_S = 30 * 60  # stop a bot's process after this long unused
@@ -171,7 +190,10 @@ class Backend:
 
     def argv(self, cmd):
         if self.bot.get("host"):
-            return ["ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", self.bot["host"], shlex.join(cmd)]
+            # a plain ssh session doesn't read your profile: add the usual install folders
+            remote = 'export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; exec ' + shlex.join(cmd)
+            return ["ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "ServerAliveInterval=30",
+                    self.bot["host"], remote]
         return cmd
 
     def drain_stderr(self, proc):
@@ -252,8 +274,25 @@ class Acp(Backend):
                 raise RuntimeError(FIXES.get(self.bot["kind"], f"Couldn't sign in: {e}"))
         self.open_session()
 
+    def session_cwd(self):
+        """Where the agent works: on another machine its own home folder (or remote_cwd), since
+        this Mac's folders don't exist there."""
+        host = self.bot.get("host")
+        if not host:
+            return self.bot["cwd"]
+        if self.bot.get("remote_cwd"):
+            return self.bot["remote_cwd"]
+        if not getattr(self, "remote_home", None):
+            try:
+                r = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", host, 'printf %s "$HOME"'],
+                                   capture_output=True, text=True, timeout=20)
+                self.remote_home = r.stdout.strip()
+            except (OSError, subprocess.TimeoutExpired):
+                self.remote_home = ""
+        return self.remote_home or "/tmp"
+
     def open_session(self, new=False):
-        params = {"cwd": self.bot["cwd"], "mcpServers": []}
+        params = {"cwd": self.session_cwd(), "mcpServers": []}
         res = None
         if self.sid and not new:
             sess = self.caps.get("sessionCapabilities") or {}
@@ -485,7 +524,352 @@ class Command(Backend):
         self.cancel()
 
 
-TRANSPORTS = {"acp": Acp, "claude": Claude, "command": Command}
+# ------------------------------------------------------------------ Herdr sessions
+
+HC = os.environ.get("PERCH_HERDR_BIN") or shutil.which("herdr-core") or os.path.expanduser("~/.local/bin/herdr-core")
+HERDR_APPS = {"claude-code": "Claude Code", "codex": "Codex"}
+HERDR_COLORS = {"claude-code": "#e07a5f", "codex": "#c9ced6"}
+
+
+def hc(*args, timeout=12):
+    try:
+        r = subprocess.run([HC, *args], capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return r.stdout if r.returncode == 0 else None
+
+
+def hc_json(*args):
+    try:
+        return json.loads(hc(*args, "--json") or "{}")
+    except ValueError:
+        return {}
+
+
+def herdr_sessions(apps):
+    """Live agent sessions in Herdr: address, app, a name (its title, else where it runs)."""
+    if not os.path.exists(HC):
+        return []
+    res = []
+    for t in hc_json("ls").get("terminals", []):
+        if t.get("agent") not in apps:
+            continue
+        info = hc_json("get", t["address"])
+        where = (info.get("labels") or {}).get("where") or t.get("where") or ""
+        folder = os.path.basename((t.get("cwd") or info.get("cwd") or "").rstrip("/"))
+        # Codex titles read like "Complete console task | v3-console": keep the first part
+        name = (info.get("title") or "").split(" | ")[0].strip()[:28] or (where.split(" / ")[-1] if where else folder) or t["address"]
+        res.append({"addr": t["address"], "app": t["agent"], "name": name, "where": where or folder})
+    return res
+
+
+SPIN = re.compile(r"^\s*[✻✶✳✢✽✺*·]\s+\S.*(?:\bfor \d+[smh]|\bdone\b|\d+s\b)", re.I)
+CHROME = re.compile(r"^\s*(?:[╭╰│┃▐▌⏵]|esc to interrupt|\? for shortcuts|new task\?|context left|auto mode)", re.I)
+
+
+NOTICE = re.compile(r"^(?:[A-Z]\w*\(|Background command|Remote Control|Interrupted|Compacting|Conversation compacted)")
+
+
+def herdr_answer(screen, sent):
+    """The agent's answer on its screen: its last message after yours (the last ⏺ block in
+    Claude Code, • in Codex), without tool calls, notices, spinners and the input box."""
+    lines = screen.split("\n")
+    key = re.sub(r"\s+", " ", sent.strip()).lower()[:24]
+    start = None
+    for i in range(len(lines) - 1, -1, -1):
+        raw = lines[i].strip()
+        if raw and raw[0] in "❯>›▌" and re.sub(r"\s+", " ", raw[1:].strip()).lower().startswith(key):
+            start = i
+            break
+    if start is None:
+        return ""
+    # the turn ends at the "✻ … done" line or the input box's rule
+    end = next((k for k in range(start + 1, len(lines)) if SPIN.match(lines[k]) or re.match(r"^\s*[─━]{6,}", lines[k])), len(lines))
+    blocks, cur = [], None
+    for line in lines[start + 1:end]:
+        st = line.lstrip()
+        if st.startswith(("⏺", "•")):
+            cur = [st[1:].strip()]
+            blocks.append(cur)
+        elif cur is not None and not CHROME.match(line) and not st.startswith("⎿"):
+            cur.append(line.rstrip())
+    said = [b for b in blocks if b and b[0] and not NOTICE.match(b[0])]
+    if not said:
+        return ""
+    text = "\n".join(said[-1])
+    return re.sub(r"\n{3,}", "\n\n", text).strip()[:2400]
+
+
+class Herdr(Backend):
+    """A Claude Code or Codex session running in Herdr: your words are typed into it, and its
+    answer is read off its screen once the turn is done. "New conversation" never clears it."""
+
+    def __init__(self, bot, events, ask, saved):
+        super().__init__(bot, events, ask)
+        self.addr = bot["addr"]
+        self.stopped = False
+
+    def status(self):
+        st = hc_json("get", self.addr).get("status") or {}
+        if not isinstance(st, dict):
+            return str(st), ""
+        return st.get("state") or "", st.get("msg") or ""
+
+    def alive(self):
+        return True
+
+    def start(self, authenticate=False):
+        if not os.path.exists(HC):
+            raise RuntimeError("Herdr isn't installed on this Mac.")
+        if hc_json("get", self.addr).get("state") != "live":
+            raise RuntimeError("That Herdr session has ended.")
+
+    def open_session(self, new=False):
+        pass
+
+    def prompt(self, text):
+        self.stopped = False
+        state, msg = self.status()
+        if state == "working":
+            self.events(("error", "It's in the middle of something. Wait for it, or press to stop it first."))
+            return self.events(("done", None))
+        if state == "blocked":
+            self.events(("error", "It's waiting on a question: answer the popup, or in Herdr."))
+            return self.events(("done", None))
+        if hc("send", self.addr, text) is None:
+            self.events(("error", "Herdr didn't take the message."))
+            return self.events(("done", None))
+        self.events(("think", "Working in Herdr"))
+        t0, seen, last = time.time(), False, ""
+        while not self.stopped and time.time() - t0 < 3600:
+            time.sleep(1.5)
+            state, msg = self.status()
+            seen = seen or state == "working"
+            if msg and msg != last:
+                last = msg
+                self.events(("think", msg[:200]))
+            if state == "blocked":
+                self.events(("say", "It stopped at a question: answer the popup on the Car Thing, or in Herdr."))
+                return self.events(("done", None))
+            if state in ("done", "idle", "error") and (seen or time.time() - t0 > 10):
+                break
+        screen = (hc_json("read", self.addr, "--lines", "300").get("text") or "")
+        self.events(("say", herdr_answer(screen, text) or last or "Done."))
+        self.events(("done", None))
+
+    def cancel(self):
+        self.stopped = True
+        hc("interrupt", self.addr)
+
+    def stop(self):
+        self.stopped = True
+
+
+# ------------------------------------------------------------------ Grok Bot
+
+GROK_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "grokbot.swift")
+GROK_BIN = os.path.expanduser("~/Library/Caches/perch/bin/perch-grokbot")
+GROK_CACHE = os.path.expanduser("~/.config/perch/grokbot-bots.json")
+
+
+def grok_helper():
+    """Build perch-grokbot once (and again when grokbot.swift changes)."""
+    try:
+        if os.path.getmtime(GROK_BIN) >= os.path.getmtime(GROK_SRC):
+            return GROK_BIN
+    except OSError:
+        pass
+    os.makedirs(os.path.dirname(GROK_BIN), exist_ok=True)
+    r = subprocess.run(["swiftc", "-O", "-o", GROK_BIN, GROK_SRC], capture_output=True, text=True, timeout=600)
+    if r.returncode != 0:
+        raise RuntimeError("Can't build the Grok Bot helper (needs Xcode's command line tools).")
+    return GROK_BIN
+
+
+def grok_bots():
+    """Your Bots, from the app's Bot list (cached, so the list survives the app being closed)."""
+    try:
+        r = subprocess.run([grok_helper(), "list"], capture_output=True, text=True, timeout=20)
+        found = json.loads(r.stdout.strip().splitlines()[-1]) if r.stdout.strip() else None
+        if isinstance(found, list):
+            os.makedirs(os.path.dirname(GROK_CACHE), exist_ok=True)
+            json.dump(found, open(GROK_CACHE, "w"))
+            return found
+    except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired):
+        pass
+    try:
+        return json.load(open(GROK_CACHE))
+    except (OSError, ValueError):
+        return []
+
+
+class GrokApp(Backend):
+    """A Bot in the Grok Bot desktop app, through its window (Accessibility): picks the Bot,
+    types your message into its Prompt box, and reads its reply from the conversation."""
+
+    def __init__(self, bot, events, ask, saved):
+        super().__init__(bot, events, ask)
+        self.proc = None
+
+    def alive(self):
+        return True
+
+    def start(self, authenticate=False):
+        grok_helper()
+
+    def open_session(self, new=False):
+        pass
+
+    def prompt(self, text):
+        self.proc = subprocess.Popen([grok_helper(), "send", self.bot["grok_name"], text], stdout=subprocess.PIPE,
+                                     stderr=subprocess.PIPE, text=True)
+        threading.Thread(target=self.drain_stderr, args=(self.proc,), daemon=True).start()
+        shown = ""
+        for line in self.proc.stdout:
+            try:
+                msg = json.loads(line)
+            except ValueError:
+                continue
+            if msg.get("error"):
+                self.events(("error", msg["error"]))
+            elif msg.get("sent"):
+                self.events(("think", "Sent: waiting for its reply"))
+            elif "text" in msg:
+                new = msg["text"]
+                # the reply can be rewritten as it streams: send what's new, or start over
+                self.events(("say", new[len(shown):] if new.startswith(shown) else "\n" + new))
+                shown = new
+        self.proc.wait()
+        self.events(("done", None))
+
+    def cancel(self):
+        if self.proc and self.proc.poll() is None:
+            self.proc.terminate()
+
+    def stop(self):
+        self.cancel()
+
+
+class GrokSlack(Backend):
+    """A Bot (Grok Bot, or any app that answers in Slack): your message is posted where it is,
+    mentioning it, and its replies in the thread (or the channel) come back."""
+
+    API = "https://slack.com/api/"
+
+    def __init__(self, bot, events, ask, saved):
+        super().__init__(bot, events, ask)
+        self.token = bot.get("token") or agent_env().get(bot.get("token_env") or "PERCH_SLACK_TOKEN", "")
+        self.stopped = False
+        self.me = ""
+
+    def call(self, method, **params):
+        import urllib.parse
+        import urllib.request
+        data = urllib.parse.urlencode({k: v for k, v in params.items() if v is not None}).encode()
+        req = urllib.request.Request(self.API + method, data=data, headers={"Authorization": f"Bearer {self.token}"})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            res = json.loads(r.read())
+        if not res.get("ok"):
+            raise RuntimeError(f"Slack: {res.get('error', 'failed')}")
+        return res
+
+    def alive(self):
+        return True
+
+    def start(self, authenticate=False):
+        if not self.token:
+            raise RuntimeError("No Slack token: set token_env (or token) for this bot in bots.toml.")
+        if not self.bot.get("channel"):
+            raise RuntimeError("Set channel (where the Bot is) for this bot in bots.toml.")
+        self.me = self.call("auth.test").get("user_id", "")
+
+    def open_session(self, new=False):
+        pass
+
+    def theirs(self, m):
+        if self.bot.get("bot_user"):
+            return m.get("user") == self.bot["bot_user"]
+        return m.get("user") != self.me and (m.get("bot_id") or m.get("subtype") == "bot_message")
+
+    def prompt(self, text):
+        self.stopped = False
+        ch, who = self.bot["channel"], self.bot.get("bot_user")
+        body = (f"<@{who}> " if who and self.bot.get("mention", True) else "") + text
+        ts = self.call("chat.postMessage", channel=ch, text=body)["ts"]
+        self.events(("think", "Posted in Slack: waiting for its reply"))
+        t0, last, quiet = time.time(), "", time.time()
+        while not self.stopped and time.time() - t0 < 1800:
+            time.sleep(2.5)
+            got = []
+            try:
+                got += self.call("conversations.replies", channel=ch, ts=ts, limit=50).get("messages", [])[1:]
+                got += self.call("conversations.history", channel=ch, oldest=ts, limit=20).get("messages", [])
+            except RuntimeError as e:
+                self.events(("error", str(e)))
+                break
+            seen, parts = set(), []
+            for m in sorted(got, key=lambda m: float(m.get("ts", 0))):
+                if m.get("ts") in seen or m.get("ts") == ts or not self.theirs(m):
+                    continue
+                seen.add(m.get("ts"))
+                parts.append(re.sub(r"<@[A-Z0-9]+>\s*", "", m.get("text", "")))
+            reply = "\n\n".join(p for p in parts if p.strip())
+            if reply != last:
+                self.events(("say", reply[len(last):] if reply.startswith(last) else "\n" + reply))
+                last, quiet = reply, time.time()
+            elif last and time.time() - quiet > 15:
+                break
+        self.events(("done", None))
+
+    def cancel(self):
+        self.stopped = True
+
+    def stop(self):
+        self.stopped = True
+
+
+TRANSPORTS = {"acp": Acp, "claude": Claude, "command": Command, "herdr": Herdr, "grokbot": GrokApp, "slack": GrokSlack}
+
+
+def expand(raw):
+    """[[bot]] entries that stand for several units (Herdr sessions, Grok Bots) become one
+    entry per unit; the rest pass through."""
+    out = []
+    for b in raw:
+        kind = b.get("kind", "command")
+        if kind == "herdr":
+            apps = b.get("apps") or list(HERDR_APPS)
+            for s in herdr_sessions(apps):
+                out.append({**b, "name": s["name"], "addr": s["addr"], "color": b.get("color") or HERDR_COLORS.get(s["app"]),
+                            "about": f"{HERDR_APPS.get(s['app'], s['app'])} in Herdr · {s['where']}", "brief": False,
+                            "key": f"herdr:{s['addr']}"})
+        elif kind == "grokbot" and b.get("via", "app") == "app" and not b.get("name"):
+            want = b.get("bots", "pinned")
+            found = grok_bots()
+            if want == "all":
+                names = [x["name"] for x in found]
+            elif want == "pinned":
+                names = [x["name"] for x in found if x.get("pinned")]
+            else:
+                names = list(want)
+            for n in names:
+                out.append({**b, "name": n, "grok_name": n, "about": "Grok Bot", "key": f"grokbot:{n}"})
+        elif kind == "grokbot":
+            transport = "slack" if b.get("via") == "slack" else "grokbot"
+            out.append({**b, "grok_name": b.get("grok_name") or b.get("name") or "", "transport": transport,
+                        "about": b.get("about") or ("Grok Bot in Slack" if transport == "slack" else "Grok Bot")})
+        else:
+            out.append(b)
+    # two units with one name would share a conversation: make them unique
+    seen = {}
+    for b in out:
+        n = b.get("name") or ""
+        if n and n in seen:
+            seen[n] += 1
+            b["name"] = f"{n} {seen[n]}"
+        else:
+            seen[n] = 1
+    return out
 
 
 # ------------------------------------------------------------------ the bots
@@ -499,8 +883,11 @@ def load_bots():
         except (OSError, ValueError) as e:
             print(f"bots: {CONFIG}: {e}", file=sys.stderr)
     if not raw:
-        raw = [{"name": "Hermes", "kind": "hermes"}, {"name": "Claude", "kind": "claude"}, {"name": "Grok", "kind": "grok"}]
+        raw = [{"name": "Hermes", "kind": "hermes"}, {"name": "Claude", "kind": "claude"}, {"name": "Grok Build", "kind": "grok"}]
         raw = [b for b in raw if which(KINDS[b["kind"]]["command"][0])]
+        if os.path.exists(HC):
+            raw.append({"kind": "herdr"})
+    raw = expand(raw)
     bots = []
     for i, b in enumerate(raw):
         kind = b.get("kind", "command")
@@ -508,11 +895,11 @@ def load_bots():
         bot = dict(b)
         bot["kind"] = kind
         bot["name"] = b.get("name") or spec["about"]
-        bot["transport"] = spec["transport"]
+        bot["transport"] = b.get("transport") or spec["transport"]
         bot["command"] = list(b.get("command") or spec["command"])
         bot["about"] = b.get("about") or spec["about"] + (f" on {b['host']}" if b.get("host") else "")
         bot["color"] = b.get("color") or COLORS[i % len(COLORS)]
-        cwd = os.path.expanduser(b.get("cwd") or (HOME if spec["transport"] != "claude"
+        cwd = os.path.expanduser(b.get("cwd") or (HOME if bot["transport"] != "claude"
                                                     else f"~/.config/perch/bots/{re.sub(r'[^a-z0-9]+', '-', bot['name'].lower())}"))
         os.makedirs(cwd, exist_ok=True)
         bot["cwd"] = cwd
@@ -714,6 +1101,31 @@ class App:
     def cur(self):
         return self.bots[self.sel] if self.bots else None
 
+    def refresh(self):
+        """Herdr sessions and Grok Bots come and go: keep units that are still there (and the one
+        on screen while it works), add new ones."""
+        try:
+            fresh = load_bots()
+        except Exception as e:  # noqa: BLE001
+            print(f"bots: refresh: {e}", file=sys.stderr)
+            return
+        cur = self.cur()
+        have = {b.cfg["name"]: b for b in self.bots}
+        names = [c["name"] for c in fresh]
+        if names == list(have):
+            return
+        keep = []
+        for c in fresh:
+            keep.append(have.get(c["name"]) or Bot(c, self))
+        if cur and cur.cfg["name"] not in names and cur.busy:
+            keep.append(cur)
+        for b in self.bots:
+            if b not in keep:
+                b.stop()
+        self.bots = keep
+        self.sel = self.bots.index(cur) if cur in self.bots else min(self.sel, max(0, len(self.bots) - 1))
+        self.dirty()
+
     def dirty(self):
         self._dirty.set()
 
@@ -828,10 +1240,24 @@ class App:
             self.dirty()
 
     # -- loop
+    def watch_grok(self):
+        """Keep the list of Grok Bots fresh for Perch for Mac's Agents page (it can't read the app's
+        window itself without its own Accessibility permission)."""
+        while not self.p.closed:
+            grok_bots()
+            self.p._closed.wait(300)
+
     def run(self):
         self.render(full=True)
+        if os.path.exists("/Applications/Grok Bot.app"):
+            threading.Thread(target=self.watch_grok, daemon=True).start()
         last = 0.0
+        refreshed = time.time()
         while not self.p.closed:
+            if time.time() - refreshed > 15 and any(b.cfg["kind"] in ("herdr", "grokbot") for b in self.bots) or \
+                    (time.time() - refreshed > 60):
+                refreshed = time.time()
+                threading.Thread(target=self.refresh, daemon=True).start()
             if self._dirty.wait(1.0):
                 # coalesce streaming chunks into a few updates a second
                 wait = 0.12 - (time.time() - last)
