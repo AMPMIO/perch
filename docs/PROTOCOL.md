@@ -1,5 +1,7 @@
 # Perch protocol (v1)
 
+[← Perch](../README.md) · [All docs](README.md)
+
 Newline-delimited JSON. One object per line, tagged by `"type"`. Unknown fields are ignored;
 unknown types are logged and skipped. The Rust definitions in
 [`crates/perch-proto`](../crates/perch-proto/src/lib.rs) are the reference.

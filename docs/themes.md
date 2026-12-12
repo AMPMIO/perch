@@ -1,0 +1,74 @@
+# Themes
+
+*Six looks for the Car Thing and Perch for Mac, each with its own Now Playing.*
+
+[← Perch](../README.md) · [All docs](README.md)
+
+## Themes
+
+![Now Playing in each built-in theme](img/themes.png)
+
+![The system monitor, the Bots screen and an agent question in each theme](img/themes-screens.png)
+
+A theme sets the whole look of the Car Thing and of Perch for Mac, not just colours: the type
+family, panels (filled cards, outline frames with corner brackets, or flat with a rule along the
+top), a background layer (hex grid, grid, dots, scanlines), gauges (a smooth ring or segments),
+how agent questions arrive (a card, or a full-screen alarm with hazard stripes), and how screens
+change (slide, fade, a wipe with a bright edge, a glitch). Each built-in theme also lays out Now
+Playing its own way, with every control at least 64 px (about 7 mm on the Car Thing).
+
+Built in:
+
+- **Object** (the default): warm graphite, raised round controls, one amber. The knob's no-go
+  zone becomes a ring that hugs the knob and fills as the track plays.
+- **Sleeve**: the artwork leads. Cover flush in the corner, the title big and condensed, hairline
+  rules, the ground tinted from the record, every control in one full-width strip.
+- **Daylight**: light, soft rounded tiles and plain words.
+- **Nightfall**: Daylight's night twin, every accent turned to its opposite on the colour wheel
+  (status colours keep their meaning).
+- **Phosphor**: a late-90s field radio on a green CRT. Scan lines, a dithered picture window,
+  blocky readouts, the knob as a tuning dial, and the track as a subtitle.
+- **Swiss**: white paper, black ink, one red. A huge flush-left title on a six-column grid and
+  seven equal squares to press.
+
+Pick one on the Appearance page of Perch for Mac (each tile is the screen your Car Thing is
+showing, drawn in that theme), or in hub.toml:
+
+```toml
+[theme]
+name = "sleeve"
+accent = "#ff3b8d"   # optional: any key here overrides the theme's own
+```
+
+Make your own on the Appearance page: start from any theme, change every colour, the panels,
+type, gauges, alerts and motion, and watch it on the current screen as you go. Or by hand: copy
+[`examples/themes/mine.toml`](../examples/themes/mine.toml) to `~/.config/perch/themes/<name>.toml`,
+change what you like, and pick `<name>`. Every key is optional; anything you leave out is the
+default look. `font` picks a type family (`manrope`, `archivo`, `figtree`, `vt323`, `inter`) and
+`layout` a Now Playing layout (`object`, `sleeve`, `tiles`, `radio`, `swiss`). Changes apply
+live, no restart. Older names still work: Perch, Hexfield, Relay, Paper and High contrast became
+Object.
+
+The type is bundled and free: Manrope, Archivo and Archivo Narrow, Figtree, Inter Tight, VT323,
+Oswald, IBM Plex Mono, JetBrains Mono and Shippori Mincho B1, all under the SIL Open Font License
+(see `crates/perch-ui/fonts` and `apps/perch-app/ui/fonts`). `scripts/fonts.py` rebuilds them from
+the Google Fonts sources. Icons are [Lucide](https://lucide.dev) (ISC licence), the set the designs
+use; `scripts/icons.py` turns the ones Perch draws into path data.
+
+### Second Impact
+
+![Second Impact: the launch sequence, the player, and a question arriving](img/second-impact.png)
+
+There's one more theme, and it isn't in the list. Find it at the bottom of the Appearance page.
+
+It isn't a palette: it's a fully designed emergency console, the same for everyone and not
+editable. Starting it takes over Perch for Mac and the Car Thing together: an alarm, a title card,
+a countdown and a sync rate filling, then the launch, a white flash and everything in its colours.
+On the Car Thing every screen gets a slanted tab with its sector code, status cells, a crawling
+hazard band, a seconds-ticking clock and a ruler that never stops; a scan sweeps the hex field; a
+ticker along the bottom streams codes and the system state; a gauge running hot gets a CAUTION or
+a blinking DANGER flag. The player becomes a signal console, the Bots screen a consensus console,
+lists a numbered index with a blinking cursor, and a question arrives as a full-screen ALERT
+strobe. It's always moving, so it draws 30 frames a second (about 20 ms a frame on the Car Thing).
+Stand down from the same place to get your own theme back as it was. Inspired by 90s anime mecha
+interfaces; every name, code and letter in it is Perch's own.

@@ -1,0 +1,59 @@
+# Music
+
+*Spotify and Apple Music on the Car Thing: a modern player, a retro one, and skins.*
+
+[← Perch](../README.md) · [All docs](README.md)
+
+| | | |
+|---|---|---|
+| ![Now Playing](img/screens/nowplaying.png) | ![Library](img/screens/library.png) | ![Volume](img/screens/volume.png) |
+
+## Media
+
+`modules/nowplaying-mac` follows Spotify and Apple Music on macOS (it only talks to apps that are
+already running; macOS asks once for Automation permission). Knob = volume, press = play/pause.
+Finger-sized buttons for previous / play / next, shuffle and repeat (off → one → all), tap the
+progress bar to seek, **Library** for playlists, albums, artists and recent, and **Retro / Modern**
+to switch between the two player styles (remembered).
+
+Playback control, shuffle and repeat-all work with no login. The library browser, repeat-one and
+voice search use Spotify's Web API, which Spotify only offers through a developer app you create
+(free, needs Premium, one per account since February 2026):
+
+1. [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard) → **Create app**,
+   redirect URI `http://127.0.0.1:7781/callback`, tick **Web API**.
+2. `python3 modules/nowplaying-mac/spotify_api.py login <CLIENT_ID>` (opens the browser once;
+   tokens go to `~/.config/perch/spotify.json`).
+
+Spotify's API has no switch for Smart Shuffle or song radio: Perch shows Smart Shuffle when it's
+on, and the library's "Radio" row asks the desktop app for a station.
+
+**The visualiser** follows whatever the Mac plays. While Now Playing is on screen and music is
+playing, a small helper (`spectrum.swift`, built on first use) listens to the system's audio
+through ScreenCaptureKit, splits it into 24 bands (an FFT, log-spaced from 40 Hz to 16 kHz, with a
+level that adapts over a few seconds so quiet and loud masters both fill the bars) and sends them
+about 20 times a second. Tall soft bars rise behind the controls in the album's colour, the glow
+around the artwork pulses with the bass, and the retro player's spectrum shows the real thing.
+macOS asks once to let perch-hub use **Screen & System Audio Recording** (only the sound is used;
+the picture is 2×2 pixels, once a second, and thrown away). Without it, or with
+`PERCH_MEDIA_VISUALISER=off`, the bars stay animated but don't follow the music.
+`perch-spectrum --file song.mp3` prints the bands for a file, for tuning without a sound.
+
+### Skins
+
+The retro player can wear a classic Winamp 2.x skin (`.wsz`). Perch ships none (they're other
+people's artwork; the [Winamp Skin Museum](https://skins.webamp.org) has plenty). Drop one onto the
+Mac app's Music page, or put it in `~/.config/perch/skins/` and set it in `hub.toml`:
+
+```toml
+[skin]
+path = "~/.config/perch/skins/MySkin.wsz"
+```
+
+The hub unpacks the sprite sheets and sends them to the device, which draws the classic window
+with crisp, scaled pixels, left of the knob, with big touch buttons underneath. Eject and the
+playlist button open the library. `python3 examples/make-skin.py` builds an original demo skin.
+
+| | |
+|---|---|
+| ![Built-in retro player](img/screens/retro.png) | ![A classic skin](img/skin.png) |

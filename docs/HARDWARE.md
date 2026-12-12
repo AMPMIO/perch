@@ -1,5 +1,7 @@
 # Car Thing (superbird) notes
 
+[← Perch](../README.md) · [All docs](README.md)
+
 Probed over ADB on a unit running Spotify's stock OS v8.9.2 with ADB enabled
 (ThingLabs/DeskThing-flashed). Perch runs on top of that stock system, no reflashing.
 

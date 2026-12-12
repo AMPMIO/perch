@@ -1,0 +1,32 @@
+# Roadmap
+
+*What comes next.*
+
+[← Perch](../README.md) · [All docs](README.md)
+
+## Roadmap
+
+Next, in this order:
+
+* **Second Impact, part three**: the quick menu and the other standby faces in its style;
+  Japanese-style system labels (needs an OFL CJK font)
+* **Gaming, part two**: perch-hub on Windows for frame rates (PresentMon), and live game data
+  (Counter-Strike 2, Dota 2, League of Legends local APIs)
+
+Later:
+
+* Bots: show tool calls and plans as they run, images in answers, more than one conversation
+  per bot
+* Dirty-region rendering (most frames touch a few percent of the screen)
+* Media: Spotify Connect and Sonos (local network) sources
+* Homelab module: services, backups, Tailscale peers, remote hosts over SSH/HTTP
+* Proximity wake (the light sensor has a proximity channel)
+* Messaging modules, so you can talk to people and agents from the Car Thing:
+  * **Telegram** (easiest): a bot via the Bot API for agents and the homelab (a bot can only
+    message you after you've messaged it), or your own account via TDLib for real chats
+  * **iMessage** (Mac only): read `~/Library/Messages/chat.db` with Full Disk Access, send through
+    Messages with Automation permission
+  * **WhatsApp** (hardest): the official Cloud API is for business numbers; personal-account
+    libraries break WhatsApp's terms and can get the number banned
+* Persistence on boot, then a minimal custom image: rebuilt kernel with CDC-NCM (native USB
+  networking on macOS), HID gadget (the knob as a USB control) and TUN; GPU compositing via the 32-bit Mali driver

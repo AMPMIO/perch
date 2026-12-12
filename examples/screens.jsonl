@@ -1,0 +1,52 @@
+// perch-sim script: the module screens and the standby faces, with demo data. scripts/gallery.py
+// renders it (with every other example script) into docs/img/screens/.
+{"type":"hello","v":1,"role":"hub","name":"perch-hub","epoch":1796892060,"tz_offset_min":60}
+{"type":"image.put","id":"art","path":"examples/art.png"}
+{"type":"image.put","id":"photo/1","path":"examples/photo.png"}
+{"type":"screen.set","id":"media/now","title":"Now Playing","cols":1,"rows":1,"knob":"capture","widgets":[{"id":"np","kind":"nowplaying","label":"Spotify · Desk","text":"Midnight Rail (Extended Mix)","sub":"The Night Drivers","items":[{"label":"Afterglow Transit","sub":"2025","value":"3/9"},{"label":"Neon Causeway","value":"next"}],"image":"art","value":83,"max":247,"playing":true,"level":0.42,"controls":["shuffle","repeat","library","style"],"shuffle":"on","repeat":"off"}]}
+{"type":"screen.set","id":"work/focus","title":"Work","cols":3,"rows":2,"knob":"capture","widgets":[{"id":"focus","kind":"gauge","label":"Focus","text":"18:42","sub":"Block 2 of 4 · ends 10:05","value":0.25,"max":1.0,"at":[0,0],"span":[1,2]},{"id":"issue","kind":"stat","label":"Linear · In progress","text":"PER-42 Ship the theme gallery","sub":"Perch · due Friday","at":[1,0],"span":[2,1]},{"id":"builds","kind":"list","label":"Builds","items":[{"label":"perch","value":"passed 4m","tone":"ok"},{"label":"homelab-config","value":"failed 1h","tone":"err"}],"at":[1,1]},{"id":"reviews","kind":"list","label":"Reviews · 2","items":[{"label":"#18 Add a quick-note target","value":"perch"},{"label":"#7 Tidy the deck presets","value":"dotfiles"}],"at":[2,1]}]}
+{"type":"screen.set","id":"gaming/main","title":"Gaming","cols":4,"rows":2,"widgets":[{"id":"cpu","kind":"gauge","label":"CPU","text":"46%","value":0.46},{"id":"gpu","kind":"gauge","label":"GPU","text":"71%","value":0.71,"tone":"warn"},{"id":"ping","kind":"spark","label":"Ping · eu-west","text":"18 ms","sub":"jitter 2 ms · loss 0%","values":[17,19,18,22,18,17,24,19,18,18,21,18,17,18],"tone":"ok","span":[2,1]},{"id":"session","kind":"stat","label":"Playing","text":"1 h 12 min","sub":"stop at 23:00"},{"id":"bat","kind":"list","label":"Batteries","items":[{"label":"Controller","value":"74%","tone":"ok"},{"label":"Headset","value":"38%","tone":"warn"}]},{"id":"mute","kind":"button","label":"Discord mute","text":"MIC","tone":"#ee5858"},{"id":"deafen","kind":"button","label":"Discord deafen","text":"EAR","tone":"#7c9cff"}]}
+{"type":"screen.set","id":"deck/main","title":"Deck","cols":4,"rows":2,"widgets":[{"id":"b0","kind":"button","label":"Mic","text":"MIC","sub":"MUTED","tone":"#ee5858","state":"on"},{"id":"b1","kind":"button","label":"Play / pause","text":"▶"},{"id":"b2","kind":"button","label":"Next","text":"▶▶"},{"id":"b3","kind":"button","label":"Volume up","text":"+"},{"id":"b4","kind":"button","label":"Screenshot","text":"⌘⇧5"},{"id":"b5","kind":"button","label":"Lock","text":"LOCK","tone":"#8e93a4"},{"id":"b6","kind":"button","label":"Bots","text":"AI","tone":"#7c9cff"},{"id":"b7","kind":"button","label":"Volume down","text":"−"}]}
+{"type":"screen.set","id":"tiiny/pocket","title":"Tiiny Pocket","cols":4,"rows":2,"widgets":[{"id":"npu","kind":"gauge","label":"NPU","text":"62%","sub":"running a model","value":0.62},{"id":"soc","kind":"gauge","label":"SoC","text":"14%","sub":"12-core ARM","value":0.14},{"id":"ram","kind":"gauge","label":"Memory","text":"18.4","sub":"of 31.1 GiB","value":0.59},{"id":"hist","kind":"spark","label":"NPU load","text":"62%","max":100.0,"values":[5,8,30,55,61,58,64,60,62,59,63,62]},{"id":"loaded","kind":"list","label":"Loaded","items":[{"label":"Qwen3-8B","value":"VLM","tone":"ok"}]},{"id":"models","kind":"list","label":"Models (6) · press to manage","items":[{"label":"Qwen3-8B","value":"VLM 41%"},{"label":"Gemma-3-4B","value":"VLM 24%"},{"label":"Whisper-small","value":"ASR 8%"},{"label":"Llama-3.2-3B","value":"LLM 19%"},{"label":"Phi-4-mini","value":"LLM 22%"}],"span":[2,1]},{"id":"disk","kind":"bar","label":"Disk","text":"347 GiB","sub":"of 870 GiB used","value":0.4}]}
+{"type":"screen.set","id":"clock/main","title":"Clock","cols":1,"rows":1,"widgets":[{"id":"c","kind":"clock"}]}
+{"type":"screen.set","id":"media/lib","title":"Library","cols":1,"rows":1,"knob":"capture","widgets":[{"id":"lib","kind":"menu","tabs":["Playlists","Albums","Artists","Recent"],"tab":0,"sel":1,"items":[{"label":"Liked Songs","sub":"1,204 songs"},{"label":"Late Night Drive","sub":"48 songs"},{"label":"Deep Focus","sub":"120 songs"},{"label":"Sunday Morning","sub":"36 songs"},{"label":"Running 170 bpm","sub":"62 songs"},{"label":"Discover Weekly","sub":"30 songs"}]}]}
+{"type":"screen.set","id":"standby/weather","title":"Weather","cols":1,"rows":2,"hidden":true,"widgets":[{"id":"now","kind":"stat","label":"Lisbon","text":"16°","sub":"Clear · feels 15° · H 18° L 11°"},{"id":"next","kind":"spark","label":"Next 12 hours","sub":"12° – 18°","values":[16,17,18,18,17,16,15,14,13,13,12,12,12]}]}
+{"type":"screen.order","order":["work/focus","gaming/main","deck/main","tiiny/pocket","clock/main","media/lib","media/now"]}
+{"type":"sim.show","id":"work/focus"}
+{"type":"sim.wait","secs":1}
+{"type":"sim.render","out":"docs/img/screens/work.png"}
+{"type":"sim.show","id":"gaming/main"}
+{"type":"sim.wait","secs":1}
+{"type":"sim.render","out":"docs/img/screens/gaming.png"}
+{"type":"sim.show","id":"deck/main"}
+{"type":"sim.wait","secs":1}
+{"type":"sim.render","out":"docs/img/screens/deck.png"}
+{"type":"sim.show","id":"tiiny/pocket"}
+{"type":"sim.wait","secs":1}
+{"type":"sim.render","out":"docs/img/screens/tiiny.png"}
+{"type":"sim.show","id":"clock/main"}
+{"type":"sim.wait","secs":1}
+{"type":"sim.render","out":"docs/img/screens/clock.png"}
+{"type":"sim.show","id":"media/lib"}
+{"type":"sim.wait","secs":1}
+{"type":"sim.render","out":"docs/img/screens/library.png"}
+{"type":"sim.show","id":"media/now"}
+{"type":"sim.wait","secs":1}
+{"type":"standby","on":true}
+{"type":"sim.wait","secs":2}
+{"type":"sim.render","out":"docs/img/screens/standby-clock.png"}
+{"type":"sim.key","key":"knob","value":1}
+{"type":"sim.wait","secs":2}
+{"type":"sim.render","out":"docs/img/screens/standby-album.png"}
+{"type":"sim.key","key":"knob","value":1}
+{"type":"sim.wait","secs":2}
+{"type":"sim.render","out":"docs/img/screens/standby-weather.png"}
+{"type":"sim.key","key":"knob","value":1}
+{"type":"sim.wait","secs":4}
+{"type":"sim.render","out":"docs/img/screens/standby-photos.png"}
+{"type":"sim.key","key":"knob","value":1}
+{"type":"sim.wait","secs":2}
+{"type":"sim.render","out":"docs/img/screens/standby-analog.png"}
+{"type":"sim.key","key":"knob","value":1}
+{"type":"sim.wait","secs":2}
+{"type":"sim.render","out":"docs/img/screens/standby-words.png"}

@@ -6,6 +6,12 @@ commits that shipped them.
 ## Unreleased
 
 ### Changed
+- The README is a short front page: what Perch is, a few screens, and one short section per area
+  linking to a page in `docs/` (setup, screens, agents, notifications, controls, music, voice,
+  modules, themes, layouts, modules of your own, roadmap). Everything that was in it, code blocks
+  included, moved there. New [Screens](docs/screens.md) page with every screen in Daylight; the
+  theme gallery shows the six built-in themes. `scripts/gallery.py` renders all of them from the
+  demo data in `examples/` (new: `examples/screens.jsonl`, and a sample photo from `make-art.py`).
 - Now Playing in every theme is now drawn to its Pen design, number for number: it takes the
   whole screen as designed (no header), uses the designs' icons (Lucide: Library is a row of
   leaning books, Retro a record), real blurred drop shadows and the 1 px lit edge on raised
