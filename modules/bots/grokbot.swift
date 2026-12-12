@@ -7,7 +7,9 @@
 //   perch-grokbot send <bot> <text>   picks the Bot, sends the text, then one JSON line per change:
 //                                     {"text": "reply so far"} ... {"done": true} | {"error": "..."}
 //
-// Needs the app open (it can be in the background) and Accessibility for whoever runs this
+// Needs the app open and Accessibility for whoever runs this. Grok Bot only acts on input while
+// it's in front, so sending brings it forward for a moment and hands focus straight back;
+// reading the reply works in the background.
 // (perch-hub already has it for shortcuts). Built on first use by bots.py.
 import AppKit
 import ApplicationServices
@@ -96,8 +98,15 @@ func transcript(_ win: AXUIElement) -> [(author: String, text: String)] {
     for art in find(log, 0, { sub($0) == "AXDocumentArticle" }) {
         let t = label(art)
         let author = time.stringByReplacingMatches(in: t, range: NSRange(t.startIndex..., in: t), withTemplate: "")
-        let words = find(art, 0, { role($0) == "AXStaticText" }).map { str($0, "AXValue") }.filter { !$0.isEmpty }
-        res.append((author, words.joined(separator: " ").replacingOccurrences(of: "  ", with: " ")))
+        // the words, without the name and time label each message carries
+        func words(_ el: AXUIElement, _ depth: Int = 0) -> [String] {
+            if depth > 40 || sub(el) == "AXTimeGroup" { return [] }
+            if role(el) == "AXStaticText" { return [str(el, "AXValue")] }
+            return kids(el).flatMap { words($0, depth + 1) }
+        }
+        var w = words(art).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        if let first = w.first, first.trimmingCharacters(in: .whitespaces) == author { w.removeFirst() }
+        res.append((author, w.joined(separator: " ").replacingOccurrences(of: "  ", with: " ")))
     }
     return res
 }
@@ -111,6 +120,13 @@ func list() {
 
 func send(_ bot: String, _ text: String) {
     let win = window(appElement())
+    let front = NSWorkspace.shared.frontmostApplication
+    let grok = NSRunningApplication.runningApplications(withBundleIdentifier: BUNDLE).first
+    grok?.activate()
+    Thread.sleep(forTimeInterval: 0.5)
+    func giveBack() {
+        if let f = front, f.bundleIdentifier != BUNDLE { f.activate() }
+    }
     if heading(win) != bot {
         guard let b = botButtons(win).first(where: { $0.name == bot }) else { fail("No Bot called \(bot) in Grok Bot") }
         _ = press(b.el)
@@ -119,11 +135,11 @@ func send(_ bot: String, _ text: String) {
             Thread.sleep(forTimeInterval: 0.15)
             ok = heading(win) == bot
         }
-        if !ok { fail("Couldn't open \(bot) in Grok Bot") }
+        if !ok { giveBack(); fail("Couldn't open \(bot) in Grok Bot") }
         Thread.sleep(forTimeInterval: 0.6)
     }
     let before = transcript(win).count
-    guard let prompt = firstMatch(win, { role($0) == "AXTextArea" && label($0) == "Prompt" }) else { fail("Grok Bot's Prompt box isn't there") }
+    guard let prompt = firstMatch(win, { role($0) == "AXTextArea" && label($0) == "Prompt" }) else { giveBack(); fail("Grok Bot's Prompt box isn't there") }
     AXUIElementSetAttributeValue(prompt, kAXFocusedAttribute as CFString, kCFBooleanTrue)
     AXUIElementSetAttributeValue(prompt, kAXValueAttribute as CFString, text as CFString)
     Thread.sleep(forTimeInterval: 0.4)
@@ -146,6 +162,7 @@ func send(_ bot: String, _ text: String) {
         Thread.sleep(forTimeInterval: 0.25)
         landed = transcript(win).dropFirst(before).contains { $0.author == "You" }
     }
+    giveBack()
     if !landed { fail("The message didn't go through: check the Grok Bot window") }
     out(["sent": true])
     // then the Bot's answer: everything it posts after ours, until it's been quiet a while
