@@ -1,6 +1,23 @@
+<div align="center">
+
+<img src="docs/img/logo.png" alt="Perch" width="160" />
+
 # Perch
 
 **A native agent console for the Spotify Car Thing.**
+
+[Get started](#get-started) · [Screens](docs/screens.md) · [Themes](#themes) · [Agents](#agents) · [Build your own](#build-your-own) · [All docs](docs/README.md)
+
+[![license](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
+[![tests](https://img.shields.io/github/actions/workflow/status/AMPMIO/perch/ci.yml?branch=main&style=flat-square&label=tests)](https://github.com/AMPMIO/perch/actions/workflows/ci.yml)
+[![rust](https://img.shields.io/badge/Rust-stable-000000?style=flat-square&logo=rust)](https://www.rust-lang.org)
+[![runs on](https://img.shields.io/badge/runs%20on-Car%20Thing%20%2B%20macOS-555555?style=flat-square)](docs/setup.md)
+[![PRs welcome](https://img.shields.io/badge/PRs-welcome-orange?style=flat-square)](docs/develop.md)
+[![buy me a coffee](https://img.shields.io/badge/buy%20me%20a%20coffee-FFDD00?style=flat-square&logo=buymeacoffee&logoColor=black)](https://www.buymeacoffee.com/alexcahiz)
+
+</div>
+
+---
 
 Your AI agents ask; the knob answers. Perch turns the Car Thing into the place where agents get a
 human decision ("Run `git push`?": turn, press, done), next to live dashboards for your machines
@@ -16,8 +33,6 @@ display, and a small hub on your computer feeds it screens from modules in any l
 
 > **Status: v0.1, early but real.** Runs on a Car Thing with ADB access, no flashing: installing
 > is one click in Perch for Mac and undoing it is another. Built and tested on a Mac mini host.
-
-**[Get started](#get-started) · [Screens](docs/screens.md) · [Themes](#themes) · [Agents](#agents) · [All docs](docs/README.md)**
 
 ## Get started
 

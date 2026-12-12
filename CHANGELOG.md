@@ -6,7 +6,7 @@ commits that shipped them.
 ## Unreleased
 
 ### Changed
-- The README is a short front page: what Perch is, a few screens, and one short section per area
+- The README is a short front page: the logo and badges, what Perch is, a few screens, and one short section per area
   linking to a page in `docs/` (setup, screens, agents, notifications, controls, music, voice,
   modules, themes, layouts, modules of your own, roadmap). Everything that was in it, code blocks
   included, moved there. New [Screens](docs/screens.md) page with every screen in Daylight; the
