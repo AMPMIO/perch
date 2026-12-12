@@ -261,6 +261,8 @@ pub struct Ui {
     pub hub: bool,
     pub touch: Option<(f32, f32)>,
     pub started: Instant,
+    /// When overhaul mode last switched on: its boot sequence plays from here.
+    pub boot_at: Option<Instant>,
     pub want_screenshot: bool,
     pub menus: HashMap<(String, String), Menu>,
     /// Where Back goes from a hidden screen.
@@ -375,6 +377,7 @@ impl Ui {
             hub: false,
             touch: None,
             started: Instant::now(),
+            boot_at: None,
             want_screenshot: false,
             menus: HashMap::new(),
             back_to: None,
@@ -523,6 +526,9 @@ impl Ui {
     /// How urgently the next frame is needed.
     pub fn anim(&self, now: Instant) -> Anim {
         let recent = |t: &Instant, secs: f32| now.saturating_duration_since(*t).as_secs_f32() < secs;
+        if self.boot_at.as_ref().is_some_and(|b| recent(b, crate::overhaul::BOOT)) {
+            return Anim::Active;
+        }
         if !self.requests.is_empty() || self.toast.is_some() || self.touch.is_some() {
             return Anim::Active;
         }
@@ -571,6 +577,10 @@ impl Ui {
             if w.kind == "bot" && crate::bot::animating(w) {
                 return Anim::Active;
             }
+        }
+        // overhaul mode never stands still (30 frames a second)
+        if self.theme.mode == "overhaul" && mode == Anim::Idle {
+            return Anim::Ambient;
         }
         mode
     }
@@ -628,7 +638,13 @@ impl Ui {
                     self.reset_remote();
                 }
             }
-            Msg::Theme(t) => self.theme.apply(&t),
+            Msg::Theme(t) => {
+                let was = self.theme.mode.clone();
+                self.theme.apply(&t);
+                if self.theme.mode == "overhaul" && was != "overhaul" {
+                    self.boot_at = Some(now);
+                }
+            }
             Msg::ScreenSet(s) => {
                 let id = s.id.clone();
                 let hidden = s.hidden;

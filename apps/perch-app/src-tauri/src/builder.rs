@@ -202,6 +202,7 @@ pub fn render_png(renderer: &mut Renderer, snap: &Snapshot, ov: &Overrides, scre
     if let Some(t) = &snap.status.theme {
         ui.apply(Msg::Theme(t.clone()), 0, now);
     }
+    ui.boot_at = None; // a preview shows the screen, not overhaul's boot sequence
     for (id, png) in &snap.images {
         ui.apply(Msg::ImagePut(ImagePut { id: id.clone(), png: png.clone(), ..Default::default() }), 0, now);
     }
@@ -237,6 +238,7 @@ pub fn render_standby(renderer: &mut Renderer, snap: &Snapshot, face: &str) -> R
     if let Some(t) = &snap.status.theme {
         ui.apply(Msg::Theme(t.clone()), 0, now);
     }
+    ui.boot_at = None; // a preview shows the screen, not overhaul's boot sequence
     for (id, png) in &snap.images {
         ui.apply(Msg::ImagePut(ImagePut { id: id.clone(), png: png.clone(), ..Default::default() }), 0, now);
     }

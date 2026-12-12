@@ -54,6 +54,8 @@ pub struct Theme {
     pub caps: bool,
     /// How screens change: "slide" | "fade" | "wipe" | "glitch" | "none".
     pub motion: String,
+    /// "" or "overhaul" (see `crate::overhaul`).
+    pub mode: String,
 }
 
 impl Default for Theme {
@@ -82,6 +84,7 @@ impl Default for Theme {
             codes: false,
             caps: false,
             motion: "slide".into(),
+            mode: String::new(),
         }
     }
 }
@@ -176,6 +179,9 @@ impl Theme {
         }
         if let Some(m) = &t.motion {
             self.motion = if ["slide", "fade", "wipe", "glitch", "none"].contains(&m.as_str()) { m.clone() } else { "slide".into() };
+        }
+        if let Some(m) = &t.mode {
+            self.mode = if m == "overhaul" { m.clone() } else { String::new() };
         }
     }
 

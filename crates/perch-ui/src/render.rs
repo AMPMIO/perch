@@ -142,6 +142,9 @@ impl Renderer {
             voice(&mut self.fonts, ui, pm, now);
             return;
         }
+        if crate::overhaul::on(ui) {
+            crate::overhaul::backdrop(ui, pm, now);
+        }
         let trans = ui
             .nav_at
             .map(|a| now.saturating_duration_since(a).as_secs_f32() / 0.24)
@@ -202,11 +205,20 @@ impl Renderer {
             (Some(s), None) => draw_screen(&mut self.fonts, ui, s, pm, now),
             (None, _) => empty_state(&mut self.fonts, ui, pm, now),
         }
+        let overhaul = crate::overhaul::on(ui);
         if full.is_none() || trans.is_some() {
-            header(&mut self.fonts, ui, pm, now);
+            if overhaul {
+                crate::overhaul::header(&mut self.fonts, ui, pm, now);
+                crate::overhaul::footer(&mut self.fonts, ui, pm, now);
+            } else {
+                header(&mut self.fonts, ui, pm, now);
+            }
         }
         if !ui.requests.is_empty() {
             request_modal(&mut self.fonts, ui, pm, now);
+            if overhaul {
+                crate::overhaul::alert(&mut self.fonts, ui, pm, now);
+            }
         }
         toast(&mut self.fonts, ui, pm, now);
         crate::radial::draw(&mut self.fonts, ui, pm, now);
@@ -225,6 +237,9 @@ impl Renderer {
                 rect(pm, 0.0, y, W as f32, 1.0, [0, 0, 0], 46);
                 y += 3.0;
             }
+        }
+        if overhaul {
+            crate::overhaul::boot(&mut self.fonts, ui, pm, now);
         }
     }
 }
@@ -333,9 +348,14 @@ fn code_for(id: &str) -> String {
 
 /// Diagonal hazard stripes filling a band.
 pub fn hazard(pm: &mut Pixmap, x: f32, y: f32, w: f32, h: f32, a: Rgb, b: Rgb) {
+    hazard_off(pm, x, y, w, h, a, b, 0.0);
+}
+
+/// Hazard stripes shifted `off` pixels (0..22 is one full stripe), for bands that crawl.
+pub fn hazard_off(pm: &mut Pixmap, x: f32, y: f32, w: f32, h: f32, a: Rgb, b: Rgb, off: f32) {
     rect(pm, x, y, w, h, b, 255);
     let step = 22.0;
-    let mut sx = x - h;
+    let mut sx = x - h - 22.0 + off.rem_euclid(22.0);
     while sx < x + w {
         let clamp = |v: f32| v.clamp(x, x + w);
         let pts = [(clamp(sx), y + h), (clamp(sx + h), y), (clamp(sx + h + 11.0), y), (clamp(sx + 11.0), y + h), (clamp(sx), y + h)];
@@ -487,7 +507,7 @@ fn request_modal(f: &mut Fonts, ui: &Ui, pm: &mut Pixmap, now: Instant) {
         rect(pm, 0.0, HEADER_H + 4.0, 4.0, sh_ - HEADER_H - 8.0, t.err, edge);
         rect(pm, sw_ - 4.0, HEADER_H + 4.0, 4.0, sh_ - HEADER_H - 8.0, t.err, edge);
         fill_rrect(pm, px, py, cw, ph, t.radius, t.surface, 255);
-        hazard(pm, px, py, cw, 14.0, t.warn, t.bg);
+        hazard_off(pm, px, py, cw, 14.0, t.warn, t.bg, if crate::overhaul::on(ui) { (secs * 30.0) % 22.0 } else { 0.0 });
         stroke_rrect(pm, px, py, cw, ph, t.radius, t.err, (120.0 + 135.0 * pulse) as u8, 3.0);
         let tag = f.fit(NARROW, 16.0, &format!("ALERT // {src}"), inner - 100.0);
         f.draw(pm, NARROW, 16.0, &tag, 42.0, py + 40.0, t.err);
@@ -742,6 +762,9 @@ fn widget(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, r: [f32; 4], pm: &mut P
         "nowplaying" if w.style == "retro" => crate::retro::draw(f, ui, sid, w, r, pm, now),
         "nowplaying" => nowplaying(f, ui, sid, w, r, pm, now),
         _ => stat(f, ui, w, r, pm),
+    }
+    if crate::overhaul::on(ui) && !matches!(w.kind.as_str(), "nowplaying" | "image" | "menu" | "bot" | "button" | "video") {
+        crate::overhaul::marks(f, ui, &w.id, r, pm, now);
     }
 }
 

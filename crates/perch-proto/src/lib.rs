@@ -216,6 +216,10 @@ pub struct Theme {
     /// How screens change: "slide" | "fade" | "wipe" | "glitch" | "none".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub motion: Option<String>,
+    /// "overhaul": the fully designed command-centre look (its own chrome, boot sequence and
+    /// alarms, always animating). Only the built-in theme of that name sets it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
 }
 
 impl Theme {
@@ -224,7 +228,7 @@ impl Theme {
         macro_rules! take {
             ($($f:ident),*) => { $( if o.$f.is_some() { self.$f = o.$f.clone(); } )* };
         }
-        take!(bg, surface, raised, line, text, dim, faint, accent, ok, warn, err, radius, keepout, skin, name, panel, deco, gauge, alert, display, codes, caps, motion);
+        take!(bg, surface, raised, line, text, dim, faint, accent, ok, warn, err, radius, keepout, skin, name, panel, deco, gauge, alert, display, codes, caps, motion, mode);
     }
 }
 

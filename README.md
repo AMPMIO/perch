@@ -510,7 +510,7 @@ face), small system codes on every panel, and how agent questions arrive (a card
 full-screen alarm with hazard stripes).
 
 Built in: **Perch** (the default), **Hexfield** (an original anime mecha-terminal look),
-**Relay**, **Phosphor**, **Paper**, **Swiss** and **High contrast**. Pick one on the
+**Relay**, **Phosphor**, **Paper**, **Swiss**, **High contrast** and **Overhaul** (below). Pick one on the
 Appearance page of Perch for Mac (each tile is the screen your Car Thing is showing, drawn in
 that theme), or in hub.toml:
 
@@ -526,6 +526,21 @@ the panels, type, gauges, alerts and motion, and watch it on the current screen 
 hand: copy [`examples/themes/mine.toml`](examples/themes/mine.toml) to
 `~/.config/perch/themes/<name>.toml`, change what you like, and pick `<name>`. Every key is
 optional; anything you leave out is the default look. Changes apply live, no restart.
+
+### Overhaul mode
+
+![Overhaul mode: boot sequence, a stats screen, an incoming question, the homelab](docs/img/overhaul.png)
+
+**Overhaul** isn't a palette: it's one fully designed command-centre look, the same for
+everyone and not editable (accent and theme files don't touch it). Pick it like a theme. It
+boots with a system log typing in, an emblem assembling and a sync bar filling to ONLINE, then
+wipes onto your screen. Every screen gets a slanted tab with its sector code, status cells,
+a crawling hazard band, a seconds-ticking clock and a ruler that never stops; a scan sweeps the
+hex field; every panel has an activity light, a unit code and its own scan line; a ticker along
+the bottom streams codes, a sync trace and the system state. A question arrives as a full-screen
+ALERT strobe between hazard bands, then settles into the alarm card. It's always moving, so it
+draws 30 frames a second (about 20 ms a frame on the Car Thing). Inspired by 90s anime mecha
+interfaces; every name, code and letter in it is Perch's own.
 
 ## Bots
 
@@ -633,8 +648,9 @@ frames.
 
 Next, in this order:
 
-* **Overhaul mode** (later): one fully designed, not editable command-centre look for every
-  screen, with heavy animation, inspired by 90s anime mecha interfaces (original art and names)
+* **Overhaul mode, part two**: its own player (signal analysis with the visualiser as a scope),
+  the Bots screen as a three-panel consensus display, gauges with caution and danger marks,
+  Japanese-style system labels (needs an OFL CJK font)
 * **Gaming, part two**: perch-hub on Windows for frame rates (PresentMon), and live game data
   (Counter-Strike 2, Dota 2, League of Legends local APIs)
 

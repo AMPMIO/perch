@@ -974,7 +974,7 @@ pages.appearance = async () => {
   const openEditor = async (from) => {
     const base = await invoke('theme_get', { name: from }).catch(() => ({}));
     const th = Object.assign({}, base);
-    delete th.name; delete th.skin; delete th.keepout;
+    delete th.name; delete th.skin; delete th.keepout; delete th.mode;
     const img = h('img', { class: 'editor-preview', alt: '' });
     let timer = null;
     const refresh = () => { clearTimeout(timer); timer = setTimeout(async () => { try { img.src = await invoke('theme_preview_custom', { theme: th }); } catch (e) {} }, 200); };

@@ -6,6 +6,9 @@ commits that shipped them.
 ## Unreleased
 
 ### Added
+- **Overhaul mode** (part one): a built-in, not editable command-centre look. Boot sequence,
+  tabbed header with status cells and a crawling ruler, a scan over the hex field, live marks on
+  every panel, a ticker along the bottom, and questions that arrive as a full-screen alert.
 - Screens of your own: **New screen** in the builder borrows tiles from any screens (stored as
   `mix/…` in `layouts.json`). Tiles stay live, taps reach their module, and the module is told its
   screen is showing.

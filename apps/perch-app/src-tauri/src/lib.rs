@@ -354,6 +354,7 @@ fn theme_save(name: String, theme: perch_proto::Theme) -> Result<String, String>
     t.name = None;
     t.skin = None;
     t.keepout = None;
+    t.mode = None;
     let text = toml::to_string(&t).map_err(|e| e.to_string())?;
     let dir = paths::config_dir().join("themes");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;

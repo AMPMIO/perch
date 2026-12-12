@@ -66,6 +66,24 @@ fn hexfield() -> Theme {
     }
 }
 
+/// Overhaul mode: not a palette but a fully designed command centre, the same for everyone. Its
+/// own chrome, a boot sequence, alarms that take the screen, and everything always moving.
+fn overhaul() -> Theme {
+    Theme {
+        radius: Some(0.0),
+        panel: s("frame"),
+        deco: s("hex"),
+        gauge: s("segments"),
+        alert: s("alarm"),
+        display: s("condensed"),
+        codes: Some(true),
+        caps: Some(true),
+        motion: s("wipe"),
+        mode: s("overhaul"),
+        ..colours("overhaul", "#030102", "#0b0507", "#1d0b0d", "#4a1a16", "#ffeedd", "#ffa23a", "#7d3b22", "#ff5a1f", "#3dff74", "#ffcf1a", "#ff1f33")
+    }
+}
+
 /// A night-shift terminal: lime on navy-black, frames, mono type, scanlines.
 fn relay() -> Theme {
     Theme {
@@ -146,7 +164,7 @@ fn contrast() -> Theme {
     }
 }
 
-pub const BUILTIN: [Builtin; 7] = [
+pub const BUILTIN: [Builtin; 8] = [
     Builtin { id: "perch", title: "Perch", about: "The default: dark, amber, rounded cards", theme: perch },
     Builtin { id: "hexfield", title: "Hexfield", about: "Anime mecha terminal: condensed type, hex grid, alarms", theme: hexfield },
     Builtin { id: "relay", title: "Relay", about: "Night-shift terminal: lime on navy-black, scanlines", theme: relay },
@@ -154,6 +172,7 @@ pub const BUILTIN: [Builtin; 7] = [
     Builtin { id: "paper", title: "Paper", about: "Ink on warm paper", theme: paper },
     Builtin { id: "swiss", title: "Swiss", about: "Flat panels on a grid, one red", theme: swiss },
     Builtin { id: "contrast", title: "High contrast", about: "White on black with a yellow accent", theme: contrast },
+    Builtin { id: "overhaul", title: "Overhaul", about: "Command-centre mode: boot sequence, alarms, everything moving. Not editable", theme: overhaul },
 ];
 
 /// A built-in theme by id.
@@ -166,8 +185,44 @@ pub fn builtin(id: &str) -> Option<Theme> {
 /// device always starts from a known look and nothing of an earlier theme lingers.
 pub fn resolve(user: &Theme, custom: impl Fn(&str) -> Option<Theme>) -> Theme {
     let name = user.name.clone().filter(|n| !n.trim().is_empty()).unwrap_or_else(|| "perch".into());
-    let mut t = builtin(&name).or_else(|| custom(&name)).unwrap_or_else(|| (BUILTIN[0].theme)());
-    t.overlay(user);
+    // only the built-in sets overhaul mode; a file can't claim it
+    let mut t = builtin(&name)
+        .or_else(|| custom(&name).map(|mut c| {
+            c.mode = None;
+            c
+        }))
+        .unwrap_or_else(|| (BUILTIN[0].theme)());
+    if t.mode.as_deref() == Some("overhaul") {
+        // fully baked: only where the knob sits can change (that's the device, not the look)
+        if user.keepout.is_some() {
+            t.keepout = user.keepout;
+        }
+    } else {
+        t.overlay(user);
+        t.mode = None;
+    }
     t.name = Some(name);
     t
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn overhaul_is_baked_and_only_the_builtin_sets_it() {
+        let user = Theme { name: Some("overhaul".into()), accent: Some("#00ff00".into()), keepout: Some([900.0, 150.0, 170.0]), ..Default::default() };
+        let t = resolve(&user, |_| None);
+        assert_eq!(t.mode.as_deref(), Some("overhaul"));
+        assert_eq!(t.accent.as_deref(), Some("#ff5a1f"), "its colours can't be changed");
+        assert_eq!(t.keepout, Some([900.0, 150.0, 170.0]), "the knob still sits where it sits");
+        // a file that says mode = "overhaul" gets the colours, not the mode
+        let sneaky = |_: &str| Some(Theme { mode: Some("overhaul".into()), accent: Some("#123456".into()), ..Default::default() });
+        let t = resolve(&Theme { name: Some("mine".into()), ..Default::default() }, sneaky);
+        assert_eq!(t.mode, None);
+        assert_eq!(t.accent.as_deref(), Some("#123456"));
+        // and any other theme drops the mode
+        let t = resolve(&Theme { name: Some("hexfield".into()), mode: Some("overhaul".into()), ..Default::default() }, |_| None);
+        assert_eq!(t.mode, None);
+    }
 }

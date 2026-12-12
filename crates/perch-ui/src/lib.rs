@@ -19,6 +19,7 @@ pub use perch_proto::themes;
 pub mod standby;
 pub mod game;
 pub mod render;
+pub mod overhaul;
 pub mod retro;
 pub mod skin;
 pub mod state;
