@@ -20,6 +20,13 @@ commits that shipped them.
   design's dither. Side by side with the Pen exports the difference is about one level in 255.
 - Long titles fit: smaller, then two lines (three on Sleeve), then an ellipsis, and nothing runs
   under the knob or its ring.
+- Second Impact's Now Playing and questions are drawn to their Pen designs too, full screen: a
+  title card with the song in tall Oswald, a duotone cover under a crosshair, time remaining to the
+  hundredth, a 36-segment progress bar and a marker on the ring round the knob, hexagonal keys; a
+  question is an approval console with three vote panels (the agent, the hub link, and you: 審議中
+  until the knob points at an answer), a waiting timer and big chamfered answer keys. About 6 ms a
+  frame on the Car Thing. Oswald Medium and Bold added; `text::FILE` draws a given font file
+  whatever the theme's family.
 
 ### Fixed
 - Type on the device was about a quarter smaller than designed: ab_glyph sizes text by line

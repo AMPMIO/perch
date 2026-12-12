@@ -24,8 +24,7 @@ fn keepout_aware(kind: &str) -> bool {
 /// Now Playing in a theme with its own layout owns the whole screen, as designed: no header (each
 /// layout carries its own source line and clock where the design puts them).
 pub fn fullbleed(s: &Screen, t: &Theme) -> bool {
-    t.mode != "overhaul"
-        && crate::np::styled(t)
+    crate::np::styled(t)
         && s.widgets.len() == 1
         && s.widgets[0].kind == "nowplaying"
         && s.widgets[0].style != "retro"
@@ -79,6 +78,15 @@ pub fn layout(s: &Screen, t: &Theme) -> Vec<(usize, [f32; 4])> {
         out.push((i, rect));
     }
     out
+}
+
+/// Where a question's answers are, in this theme (taps land on these).
+pub fn answer_zones(t: &Theme, n: usize) -> Vec<[f32; 4]> {
+    if t.mode == "overhaul" {
+        crate::si::answers(n)
+    } else {
+        request_buttons(n)
+    }
 }
 
 pub fn request_buttons(n: usize) -> Vec<[f32; 4]> {
@@ -156,7 +164,9 @@ impl Renderer {
             voice(&mut self.fonts, ui, pm, now);
             return;
         }
-        if crate::overhaul::on(ui) {
+        // Second Impact asks its questions full screen: nothing else is drawn under them
+        let si_req = crate::overhaul::on(ui) && !ui.requests.is_empty();
+        if crate::overhaul::on(ui) && !si_req {
             crate::overhaul::backdrop(ui, pm, now);
         }
         let trans = ui
@@ -165,6 +175,7 @@ impl Renderer {
             .filter(|k| *k < 1.0);
         let full = ui.full_video().cloned();
         match (ui.current_screen(), trans) {
+            _ if si_req => crate::si::request(&mut self.fonts, ui, pm, now),
             (Some(_), None) if full.is_some() => {
                 if let Some(w) = &full {
                     video_w(&mut self.fonts, ui, w, [0.0, 0.0, W as f32, H as f32], pm, now, true);
@@ -221,7 +232,7 @@ impl Renderer {
         }
         let overhaul = crate::overhaul::on(ui);
         let bleed = ui.current_screen().map(|s| fullbleed(s, &ui.theme)).unwrap_or(false);
-        if (full.is_none() || trans.is_some()) && !bleed {
+        if (full.is_none() || trans.is_some()) && !bleed && !si_req {
             if overhaul {
                 crate::overhaul::header(&mut self.fonts, ui, pm, now);
                 crate::overhaul::footer(&mut self.fonts, ui, pm, now);
@@ -230,7 +241,9 @@ impl Renderer {
             }
         }
         if !ui.requests.is_empty() {
-            request_modal(&mut self.fonts, ui, pm, now);
+            if !si_req {
+                request_modal(&mut self.fonts, ui, pm, now);
+            }
             if overhaul {
                 crate::overhaul::alert(&mut self.fonts, ui, pm, now);
             }
@@ -783,7 +796,7 @@ fn widget(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, r: [f32; 4], pm: &mut P
         "menu" => menu(f, ui, sid, w, r, pm),
         "nowplaying" if w.style == "retro" && crate::skin::active(ui) => crate::skin::draw(f, ui, sid, w, r, pm, now),
         "nowplaying" if w.style == "retro" => crate::retro::draw(f, ui, sid, w, r, pm, now),
-        "nowplaying" if crate::overhaul::on(ui) => crate::overhaul::player(f, ui, sid, w, r, pm, now),
+        "nowplaying" if crate::overhaul::on(ui) && !crate::np::applies(&ui.theme, r) => crate::overhaul::player(f, ui, sid, w, r, pm, now),
         "nowplaying" => nowplaying(f, ui, sid, w, r, pm, now),
         _ => stat(f, ui, w, r, pm),
     }

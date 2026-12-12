@@ -16,6 +16,7 @@ pub mod icons;
 mod icons_data;
 pub mod images;
 pub mod np;
+pub mod si;
 pub mod local;
 pub mod radial;
 pub mod bot;

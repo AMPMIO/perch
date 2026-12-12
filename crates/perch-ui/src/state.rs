@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use perch_proto::{Decision, Input, Msg, Notify, Request, Screen, Settings};
 
 use crate::images::Images;
-use crate::render::{layout, menu_geom, menu_top, np_zones, request_buttons};
+use crate::render::{layout, menu_geom, menu_top, np_zones};
 use crate::theme::Theme;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1223,11 +1223,12 @@ impl Ui {
                 if self.reply.is_some() {
                     return self.send_reply(now);
                 }
-                match request_buttons(n).iter().position(|r| x >= r[0] && x <= r[0] + r[2] && y >= r[1] && y <= r[1] + r[3]) {
+                match crate::render::answer_zones(&self.theme, n).iter().position(|r| x >= r[0] && x <= r[0] + r[2] && y >= r[1] && y <= r[1] + r[3]) {
                     Some(i) => self.decide(i, "touch", now),
                     None => {
                         // tapping the header chips works like the top buttons
-                        if y < crate::render::HEADER_H {
+                        // (Second Impact's question has no chips up there)
+                        if y < crate::render::HEADER_H && self.theme.mode != "overhaul" {
                             let i = crate::render::preset_chips().iter().position(|r| x >= r[0] && x <= r[0] + r[2]);
                             if let Some(i) = i {
                                 return self.request_key(Key::Preset(i as u8 + 1), now);

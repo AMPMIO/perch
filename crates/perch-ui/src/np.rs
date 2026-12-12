@@ -31,14 +31,14 @@ use crate::{H, W};
 /// inches, so 64 px is roughly 7 mm, a comfortable fingertip.
 pub const TOUCH: f32 = 64.0;
 
-/// Whether the theme has its own Now Playing layout.
+/// Whether the theme has its own Now Playing layout (Second Impact's is in `si`).
 pub(crate) fn styled(t: &Theme) -> bool {
-    matches!(t.layout.as_str(), "object" | "sleeve" | "tiles" | "radio" | "swiss")
+    t.mode == "overhaul" || matches!(t.layout.as_str(), "object" | "sleeve" | "tiles" | "radio" | "swiss")
 }
 
 /// Whether the design layout draws this widget: a styled theme, and the widget has the screen.
 pub(crate) fn applies(t: &Theme, r: [f32; 4]) -> bool {
-    styled(t) && t.mode != "overhaul" && r[2] >= W as f32 - 1.0 && r[3] >= H as f32 - 1.0
+    styled(t) && r[2] >= W as f32 - 1.0 && r[3] >= H as f32 - 1.0
 }
 
 // ---------------------------------------------------------------- data
@@ -46,24 +46,24 @@ pub(crate) fn applies(t: &Theme, r: [f32; 4]) -> bool {
 /// What the layouts show, pulled out of the widget once. Album, year, track number and up next
 /// ride in `items` (see the SDK's `nowplaying`): items[0] is the album (`sub` the year, `value`
 /// "3/9"), items[1] what plays next.
-struct Track<'a> {
-    title: &'a str,
-    artist: &'a str,
-    album: &'a str,
-    year: &'a str,
-    num: Option<(u32, u32)>,
-    next: &'a str,
+pub(crate) struct Track<'a> {
+    pub(crate) title: &'a str,
+    pub(crate) artist: &'a str,
+    pub(crate) album: &'a str,
+    pub(crate) year: &'a str,
+    pub(crate) num: Option<(u32, u32)>,
+    pub(crate) next: &'a str,
     /// "Spotify" and "Studio Mac" from the label "Spotify · Studio Mac"
-    app: &'a str,
-    host: &'a str,
-    playing: bool,
-    live: bool,
-    pos: f32,
-    dur: f32,
-    frac: f32,
+    pub(crate) app: &'a str,
+    pub(crate) host: &'a str,
+    pub(crate) playing: bool,
+    pub(crate) live: bool,
+    pub(crate) pos: f32,
+    pub(crate) dur: f32,
+    pub(crate) frac: f32,
 }
 
-fn track<'a>(ui: &Ui, sid: &str, w: &'a Widget, now: Instant) -> Track<'a> {
+pub(crate) fn track<'a>(ui: &Ui, sid: &str, w: &'a Widget, now: Instant) -> Track<'a> {
     let live = !w.text.is_empty();
     let first = w.items.first();
     let num = first.and_then(|i| {
@@ -90,7 +90,7 @@ fn track<'a>(ui: &Ui, sid: &str, w: &'a Widget, now: Instant) -> Track<'a> {
     }
 }
 
-fn active(w: &Widget, name: &str) -> bool {
+pub(crate) fn active(w: &Widget, name: &str) -> bool {
     match name {
         "shuffle" => matches!(w.shuffle.as_str(), "on" | "smart"),
         "repeat" => matches!(w.repeat.as_str(), "one" | "all"),
@@ -99,7 +99,7 @@ fn active(w: &Widget, name: &str) -> bool {
 }
 
 /// The controls this widget offers.
-fn offers(w: &Widget, name: &str) -> bool {
+pub(crate) fn offers(w: &Widget, name: &str) -> bool {
     matches!(name, "prev" | "toggle" | "next") || w.controls.iter().any(|c| c == name)
 }
 
@@ -132,7 +132,7 @@ fn caption(w: &Widget, name: &str) -> &'static str {
 }
 
 /// A tap zone at least TOUCH on each side, centred on the drawn control.
-fn zone(z: [f32; 4]) -> [f32; 4] {
+pub(crate) fn zone(z: [f32; 4]) -> [f32; 4] {
     let (w, h) = (z[2].max(TOUCH), z[3].max(TOUCH));
     [z[0] + z[2] / 2.0 - w / 2.0, z[1] + z[3] / 2.0 - h / 2.0, w, h]
 }
@@ -141,32 +141,32 @@ fn zone(z: [f32; 4]) -> [f32; 4] {
 
 /// Draw `s` in a text box whose top is `top` (em sizes, letter spacing `tr`). Returns the width.
 #[allow(clippy::too_many_arguments)]
-fn tx(f: &mut Fonts, pm: &mut Pixmap, face: usize, px: f32, tr: f32, s: &str, x: f32, top: f32, c: Rgb) -> f32 {
+pub(crate) fn tx(f: &mut Fonts, pm: &mut Pixmap, face: usize, px: f32, tr: f32, s: &str, x: f32, top: f32, c: Rgb) -> f32 {
     let face = face | EXACT;
     let b = f.baseline(face, px, top, 0.0, 0);
     f.draw_t(pm, face, px, s, x, b, c, tr)
 }
 
-fn tw(f: &mut Fonts, face: usize, px: f32, tr: f32, s: &str) -> f32 {
+pub(crate) fn tw(f: &mut Fonts, face: usize, px: f32, tr: f32, s: &str) -> f32 {
     f.width_t(face | EXACT, px, s, tr)
 }
 
 /// Right-aligned at `right`.
 #[allow(clippy::too_many_arguments)]
-fn tx_right(f: &mut Fonts, pm: &mut Pixmap, face: usize, px: f32, tr: f32, s: &str, right: f32, top: f32, c: Rgb) {
+pub(crate) fn tx_right(f: &mut Fonts, pm: &mut Pixmap, face: usize, px: f32, tr: f32, s: &str, right: f32, top: f32, c: Rgb) {
     let w = tw(f, face, px, tr, s);
     tx(f, pm, face, px, tr, s, right - w, top, c);
 }
 
 /// Centred on `cx`.
 #[allow(clippy::too_many_arguments)]
-fn tx_center(f: &mut Fonts, pm: &mut Pixmap, face: usize, px: f32, tr: f32, s: &str, cx: f32, top: f32, c: Rgb) {
+pub(crate) fn tx_center(f: &mut Fonts, pm: &mut Pixmap, face: usize, px: f32, tr: f32, s: &str, cx: f32, top: f32, c: Rgb) {
     let w = tw(f, face, px, tr, s);
     tx(f, pm, face, px, tr, s, cx - w / 2.0, top, c);
 }
 
 /// Truncate with an ellipsis to fit `maxw`.
-fn ell(f: &mut Fonts, face: usize, px: f32, tr: f32, s: &str, maxw: f32) -> String {
+pub(crate) fn ell(f: &mut Fonts, face: usize, px: f32, tr: f32, s: &str, maxw: f32) -> String {
     if tw(f, face, px, tr, s) <= maxw {
         return s.to_string();
     }
@@ -182,7 +182,7 @@ fn ell(f: &mut Fonts, face: usize, px: f32, tr: f32, s: &str, maxw: f32) -> Stri
 }
 
 /// Word-wrap at letter spacing `tr`.
-fn wrap(f: &mut Fonts, face: usize, px: f32, tr: f32, s: &str, maxw: f32) -> Vec<String> {
+pub(crate) fn wrap(f: &mut Fonts, face: usize, px: f32, tr: f32, s: &str, maxw: f32) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut line = String::new();
     for word in s.split_whitespace() {
@@ -292,7 +292,7 @@ fn eq(ui: &Ui, w: &Widget, now: Instant, i: usize, rest: f32, max: f32) -> f32 {
 }
 
 /// Local time as "14:16" or "14:16:07".
-fn clock(ui: &Ui, now: Instant, secs: bool) -> String {
+pub(crate) fn clock(ui: &Ui, now: Instant, secs: bool) -> String {
     let Some(s) = ui.local_secs(now) else { return String::new() };
     let (h, m, x) = ((s / 3600).rem_euclid(24), (s / 60).rem_euclid(60), s.rem_euclid(60));
     if secs {
@@ -303,6 +303,9 @@ fn clock(ui: &Ui, now: Instant, secs: bool) -> String {
 }
 
 pub(crate) fn geom(t: &Theme, w: &Widget, _r: [f32; 4]) -> NpGeom {
+    if t.mode == "overhaul" {
+        return crate::si::geom(w);
+    }
     let keys: &[(&'static str, [f32; 4])] = match t.layout.as_str() {
         "object" => &OBJECT_KEYS,
         "sleeve" => &SLEEVE_KEYS,
@@ -321,6 +324,9 @@ pub(crate) fn geom(t: &Theme, w: &Widget, _r: [f32; 4]) -> NpGeom {
 }
 
 pub(crate) fn draw(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, pm: &mut Pixmap, now: Instant) {
+    if ui.theme.mode == "overhaul" {
+        return crate::si::player(f, ui, sid, w, pm, now);
+    }
     match ui.theme.layout.as_str() {
         "object" => object(f, ui, sid, w, pm, now),
         "sleeve" => sleeve(f, ui, sid, w, pm, now),
@@ -332,7 +338,7 @@ pub(crate) fn draw(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, pm: &mut Pixma
 
 /// Everything the still part of a layout depends on: the theme, the track, the controls and the
 /// picture, but not the position, level or meters (those are drawn every frame on top).
-fn still_key(ui: &Ui, w: &Widget, extra: &[&str]) -> u64 {
+pub(crate) fn still_key(ui: &Ui, w: &Widget, extra: &[&str]) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     let t = &ui.theme;

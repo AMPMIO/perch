@@ -8,8 +8,7 @@
 
 Next, in this order:
 
-* **Second Impact, part three**: the quick menu and the other standby faces in its style;
-  Japanese-style system labels (needs an OFL CJK font)
+* **Second Impact, part three**: the quick menu and the other standby faces in its style
 * **Gaming, part two**: perch-hub on Windows for frame rates (PresentMon), and live game data
   (Counter-Strike 2, Dota 2, League of Legends local APIs)
 

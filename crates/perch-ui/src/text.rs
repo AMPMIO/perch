@@ -35,8 +35,15 @@ pub const STRONG: usize = 7;
 const LOGICAL: usize = 8;
 /// OR into a face: `px` is the em size (CSS / Pen), not ab_glyph's line-height scale.
 pub const EXACT: usize = 0x100;
+/// OR into a file number: that file whatever the family (always `EXACT`). For screens drawn in one
+/// fixed face, like Second Impact's Oswald.
+pub const FILE: usize = 0x200;
+/// Oswald Medium (500), SemiBold (600) and Bold (700), whatever the family.
+pub const OSWALD_500: usize = FILE | 22;
+pub const OSWALD_600: usize = FILE | 16;
+pub const OSWALD_700: usize = FILE | 23;
 
-static FILES: [&[u8]; 22] = [
+static FILES: [&[u8]; 24] = [
     include_bytes!("../fonts/DejaVuSans.ttf"),
     include_bytes!("../fonts/DejaVuSans-Bold.ttf"),
     include_bytes!("../fonts/DejaVuSansMono.ttf"),
@@ -59,6 +66,8 @@ static FILES: [&[u8]; 22] = [
     include_bytes!("../fonts/Archivo-SemiBold.ttf"),
     include_bytes!("../fonts/Figtree-SemiBold.ttf"),
     include_bytes!("../fonts/Figtree-Bold.ttf"),
+    include_bytes!("../fonts/Oswald-Medium.ttf"),
+    include_bytes!("../fonts/Oswald-Bold.ttf"),
 ];
 const DJV_SANS: usize = 0;
 const DJV_BOLD: usize = 1;
@@ -158,8 +167,8 @@ impl Fonts {
 
     /// The file and size (quarter pixels of ab_glyph scale) that draw `c` for face `f` at `px`.
     fn pick(&self, f: usize, c: char, px: f32) -> (usize, u32) {
-        let exact = f & EXACT != 0;
-        let (p, scale) = self.map[(f & 0xff).min(LOGICAL - 1)];
+        let exact = f & (EXACT | FILE) != 0;
+        let (p, scale) = if f & FILE != 0 { ((f & 0xff).min(FILES.len() - 1), 1.0) } else { self.map[(f & 0xff).min(LOGICAL - 1)] };
         let size = |p: usize, k: f32| {
             let k = if exact { self.em[p] } else { k };
             (px * k * Q).round().max(Q) as u32
@@ -167,7 +176,7 @@ impl Fonts {
         if self.has(p, c) {
             return (p, size(p, scale));
         }
-        let fb = match f & 0xff {
+        let fb = match if f & FILE != 0 { BOLD } else { f & 0xff } {
             MONO => DJV_MONO,
             SANS => DJV_SANS,
             _ => DJV_BOLD,

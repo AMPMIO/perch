@@ -57,7 +57,7 @@ use; `scripts/icons.py` turns the ones Perch draws into path data.
 
 ### Second Impact
 
-![Second Impact: the launch sequence, the player, and a question arriving](img/second-impact.png)
+![Second Impact: the launch sequence, Now Playing, and a question](img/second-impact.png)
 
 There's one more theme, and it isn't in the list. Find it at the bottom of the Appearance page.
 
@@ -67,8 +67,14 @@ a countdown and a sync rate filling, then the launch, a white flash and everythi
 On the Car Thing every screen gets a slanted tab with its sector code, status cells, a crawling
 hazard band, a seconds-ticking clock and a ruler that never stops; a scan sweeps the hex field; a
 ticker along the bottom streams codes and the system state; a gauge running hot gets a CAUTION or
-a blinking DANGER flag. The player becomes a signal console, the Bots screen a consensus console,
-lists a numbered index with a blinking cursor, and a question arrives as a full-screen ALERT
-strobe. It's always moving, so it draws 30 frames a second (about 20 ms a frame on the Car Thing).
+a blinking DANGER flag. Now Playing becomes a title card: the song in tall type, the cover in
+duotone under a crosshair, time remaining to the hundredth, a segmented progress bar with a marker
+riding the ring round the knob, and hexagonal keys. A question strobes in as a full-screen ALERT,
+then settles into an approval console: three vote panels (the agent asking, the link to the hub,
+and you, which reads 審議中 until the knob points at an answer, then 可決 or 否決), how long it
+has waited (nothing is ever denied on its own), and the answers as big chamfered keys. The Bots
+screen is a consensus console and lists a numbered index with a blinking cursor. It's always
+moving, so it draws 30 frames a second (Now Playing and questions take about 6 ms a frame on the
+Car Thing).
 Stand down from the same place to get your own theme back as it was. Inspired by 90s anime mecha
 interfaces; every name, code and letter in it is Perch's own.

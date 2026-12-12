@@ -40,7 +40,9 @@ STATIC = [
     ("Figtree[wght].ttf", {"wght": 800}, "Figtree-ExtraBold.ttf", None),
     ("InterTight[wght].ttf", {"wght": 500}, "InterTight-Medium.ttf", None),
     ("InterTight[wght].ttf", {"wght": 700}, "InterTight-Bold.ttf", None),
+    ("Oswald[wght].ttf", {"wght": 500}, "Oswald-Medium.ttf", None),
     ("Oswald[wght].ttf", {"wght": 600}, "Oswald-SemiBold.ttf", None),
+    ("Oswald[wght].ttf", {"wght": 700}, "Oswald-Bold.ttf", None),
 ]
 PLAIN = [("VT323-Regular.ttf", "VT323-Regular.ttf")]
 APP_VARIABLE = [
