@@ -20,14 +20,39 @@ pub fn active(ui: &Ui) -> bool {
     !ui.theme.skin.is_empty() && ui.images.get("skin/main").is_some()
 }
 
-/// Origin and scale of the skin window inside `r`, plus the touch bar below it.
+/// Parts of the classic window (in its own 275x116 pixels) that must stay clear of the knob:
+/// the clock, the scrolling title, kbps/kHz, the sliders and every button. The title-bar buttons
+/// and the mono/stereo lights in the top-right corner are decoration and may sit under it.
+const KEEP_CLEAR: [[f32; 4]; 8] = [
+    [9.0, 22.0, 100.0, 40.0],   // clock and visualiser
+    [111.0, 26.0, 155.0, 8.0],  // scrolling title
+    [111.0, 41.0, 60.0, 8.0],   // kbps, kHz
+    [107.0, 55.0, 110.0, 17.0], // volume and balance
+    [16.0, 70.0, 248.0, 14.0],  // seek bar
+    [16.0, 88.0, 222.0, 18.0],  // transport, eject, shuffle, repeat
+    [242.0, 58.0, 23.0, 12.0],  // equaliser/playlist toggles (the library here)
+    [0.0, 14.0, 4.0, 102.0],    // left edge
+];
+
+/// Origin and scale of the skin window inside `r`, plus the touch bar below it: as big as the
+/// card allows, as long as nothing you read or touch ends up under the knob.
 fn geom(ui: &Ui, r: [f32; 4]) -> (f32, f32, f32, [f32; 4]) {
     let [x, y, wd, ht] = r;
-    // as big as fits above the bar and left of the knob
-    let lim = ui.theme.right_limit(y, y + (ht - BAR_H - 8.0)) - x;
-    let s = (lim.min(wd) / MW).min((ht - BAR_H - 8.0) / MH).max(1.0);
-    let s = (s * 10.0).floor() / 10.0;
-    let bar = [x, y + ht - BAR_H, wd, BAR_H];
+    let avail_h = ht - BAR_H - 8.0;
+    let clear = |s: f32| {
+        KEEP_CLEAR.iter().all(|[kx, ky, kw, kh]| {
+            let (top, bottom) = (y + ky * s, y + (ky + kh) * s);
+            x + (kx + kw) * s <= ui.theme.right_limit(top, bottom)
+        })
+    };
+    let mut s = (wd / MW).min(avail_h / MH).max(1.0);
+    while s > 1.0 && !clear(s) {
+        s -= 0.02;
+    }
+    let s = s.max(1.0);
+    // the touch bar takes whatever height the window leaves: bigger targets, no dead gap
+    let top = (y + MH * s + 12.0).min(y + ht - BAR_H);
+    let bar = [x, top, wd, y + ht - top];
     (x, y, s, bar)
 }
 

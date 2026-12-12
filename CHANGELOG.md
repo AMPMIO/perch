@@ -11,6 +11,9 @@ commits that shipped them.
 - Deck page: drag a button onto another to swap them, or onto an empty spot to move it.
 
 ### Changed
+- Classic skins fill more of the screen: the window grows until something you read or tap would
+  reach the knob (only the title-bar buttons and the mono/stereo lights may sit under it), and
+  the touch bar takes the rest of the height.
 - Skins moved to the Music page; the Appearance page no longer has a skins box.
 
 ### Fixed
