@@ -271,6 +271,10 @@ class Perch:
             msg["max"] = max
         self.send(msg)
 
+    def drop_image(self, id):
+        """Forget an image on the hub and the device."""
+        self.send({"type": "image.put", "id": id, "drop": True})
+
     # ------------------------------------------------------------- humans
     def notify(self, title, detail="", tone="", ttl=None, keep=True, open=None, source=""):
         """A banner on the device, kept in its Notification Center.

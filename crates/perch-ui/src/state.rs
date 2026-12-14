@@ -726,7 +726,9 @@ impl Ui {
             }
             Msg::ScreenShow { id } => out.extend(self.show(&id, 1, now)),
             Msg::ImagePut(ip) => {
-                if !ip.png.is_empty() {
+                if ip.drop {
+                    self.images.remove(&ip.id);
+                } else if !ip.png.is_empty() {
                     if let Err(e) = self.images.put_png_b64(&ip.id, &ip.png) {
                         out.push(Out { to: Some(origin), msg: Msg::Log { level: "warn".into(), msg: format!("image {}: {e}", ip.id) } });
                     }

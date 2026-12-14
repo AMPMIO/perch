@@ -425,6 +425,9 @@ pub struct ImagePut {
     /// and cropped around the upper middle (where faces usually are), instead of fitting `max`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cover: bool,
+    /// Forget this image (on the hub and the device) instead of sending one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub drop: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]

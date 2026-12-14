@@ -29,7 +29,7 @@ ignores every other key for it but `keepout`). With `name`, the device first res
 | `screen.remove` | → device | `id` |
 | `screen.order` | hub → device | `order[]`, `presets[]` (what buttons 1-4 do: a screen id, or `prev` / `next` to page like the knob) |
 | `screen.show` | → device | `id`: a bare id is the sender's own screen, a full one (`media/now`, `device/inbox`) any screen |
-| `image.put` | → hub → device | `id`, and one of `png` (base64, what the device accepts), `data` (base64 any format, hub converts), `path` (file on the hub machine); `max` edge px (320); `cover`: a photo for the whole screen (turned upright from its EXIF orientation, scaled to cover 800 x 480, cropped around the upper middle) |
+| `image.put` | → hub → device | `id`, and one of `png` (base64, what the device accepts), `data` (base64 any format, hub converts), `path` (file on the hub machine); `max` edge px (320); `cover`: a photo for the whole screen (turned upright from its EXIF orientation, scaled to cover 800 x 480, cropped around the upper middle); `drop`: forget the image instead (hub and device) |
 | `frame` | → hub → device | `id` (image id), `jpg` (base64 JPEG, ideally 800×480): one video frame for the `video` widgets showing that image. Not cached; the device decodes only the newest per image |
 | `request` | → device | `id`, `source`, `title`, `detail`, `options[]` (≤4, default Approve/Deny), `tone`, `open` (URL, bundle id or app name for the Open button), `no_voice` |
 | `cancel` | → device | `id` |

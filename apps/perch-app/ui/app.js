@@ -238,14 +238,27 @@ pages.overview = async () => {
         h('div', {}, h('b', {}, 'Herdr'), h('div', { class: 'small muted' }, `${a.herdr_total} sessions`)),
         h('span', { class: 'state' }, h('span', { class: 'dot ' + (a.herdr_working ? 'warn' : 'ok') }), a.herdr_working ? `${a.herdr_working} working` : 'all idle')));
     }
-    agentCard.replaceChildren(h('h2', {}, 'Agents', h('button', { class: 'linkish', onclick: () => go('agents') }, 'All')),
-      ...(rows.length ? rows : [h('p', {}, 'Talk to an agent on the Bots screen and it shows up here.')]));
+    // Claude reaches the Car Thing through three connections; show whether each is made
+    const cl = await invoke('claude_state').catch(() => null);
+    const link = (label, on, tip) => h('span', { class: 'mod' + (on ? '' : ' off'), title: tip }, h('span', { class: 'dot ' + (on ? 'ok' : '') }), label);
+    const claude = cl && h('div', { class: 'ov-claude', title: 'Connect or disconnect on the Agents page', onclick: () => go('agents') },
+      h('div', { class: 'small muted' }, 'Claude on the Car Thing'),
+      h('div', { class: 'mods' },
+        cl.code_cli && link('Code: permission prompts', cl.hooks, 'Claude Code’s Approve / Deny prompts pop up on the Car Thing'),
+        cl.code_cli && link('Code: questions', cl.code, 'Claude Code can ask you things on the Car Thing (MCP)'),
+        cl.desktop_installed && link('Desktop app: questions', cl.desktop, 'The Claude desktop app can ask you things on the Car Thing (MCP)')));
+    agentCard.replaceChildren(h('h2', {}, 'Agents', h('button', { class: 'pillbtn', onclick: () => go('agents') }, 'All agents')),
+      ...(rows.length ? rows : [h('p', {}, 'Talk to an agent on the Bots screen and it shows up here.')]), claude);
   };
+  // the same list as the Modules page: the system monitor and every module that isn't an agent
   const drawModules = async () => {
-    const mods = (await invoke('modules').catch(() => [])).filter((m) => m.kind !== 'client');
-    const on = mods.filter((m) => m.enabled && m.running).length;
-    modCard.replaceChildren(h('h2', {}, 'Modules', h('span', { class: 'meta' }, `${on} of ${mods.length} running`)),
-      h('div', { class: 'mods' }, ...mods.map((m) => h('span', { class: 'mod' + (m.enabled && m.running ? '' : ' off'), title: m.description || '' }, h('span', { class: 'dot ' + (m.enabled && m.running ? 'ok' : '') }), m.title || m.name))));
+    const [mods, s2] = await Promise.all([invoke('modules').catch(() => []), invoke('settings').catch(() => ({}))]);
+    const sysmon = s2.sysmon !== false;
+    const list = [{ title: 'System monitor', enabled: sysmon, running: sysmon, description: 'CPU, cores, memory, network, disk and top processes for this Mac.' }]
+      .concat(mods.filter((m) => m.kind === 'module' && m.group !== 'agents'));
+    const on = list.filter((m) => m.enabled && m.running).length;
+    modCard.replaceChildren(h('h2', {}, 'Modules', h('button', { class: 'pillbtn', onclick: () => go('modules') }, `${on} of ${list.length} running`)),
+      h('div', { class: 'mods' }, ...list.map((m) => h('span', { class: 'mod' + (m.enabled && m.running ? '' : ' off'), title: m.description || '' }, h('span', { class: 'dot ' + (m.enabled && m.running ? 'ok' : '') }), m.title || m.name))));
   };
   const refresh = async () => {
     try { img.src = await invoke('live', { outline: outline() }); } catch (e) { img.removeAttribute('src'); }
@@ -462,7 +475,8 @@ function drawBuilder(root) {
   // every tile this screen offers: on it, not fitting, or hidden (add it back)
   const tile = (w, state, action) => h('div', { class: 'tile-row' }, h('span', { class: 'tile-dot ' + state }),
     h('b', {}, w.label), h('span', { class: 'small muted' }, { on: 'on screen', unfit: 'doesn’t fit: add a row or column, or shrink something', hidden: 'hidden' }[state]), action);
-  if (!pv.fixed) root.append(h('div', { class: 'card tray' },
+  const left = h('div', { class: 'builder-left' });
+  if (!pv.fixed) left.append(h('div', { class: 'card tray' },
     h('div', { class: 'spread' }, h('h3', {}, 'Tiles'), !pv.mix && h('span', { class: 'small muted' }, 'Tiles from several screens together? + New screen, top left.')),
     pv.widgets.map((w) => tile(w, 'on', h('button', { onclick: () => edit({ op: 'hide', id: w.id }) }, pv.mix ? 'Remove' : 'Hide'))),
     pv.unplaced.map((w) => tile(w, 'unfit', h('button', { onclick: () => edit({ op: 'grid', cols: pv.cols, rows: Math.min(6, pv.rows + 1) }) }, 'Add a row'))),
@@ -470,7 +484,7 @@ function drawBuilder(root) {
   if (pv.mix) {
     // every other screen's tiles, to borrow
     const pickCard = h('div', { class: 'card tray' }, h('h3', {}, 'Add from other screens'), h('p', { class: 'small muted' }, 'A tile keeps working here: it updates with its module, and a tap reaches it.'));
-    root.append(pickCard);
+    left.append(pickCard);
     invoke('tile_sources').then((srcs) => {
       const have = new Set([...pv.widgets, ...pv.unplaced].map((w) => w.id));
       if (!srcs.length) pickCard.append(h('p', { class: 'muted' }, 'No module screens yet.'));
@@ -484,8 +498,8 @@ function drawBuilder(root) {
       }
     }).catch((e) => pickCard.append(h('p', { class: 'muted' }, String(e))));
   }
-  const bottom = h('div', { class: 'builder-bottom' }, h('div', { class: 'inspector', id: 'inspector' },
-    h('div', { class: 'card muted' }, 'Select a tile to rename it or change its style.')), orderCard());
+  left.append(h('div', { class: 'inspector', id: 'inspector' }, h('div', { class: 'card muted' }, 'Select a tile to rename it or change its style.')));
+  const bottom = h('div', { class: 'builder-bottom' }, left, orderCard());
   root.append(bottom);
   const sel = pv.widgets.find((w) => w.id === B.sel);
   if (sel) drawInspector(root, sel);
@@ -511,27 +525,23 @@ function drawInspector(root, w) {
 }
 
 function orderCard() {
-  const card = h('div', { class: 'card' }, h('h3', {}, 'Order & preset buttons'));
+  const card = h('div', { class: 'card' }, h('h3', {}, 'Order'),
+    h('p', { class: 'small muted' }, 'The knob pages through your screens in this order. What the top buttons open is on the Buttons page.'));
   (async () => {
     const st = await invoke('settings');
     let screens = B.list.filter((s) => !s.hidden).map((s) => s.id);
     let order = (st.order.length ? st.order : screens).filter((id) => screens.includes(id));
     screens.forEach((id) => !order.includes(id) && order.push(id));
-    let presets = [0, 1, 2, 3].map((i) => st.presets[i] || '');
+    // the presets ride along unchanged (set_order saves both)
+    const presets = [0, 1, 2, 3].map((i) => st.presets[i] || '');
     const save = () => attempt(() => invoke('set_order', { order, presets }), 'Saved');
     const draw = () => {
       card.querySelectorAll('.ord').forEach((n) => n.remove());
+      const titleOf = (id) => (B.list.find((s) => s.id === id) || {}).title || id;
       order.forEach((id, i) => card.append(h('div', { class: 'row ord small', style: { margin: '3px 0' } },
-        h('span', { style: { flex: 1 } }, id),
+        h('span', { style: { flex: 1 }, title: id }, h('b', {}, titleOf(id)), h('span', { class: 'muted' }, '  ' + id)),
         h('button', { onclick: () => { if (i) { [order[i - 1], order[i]] = [order[i], order[i - 1]]; draw(); save(); } } }, '↑'),
         h('button', { onclick: () => { if (i < order.length - 1) { [order[i + 1], order[i]] = [order[i], order[i + 1]]; draw(); save(); } } }, '↓'))));
-      presets.forEach((p, i) => {
-        const sel = h('select', { style: { flex: 1 } }, h('option', { value: '' }, '—'),
-          h('option', { value: 'prev' }, '◀ Previous screen'), h('option', { value: 'next' }, 'Next screen ▶'), order.map((id) => h('option', { value: id }, id)));
-        sel.value = p;
-        sel.addEventListener('change', () => { presets[i] = sel.value; save(); });
-        card.append(h('div', { class: 'row ord small', style: { marginTop: i ? '4px' : '12px' } }, h('span', { class: 'muted' }, `Button ${i + 1}`), sel));
-      });
     };
     draw();
   })();
@@ -617,7 +627,7 @@ pages.buttons = async () => {
   const load = async () => {
     [d, st, vs] = await Promise.all([deviceSettings(), invoke('settings').catch(() => null), invoke('voice_setup').catch(() => null)]);
     try { screens = (await invoke('screens')).filter((s) => !s.hidden); } catch (e) { screens = []; }
-    if (sel == null) sel = 'b' + ((d && d.menu_button) || 5);
+    if (sel == null) sel = 'b1';
   };
   const menuIds = () => ((d && d.menu && d.menu.length) ? d.menu : MENU_ITEMS.map((m) => m[0]));
   const holdBtn = () => (d && d.menu_button != null ? d.menu_button : 5);
@@ -828,6 +838,10 @@ pages.agents = async () => {
         h('button', { onclick: () => attempt(() => invoke('edit_bots'), 'Opened bots.toml') }, a.custom ? 'Edit bots.toml' : 'Customise in bots.toml'),
         h('button', { onclick: () => { cur.style.opacity = '.5'; draw(true); } }, 'Check again'))));
 
+    // Claude's connections come next (filled in below)
+    const claudeSlot = h('div');
+    next.append(claudeSlot);
+
     // agent CLIs
     const grid = h('div', { class: 'grid2' });
     for (const g of a.agents) {
@@ -915,12 +929,12 @@ pages.agents = async () => {
       h('div', { class: 'row' }, on ? pill('connected', 'ok') : null,
         h('button', { class: on ? '' : 'primary', onclick: () => attempt(() => invoke('claude_connect', { target, on: !on }), on ? 'Disconnected' : 'Connected').then(() => draw()) }, on ? 'Disconnect' : 'Connect')));
     const more = h('div', { class: 'grid2' });
-    if (claude) more.append(h('div', { class: 'card' }, h('h2', {}, 'Claude'),
+    if (claude) claudeSlot.replaceChildren(h('h3', { class: 'section' }, 'Claude'), h('div', { class: 'card' }, h('h2', {}, 'Claude on the Car Thing'),
       h('p', { class: 'small muted' }, 'Claude can ask you things on the Car Thing, and Claude Code’s permission prompts can pop up there.'),
-      claude.desktop_installed && link('Claude desktop app: questions', claude.desktop, 'desktop', 'Restart Claude after connecting.'),
-      claude.code_cli && link('Claude Code: questions', claude.code, 'code', 'All projects (user scope).'),
-      claude.code_cli ? link('Claude Code: permission prompts', claude.hooks, 'hooks', 'Approve / Deny / Always on the device, plus “finished” toasts. Adds Perch to ~/.claude/settings.json hooks.')
+      claude.code_cli ? link('Claude Code: permission prompts', claude.hooks, 'hooks', 'When Claude Code wants to run a command or edit a file, Approve / Deny / Always pops up on the Car Thing (and “finished” toasts). Adds Perch’s hook to ~/.claude/settings.json.')
         : h('p', { class: 'small' }, 'Claude Code isn’t installed on this Mac.'),
+      claude.code_cli && link('Claude Code: questions', claude.code, 'code', 'Claude Code can ask you something on the Car Thing and wait for your answer (Perch’s MCP server, all projects).'),
+      claude.desktop_installed && link('Claude desktop app: questions', claude.desktop, 'desktop', 'Claude in the desktop app can do the same (Perch’s MCP server). Restart Claude after connecting.'),
       h('p', { class: 'small muted' }, 'Each change backs up the file it edits first.')));
     if (herdr) more.append(h('div', { class: 'card' },
       h('div', { class: 'spread' }, h('h2', {}, herdr.title), sw(herdr.enabled, restartToggle('herdr', herdr.title))),
@@ -1185,7 +1199,7 @@ pages.appearance = async () => {
   (async () => { for (const { t, img } of tiles) { try { img.src = await invoke('theme_preview', { name: t.id }); } catch (e) {} } })();
 
   // the editor: start from any theme, change anything, see it on the current screen
-  const editor = h('div', { class: 'card' });
+  const editor = h('div', { class: 'card', style: { marginTop: '14px' } });
   const openEditor = async (from) => {
     const base = await invoke('theme_get', { name: from }).catch(() => ({}));
     const th = Object.assign({}, base);
@@ -1230,7 +1244,7 @@ pages.appearance = async () => {
 
   main.append(h('h1', {}, 'Appearance'), h('p', { class: 'lede' }, 'A theme sets the whole look of the Car Thing and of this app: colours, type, panels, how questions arrive and how screens change. Each one lays out Now Playing its own way.'),
     h('div', { class: 'card' }, h('h2', {}, 'Theme'), grid, follow), editor,
-    h('div', { class: 'overview' }, wrap,
+    h('div', { class: 'overview', style: { marginTop: '18px' } }, wrap,
       h('div', { class: 'stats' },
         h('div', { class: 'card' }, h('h2', {}, 'Accent'), h('p', {}, 'Use the theme’s own, or pick one to override it.'), sw_),
         h('div', { class: 'card' }, h('h2', {}, 'Knob zone'),
@@ -1538,6 +1552,28 @@ pages.standby = async () => {
           h('button', { onclick: () => attempt(() => invoke('open_photos')) }, 'Open the folder'), h('span', { class: 'small muted' }, st.photos_dir)),
         !st.module_on && h('p', { class: 'small', style: { color: 'var(--warn)' } }, 'Weather and photos come from the Standby module: saving a city switches it on.'));
       next.append(drop);
+
+      // which photos, in what order: the first is the one the frame opens with
+      const pics = await invoke('photo_list').catch(() => []);
+      if (pics.length) {
+        const grid = h('div', { class: 'photos' });
+        const save = (list) => attempt(() => invoke('photo_arrange', { order: list.map((x) => x.name), off: list.filter((x) => !x.on).map((x) => x.name) }), 'Saved: the Car Thing gets them in this order').then(draw);
+        const onFirst = pics.findIndex((x) => x.on);
+        pics.forEach((ph, i) => {
+          const move = (to) => { const l = pics.slice(); const [x] = l.splice(i, 1); l.splice(Math.max(0, Math.min(l.length, to)), 0, x); save(l); };
+          grid.append(h('div', { class: 'photo' + (ph.on ? '' : ' off') + (i === onFirst ? ' first' : '') },
+            h('div', { class: 'pic', style: { backgroundImage: `url(${ph.thumb})` }, title: ph.name, onclick: () => { const l = pics.slice(); l[i] = Object.assign({}, ph, { on: !ph.on }); save(l); } },
+              ph.on ? h('span', { class: 'num' }, String(pics.slice(0, i + 1).filter((x) => x.on).length)) : h('span', { class: 'num off' }, 'off')),
+            h('div', { class: 'row' },
+              h('button', { class: 'mini', disabled: i === 0, title: 'Make it the first', onclick: () => move(0) }, '⇤'),
+              h('button', { class: 'mini', disabled: i === 0, title: 'Earlier', onclick: () => move(i - 1) }, '←'),
+              h('button', { class: 'mini', disabled: i === pics.length - 1, title: 'Later', onclick: () => move(i + 1) }, '→'))));
+        });
+        next.append(h('div', { class: 'card' }, h('div', { class: 'spread' }, h('h2', {}, 'In the frame'),
+          h('span', { class: 'small muted' }, `${pics.filter((x) => x.on).length} of ${pics.length} on`)),
+          h('p', { class: 'small muted' }, 'Click a photo to take it out of the frame or put it back. The first one is where the frame starts (and what the preview shows); with more than 12, the next 12 come in each hour.'),
+          grid));
+      }
       dropHandler = async (ev, p) => {
         if (ev === 'tauri://drag-enter') drop.classList.add('hot');
         else if (ev === 'tauri://drag-leave') drop.classList.remove('hot');

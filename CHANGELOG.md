@@ -10,6 +10,9 @@ commits that shipped them.
   cover turned down.
 - **Follow the Mac**: Daylight and Nightfall switch with macOS light and dark mode (Appearance
   page, or `[appearance] follow_mac`), on the Car Thing and in Perch for Mac.
+- **Photo frame: your pick and your order.** The Standby page in Perch for Mac shows every photo in
+  the folder; click one to take it out of the frame, arrows to reorder. The frame starts with the
+  first (as does the page's preview); with more than 12, the next 12 come in each hour.
 - **Warm filter** over any theme: less blue, softer contrast. In the quick menu (new item, next to
   Brightness), on the Settings screen, in Perch for Mac's display card and `perch settings
   --warm`; it can come on with the Mac's dark mode (`[appearance] warm_with_dark`).
@@ -38,6 +41,11 @@ commits that shipped them.
   whatever the theme's family.
 
 ### Fixed
+- Perch for Mac: Buttons opens on Button 1, and picking Button 5 no longer resizes the page. The
+  Overview's Modules card lists the same modules as the Modules page; Claude's three connections
+  (Claude Code's permission prompts, Claude Code and the desktop app asking questions) show on the
+  Agents card as on or off, and lead the Agents page. Screens: the order sits beside the tiles, and
+  the top buttons are set only on the Buttons page. Appearance: the sections no longer touch.
 - Portrait photos in the photo frame came up sideways: the hub ignored the EXIF orientation phones
   write. Photos are now turned upright and sent to cover the screen (cropped around the upper
   middle, with room to pan) instead of squeezed into 800 x 800.

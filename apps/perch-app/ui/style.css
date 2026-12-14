@@ -88,7 +88,15 @@ pre.log:empty { display: none; }
 
 /* builder */
 .builder { display: block; }
-.builder-bottom { display: grid; grid-template-columns: 1fr 300px; gap: 16px; align-items: start; margin-top: 14px; }
+.builder-bottom { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; margin-top: 14px; }
+.builder-left > * + * { margin-top: 14px; }
+.builder-left > :first-child { margin-top: 0; }
+.photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 12px; margin-top: 10px; }
+.photo .pic { position: relative; aspect-ratio: 5 / 3; border-radius: min(var(--radius), 10px); background: var(--raised) center / cover no-repeat; cursor: pointer; border: 2px solid transparent; }
+.photo.first .pic { border-color: var(--accent); }
+.photo.off .pic { opacity: .35; filter: grayscale(1); }
+.photo .num { position: absolute; left: 6px; top: 6px; min-width: 20px; padding: 1px 6px; border-radius: 999px; background: rgba(0,0,0,.65); color: #fff; font-size: 11px; font-weight: 700; text-align: center; }
+.photo .row { justify-content: center; gap: 6px; margin-top: 6px; }
 .slist { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; }
 .slist a { padding: 7px 14px; border-radius: 10px; background: var(--surface); border: 1px solid transparent; cursor: default; }
 .slist a.on { border-color: var(--accent); }
@@ -149,7 +157,9 @@ pre.log:empty { display: none; }
   border-radius: 14px; padding: 12px 14px; font-weight: 600; font-size: 14px; }
 .qstep .n { flex: none; width: 26px; height: 26px; border-radius: 13px; background: var(--accent); color: var(--ink);
   display: flex; align-items: center; justify-content: center; font-weight: 700; }
-.btncols { display: grid; grid-template-columns: minmax(600px, auto) minmax(300px, 1fr); gap: 18px; align-items: start; }
+/* a fixed left column: the panel's text must not widen it (Button 5's did) */
+.btncols { display: grid; grid-template-columns: 600px minmax(300px, 1fr); gap: 18px; align-items: start; }
+.btncols > div { min-width: 0; }
 .cthing { position: relative; margin: 6px 0 14px; }
 .cthing .body { position: absolute; border-radius: 24px; background: #1a1b1f; border: 1px solid #2a2d35; }
 .cthing .scr { position: absolute; border-radius: 8px; overflow: hidden; background: #0b0c0f; }
@@ -298,6 +308,10 @@ button.chip:hover { color: var(--text); }
 .mod.off { background: transparent; border: 1px solid var(--line); color: var(--faint); }
 .mod .dot { width: 6px; height: 6px; margin-right: 6px; }
 button.linkish { background: none; border: 0; padding: 0; color: var(--dim); font-size: 12.5px; }
+button.pillbtn { padding: 5px 14px; border-radius: 999px; background: var(--raised); border: 0; color: var(--text); font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+button.pillbtn:hover { filter: brightness(1.15); }
+.ov-claude { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); cursor: pointer; }
+.ov-claude .mods { margin-top: 6px; grid-template-columns: 1fr; }
 @media (max-width: 1180px) { .ov-row { grid-template-columns: 1fr; } .ov-cards { grid-template-columns: 1fr 1fr; } }
 
 /* ---------------------------------------------------------------- per-theme touches

@@ -53,6 +53,12 @@ impl Images {
         Ok(())
     }
 
+    /// Forget an image (a photo taken out of the frame).
+    pub fn remove(&mut self, id: &str) {
+        self.map.remove(id);
+        self.lru.retain(|x| x != id);
+    }
+
     pub fn put_png(&mut self, id: &str, bytes: &[u8]) -> Result<(), String> {
         let pm = Pixmap::decode_png(bytes).map_err(|e| e.to_string())?;
         let dominant = dominant(&pm);

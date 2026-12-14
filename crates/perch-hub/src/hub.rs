@@ -555,6 +555,12 @@ impl Hub {
                 }
                 self.voice(v);
             }
+            Msg::ImagePut(ip) if ip.drop => {
+                let id = ns_image(&name, &ip.id);
+                self.images.remove(&id);
+                self.image_lru.retain(|x| x != &id);
+                self.to_device(Msg::ImagePut(ImagePut { id, drop: true, ..Default::default() }));
+            }
             Msg::ImagePut(ip) => match images::normalize(&ip, &self.base) {
                 Ok(png) => {
                     let id = ns_image(&name, &ip.id);

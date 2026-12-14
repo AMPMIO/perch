@@ -67,7 +67,8 @@ impl Ui {
 
     pub fn photo_ids(&self) -> Vec<String> {
         let mut v: Vec<String> = self.images.ids().into_iter().filter(|k| k.starts_with("photo/")).collect();
-        v.sort();
+        // in the order they were sent: photo/2 before photo/10
+        v.sort_by_key(|k| (k[6..].parse::<u32>().unwrap_or(u32::MAX), k.clone()));
         v
     }
 

@@ -98,26 +98,44 @@ def weather():
     ], title="Weather", cols=1, rows=2, hidden=True)
 
 
+# Perch for Mac's Standby page keeps your choice next to the photos: which are on, in what order.
+ARRANGE = os.path.join(PHOTOS, ".perch-photos.json")
+
+
 def photo_list():
+    """The photos that are on, in your order (new ones at the end)."""
     try:
-        return [os.path.join(PHOTOS, f) for f in os.listdir(PHOTOS) if f.lower().endswith(EXT) and not f.startswith(".")]
+        names = [f for f in os.listdir(PHOTOS) if f.lower().endswith(EXT) and not f.startswith(".")]
     except FileNotFoundError:
         os.makedirs(PHOTOS, exist_ok=True)
         return []
+    try:
+        with open(ARRANGE) as fh:
+            arr = json.load(fh)
+    except (OSError, ValueError):
+        arr = {}
+    order, off = arr.get("order") or [], set(arr.get("off") or [])
+    rank = {n: i for i, n in enumerate(order)}
+    names.sort(key=lambda n: (rank.get(n, len(order)), n.lower()))
+    return [os.path.join(PHOTOS, n) for n in names if n not in off]
 
 
 _sent = []
+_round = 0
 
 
-def photos():
-    """Send a fresh handful (all of them if there are few)."""
-    global _sent
+def photos(next_set=False):
+    """Send up to 12 in your order; with more than 12, the next 12 each hour."""
+    global _sent, _round
     files = photo_list()
-    if not files:
+    if next_set and len(files) > MAX_PHOTOS:
+        _round += 1
+    start = (_round * MAX_PHOTOS) % len(files) if len(files) > MAX_PHOTOS else 0
+    pick = (files[start:] + files[:start])[:MAX_PHOTOS]
+    if pick == _sent:
         return
-    pick = files if len(files) <= MAX_PHOTOS else random.sample(files, MAX_PHOTOS)
-    if sorted(pick) == sorted(_sent):
-        return
+    for i in range(len(pick), len(_sent)):
+        p.drop_image(f"photo/{i}")  # fewer than before: take the rest out of the frame
     for i, f in enumerate(pick):
         if f.lower().endswith((".heic", ".tif", ".tiff")):
             # the hub reads jpeg/png/webp; let macOS convert the rest
@@ -137,8 +155,9 @@ def photo_loop():
             mtime = os.stat(PHOTOS).st_mtime
         except FileNotFoundError:
             mtime = None
-        if mtime != last_dir or time.time() - last_round > 3600:
-            photos()
+        hourly = time.time() - last_round > 3600
+        if mtime != last_dir or hourly:
+            photos(next_set=hourly and last_dir is not None)
             last_dir, last_round = mtime, time.time()
         p._closed.wait(30)
 

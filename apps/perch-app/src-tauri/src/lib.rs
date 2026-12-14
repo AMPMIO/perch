@@ -385,6 +385,61 @@ fn photo_add(path: Option<String>, name: Option<String>, data: Option<String>) -
     }
 }
 
+const PHOTO_EXT: [&str; 7] = [".jpg", ".jpeg", ".png", ".heic", ".webp", ".tif", ".tiff"];
+
+#[derive(Serialize)]
+struct PhotoRow {
+    name: String,
+    on: bool,
+    /// A small JPEG as a data URL (the webview turns it upright from its EXIF).
+    thumb: String,
+}
+
+/// Which photos are on and in what order: `.perch-photos.json` in the folder, which the
+/// standby module reads.
+fn photo_arrangement() -> (Vec<String>, Vec<String>) {
+    let v: serde_json::Value = std::fs::read_to_string(photos_dir().join(".perch-photos.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    let list = |k: &str| v.get(k).and_then(|x| x.as_array()).map(|a| a.iter().filter_map(|s| s.as_str().map(String::from)).collect()).unwrap_or_default();
+    (list("order"), list("off"))
+}
+
+/// The photos in the standby folder, in your order (new ones last), each with a thumbnail.
+#[tauri::command(async)]
+fn photo_list() -> Vec<PhotoRow> {
+    let dir = photos_dir();
+    let mut names: Vec<String> = std::fs::read_dir(&dir)
+        .map(|r| r.flatten().filter_map(|e| e.file_name().to_str().map(String::from)).filter(|f| !f.starts_with('.') && PHOTO_EXT.iter().any(|x| f.to_lowercase().ends_with(x))).collect())
+        .unwrap_or_default();
+    let (order, off) = photo_arrangement();
+    names.sort_by_key(|n| (order.iter().position(|o| o == n).unwrap_or(order.len()), n.to_lowercase()));
+    let cache = paths::home().join("Library/Caches/io.ampm.perch/thumbs");
+    let _ = std::fs::create_dir_all(&cache);
+    names
+        .into_iter()
+        .map(|name| {
+            let src = dir.join(&name);
+            let stamp = std::fs::metadata(&src).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
+            let th = cache.join(format!("{}-{stamp}.jpg", name.replace('/', "_")));
+            if !th.is_file() {
+                let _ = std::process::Command::new("sips").args(["-Z", "320", "-s", "format", "jpeg"]).arg(&src).arg("--out").arg(&th).output();
+            }
+            let thumb = std::fs::read(&th).map(|b| format!("data:image/jpeg;base64,{}", base64::Engine::encode(&base64::engine::general_purpose::STANDARD, b))).unwrap_or_default();
+            PhotoRow { on: !off.contains(&name), name, thumb }
+        })
+        .collect()
+}
+
+/// Save the order and which are off; the standby module sends them in that order.
+#[tauri::command(async)]
+fn photo_arrange(order: Vec<String>, off: Vec<String>) -> Result<(), String> {
+    let dir = photos_dir();
+    let p = dir.join(".perch-photos.json");
+    let tmp = dir.join(".perch-photos.json.tmp");
+    std::fs::write(&tmp, serde_json::to_string_pretty(&serde_json::json!({ "order": order, "off": off })).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    // a rename touches the folder, which is what the module watches
+    std::fs::rename(&tmp, &p).map_err(|e| e.to_string())
+}
+
 #[tauri::command(async)]
 fn open_photos() -> Result<(), String> {
     let dir = photos_dir();
@@ -856,6 +911,8 @@ pub fn run() {
             set_weather_city,
             photo_add,
             open_photos,
+            photo_list,
+            photo_arrange,
             standby_preview,
             agents,
             set_bot,
