@@ -816,6 +816,111 @@ pages.modules = async () => {
   every(5000, draw);
 };
 
+// ------------------------------------------------------------------ pop-ups
+
+// A pop-up over the page: a title, its content, and buttons. Esc or a click outside closes it.
+function popup(title, ...content) {
+  const d = h('dialog', { class: 'pop' }, h('div', { class: 'spread' }, h('h2', {}, title),
+    h('button', { class: 'mini pop-x', title: 'Close', onclick: () => d.close() }, '✕')), ...content);
+  d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
+  d.addEventListener('close', () => d.remove());
+  document.body.append(d);
+  d.showModal();
+  return d;
+}
+
+const field = (label, el, note) => h('label', { class: 'field' }, h('span', { class: 'small muted' }, label), el, note && h('span', { class: 'small muted' }, note));
+
+// Add an agent on another machine: pick it from your ssh machines, or add a new one.
+function addMachine(hosts, done) {
+  const NEW = '__new';
+  const name = h('input', { type: 'text', placeholder: 'e.g. Atlas' });
+  const kind = h('select', {}, h('option', { value: 'hermes' }, 'Hermes'), h('option', { value: 'claude' }, 'Claude Code'));
+  const host = h('select', {}, hosts.map((x) => h('option', { value: x }, x)), h('option', { value: NEW }, 'A new machine…'));
+  const address = h('input', { type: 'text', placeholder: 'hostname, IP or Tailscale name' });
+  const user = h('input', { type: 'text', placeholder: 'your user on it' });
+  const port = h('input', { type: 'text', placeholder: '22', style: { width: '80px' } });
+  const alias = h('input', { type: 'text', placeholder: 'e.g. atlas' });
+  const fresh = h('div', { class: 'setup' }, h('b', {}, 'A new machine'),
+    h('p', {}, 'Perch adds it to your ssh settings (~/.ssh/config, backed up first) so ssh knows it by name. Then “Let this Mac in” opens Terminal to copy this Mac’s key to it: it asks for that machine’s password once, and from then on Perch gets in without one. The machine needs ssh on (on a Mac: Remote Login).'),
+    h('div', { class: 'fields' }, field('Address', address), field('User', user), field('Port', port), field('Short name', alias)));
+  const status = h('p', { class: 'small muted' });
+  let saved = '';
+  const sync = () => { fresh.style.display = host.value === NEW ? '' : 'none'; };
+  host.addEventListener('change', sync);
+  if (!hosts.length) host.value = NEW;
+  sync();
+  name.addEventListener('input', () => { if (!alias.dataset.touched) alias.value = name.value.toLowerCase().replace(/[^a-z0-9.-]+/g, '-').replace(/^-+|-+$/g, ''); });
+  alias.addEventListener('input', () => { alias.dataset.touched = '1'; });
+  // the machine's ssh name, saving a new one first
+  const machine = async () => {
+    if (host.value !== NEW) return host.value;
+    if (saved) return saved;
+    await invoke('ssh_host_add', { alias: alias.value, address: address.value, user: user.value, port: port.value });
+    saved = alias.value.trim();
+    return saved;
+  };
+  const step = (fn) => async () => {
+    status.style.color = '';
+    try { await fn(); } catch (e) { status.textContent = String(e); status.style.color = 'var(--err)'; }
+  };
+  const d = popup('Add an agent on another machine',
+    h('p', { class: 'small muted' }, 'A Hermes or Claude Code installed on another computer of yours, reached over ssh. It keeps its own memory, profile and tools.'),
+    h('div', { class: 'fields' }, field('Name on the Bots screen', name), field('Agent', kind), field('Machine', host)),
+    fresh, status,
+    h('div', { class: 'row actions' },
+      h('button', { onclick: step(async () => { const m = await machine(); await invoke('ssh_key_setup', { host: m }); status.textContent = `Terminal is copying this Mac’s key to ${m}: type that machine’s password there, then check the connection.`; }) }, 'Let this Mac in…'),
+      h('button', { onclick: step(async () => { const m = await machine(); status.textContent = `Checking ${m}…`; status.textContent = await invoke('remote_check', { host: m, kind: kind.value }); }) }, 'Check the connection'),
+      h('button', { class: 'primary', onclick: step(async () => {
+        const m = await machine();
+        await invoke('remote_add', { name: name.value, kind: kind.value, host: m });
+        toast(`${name.value} added; the hub restarts`);
+        d.close();
+        setTimeout(done, 2500);
+      }) }, 'Add')));
+  name.focus();
+}
+
+const SLACK_HELP = 'A Slack user token (xoxp-…) that can post and read where your bots are: chat:write, channels:history, groups:history, im:history. Make one with a Slack app of your own (api.slack.com/apps, User Token Scopes). It’s kept in the Bots module’s options, not in bots.toml.';
+
+// Add a bot that answers in Slack.
+function addSlackBot(haveToken, done) {
+  const name = h('input', { type: 'text', placeholder: 'e.g. TARS' });
+  const about = h('select', {}, ['Grok Bot', 'Hermes', 'Claude', 'ChatGPT', 'Other'].map((x) => h('option', { value: x }, x)));
+  const channel = h('input', { type: 'text', placeholder: 'C0123ABCD or D0123ABCD' });
+  const botUser = h('input', { type: 'text', placeholder: 'U0123ABCD' });
+  const token = h('input', { type: 'password', placeholder: 'xoxp-…' });
+  const status = h('p', { class: 'small', style: { color: 'var(--err)' } });
+  const d = popup('Add a bot in Slack',
+    h('p', { class: 'small muted' }, 'Perch posts your message in the channel (or your DM with the bot), mentioning it, and reads its reply in the thread.'),
+    h('div', { class: 'fields two' }, field('Name on the Bots screen', name), field('What it is', about),
+      field('Channel or DM id', channel, 'In Slack: the channel’s details, at the bottom'),
+      field('Bot’s member id', botUser, 'Its profile, ⋮, Copy member ID')),
+    !haveToken && h('div', { class: 'setup' }, h('b', {}, 'Slack token'), h('p', {}, SLACK_HELP), h('div', { class: 'fields' }, field('Token', token))),
+    status,
+    h('div', { class: 'row actions' }, h('button', { class: 'primary', onclick: async () => {
+      try {
+        await invoke('slack_add', { name: name.value, about: about.value === 'Other' ? '' : about.value, channel: channel.value, botUser: botUser.value, token: token.value || null });
+        toast(`${name.value} added; the hub restarts`);
+        d.close();
+        setTimeout(done, 2500);
+      } catch (e) { status.textContent = String(e); }
+    } }, 'Add')));
+  name.focus();
+}
+
+function slackToken(done) {
+  const token = h('input', { type: 'password', placeholder: 'xoxp-…' });
+  const d = popup('Slack token', h('p', { class: 'small muted' }, SLACK_HELP), h('div', { class: 'fields' }, field('New token', token)),
+    h('div', { class: 'row actions' }, h('button', { class: 'primary', onclick: () => attempt(() => invoke('slack_token', { token: token.value }), 'Saved; the hub restarts').then(() => { d.close(); setTimeout(done, 2500); }) }, 'Save')));
+  token.focus();
+}
+
+// an open dropdown closes when you click anywhere else
+document.addEventListener('click', (e) => {
+  for (const d of document.querySelectorAll('details.dropdown[open]')) if (!d.contains(e.target)) d.open = false;
+});
+
 // ------------------------------------------------------------------ agents
 pages.agents = async () => {
   main.append(h('h1', {}, 'Agents'), h('p', { class: 'lede' }, 'Your agents on the Car Thing. Each gets a face on the Bots screen (hold Back to talk to it), and their questions and permission prompts pop up on the device.'));
@@ -861,29 +966,21 @@ pages.agents = async () => {
     }
     next.append(h('h3', { class: 'section' }, 'Agent apps on this Mac'), grid);
 
-    // agents elsewhere: other machines over ssh, Herdr's sessions, Grok Bot
+    // agents elsewhere: other machines over ssh, Herdr's sessions, Grok Bot, bots in Slack
     if (cx) {
       const elsewhere = h('div', { class: 'grid2' });
       // other machines
-      const hostSel = h('select', {}, cx.hosts.map((x) => h('option', { value: x }, x)));
-      const nameIn = h('input', { type: 'text', placeholder: 'Name on the Bots screen, e.g. GLYPH', style: { width: '100%' } });
-      const kindSel = h('select', {}, h('option', { value: 'hermes' }, 'Hermes'), h('option', { value: 'claude' }, 'Claude Code'));
       const result = h('p', { class: 'small muted' });
       const check = async (host, kind) => { result.textContent = `Checking ${host}…`; result.textContent = await invoke('remote_check', { host, kind }); };
       elsewhere.append(h('div', { class: 'card' }, h('h2', {}, 'On other machines'),
-        h('p', { class: 'small muted' }, 'A Hermes or Claude Code on another computer of yours (a VPS, a homelab), reached over ssh from this Mac: it keeps its own memory, profile and tools. Needs ssh without a password (your key on that machine).'),
-        cx.remote.length ? cx.remote.map((r) => h('div', { class: 'spread', style: { margin: '8px 0' } },
+        h('p', { class: 'small muted' }, 'A Hermes or Claude Code on another computer of yours (a VPS, a homelab), reached over ssh from this Mac: it keeps its own memory, profile and tools.'),
+        cx.remote.length ? cx.remote.map((r) => h('div', { class: 'linkrow two' },
           h('div', {}, h('b', {}, r.name), h('div', { class: 'small muted' }, `${r.kind === 'claude' ? 'Claude Code' : 'Hermes'} on ${r.host}`)),
-          h('div', { class: 'row' }, h('button', { onclick: () => check(r.host, r.kind) }, 'Check'),
-            h('button', { class: 'danger', onclick: () => attempt(() => invoke('remote_remove', { name: r.name }), `${r.name} removed; the hub restarts`).then(() => setTimeout(() => draw(), 2500)) }, 'Remove'))))
+          h('button', { onclick: () => check(r.host, r.kind) }, 'Check'),
+          h('button', { class: 'danger', onclick: () => attempt(() => invoke('remote_remove', { name: r.name }), `${r.name} removed; the hub restarts`).then(() => setTimeout(() => draw(), 2500)) }, 'Remove')))
           : h('p', { class: 'small' }, 'None yet.'),
-        h('div', { class: 'setup' }, h('b', {}, 'Add one'),
-          h('div', { class: 'form-row', style: { marginTop: '8px' } }, h('label', {}, h('span', { class: 'small muted' }, 'Name'), nameIn),
-            h('label', {}, h('span', { class: 'small muted' }, 'Agent'), kindSel), h('label', {}, h('span', { class: 'small muted' }, 'Machine'), hostSel)),
-          h('div', { class: 'row', style: { marginTop: '10px' } },
-            h('button', { onclick: () => check(hostSel.value, kindSel.value) }, 'Check the connection'),
-            h('button', { class: 'primary', onclick: () => attempt(() => invoke('remote_add', { name: nameIn.value, kind: kindSel.value, host: hostSel.value }), `${nameIn.value} added; the hub restarts`).then(() => setTimeout(() => draw(), 2500)) }, 'Add')),
-          result)));
+        result,
+        h('div', { class: 'row', style: { marginTop: '10px' } }, h('button', { class: 'primary', onclick: () => addMachine(cx.hosts, () => draw()) }, 'Add a machine…'))));
 
       // Herdr sessions
       elsewhere.append(h('div', { class: 'card' },
@@ -892,42 +989,50 @@ pages.agents = async () => {
           ? 'Every Claude Code and Codex session in Herdr gets a face, named by its Herdr title, and comes and goes with the session. What you say is typed into it; its answer is read off its screen when the turn ends. New conversation never clears a session.'
           : 'Herdr isn’t installed on this Mac.')));
 
-      // Grok Bot
+      // Grok Bot, through its app: which Bots, in a dropdown
       const via = cx.grokbot_via;
-      const botList = h('div', { class: 'chips', style: { marginTop: '8px' } }, cx.grokbots.length
-        ? cx.grokbots.map((g) => h('label', { class: 'chip row', style: { gap: '6px' } }, (() => {
-          const c = h('input', { type: 'checkbox' }); c.checked = g.on; c.dataset.name = g.name; return c; })(), g.name + (g.pinned ? ' ★' : '')))
-        : h('span', { class: 'small muted' }, 'Open Grok Bot on this Mac; your Bots show up here within a minute (press Check again).'));
-      const slackName = h('input', { type: 'text', placeholder: 'Name, e.g. TARS', style: { width: '100%' } });
-      const slackCh = h('input', { type: 'text', placeholder: 'Channel or DM id, e.g. D0123ABCD', value: cx.slack_channel, style: { width: '100%' } });
-      const slackUser = h('input', { type: 'text', placeholder: 'The Bot’s user id, e.g. U0123ABCD', value: cx.slack_bot_user, style: { width: '100%' } });
-      const slackTok = h('input', { type: 'password', placeholder: cx.slack_token_set ? 'saved (paste to replace)' : 'xoxp-… user token', style: { width: '100%' } });
+      const boxes = cx.grokbots.map((g) => { const c = h('input', { type: 'checkbox' }); c.checked = g.on; c.dataset.name = g.name; return [g, c]; });
+      const summary = h('summary', {});
+      const sumText = () => {
+        const on = boxes.filter(([, c]) => c.checked).map(([g]) => g.name);
+        summary.textContent = !on.length ? 'None on the Bots screen' : on.length <= 2 ? on.join(', ') : `${on.slice(0, 2).join(', ')} and ${on.length - 2} more`;
+      };
+      boxes.forEach(([, c]) => c.addEventListener('change', sumText));
+      sumText();
+      const picker = cx.grokbots.length
+        ? h('details', { class: 'dropdown' }, summary, h('div', { class: 'dropdown-menu' },
+          boxes.map(([g, c]) => h('label', { class: 'dropdown-item' }, c, h('span', {}, g.name), g.pinned && h('span', { class: 'small muted' }, 'pinned')))))
+        : h('span', { class: 'small muted' }, 'Open Grok Bot on this Mac; your Bots show up here within a minute (press Check again).');
       elsewhere.append(h('div', { class: 'card' }, h('div', { class: 'spread' }, h('h2', {}, 'Grok Bot'), cx.grokbot_installed ? pill('app installed', 'ok') : pill('app not installed')),
-        h('p', { class: 'small muted' }, 'xAI’s always-on Bots. Grok Bot has no public API, so Perch reaches them one of two ways.'),
-        h('div', { class: 'setup' }, h('b', {}, 'Through the app'),
-          h('p', { class: 'small muted' }, 'Perch picks the Bot in the Grok Bot window, types your message into its Prompt box and reads the reply, through Accessibility (perch-hub already has it). The app must be open; it can stay in the background, but you’ll see it switch Bots.'),
-          botList,
-          h('div', { class: 'row', style: { marginTop: '10px' } },
-            h('button', { class: 'primary', onclick: () => {
-              const names = [...botList.querySelectorAll('input:checked')].map((c) => c.dataset.name);
-              attempt(() => invoke('set_grokbots', { names }), names.length ? `${names.length} Bot(s) on the Bots screen` : 'Grok Bots left the Bots screen').then(() => setTimeout(() => draw(), 2500));
-            } }, 'Save'), via === 'app' && pill('on', 'ok'))),
-        h('div', { class: 'setup' }, h('b', {}, 'Through Slack'),
-          h('p', { class: 'small muted' }, 'Perch posts your message where the Bot is (mentioning it) and reads its replies. Needs a Slack user token that can post and read history there (chat:write, channels:history, groups:history, im:history). The token is kept in the Bots module’s options, not in bots.toml.'),
-          h('div', { class: 'form-row' }, h('label', {}, h('span', { class: 'small muted' }, 'Name'), slackName), h('label', {}, h('span', { class: 'small muted' }, 'Channel'), slackCh),
-            h('label', {}, h('span', { class: 'small muted' }, 'Bot user'), slackUser), h('label', {}, h('span', { class: 'small muted' }, 'Token'), slackTok)),
-          h('div', { class: 'row', style: { marginTop: '10px' } },
-            h('button', { class: 'primary', onclick: () => attempt(() => invoke('set_grok_slack', { name: slackName.value, channel: slackCh.value, botUser: slackUser.value, token: slackTok.value || null }), slackCh.value ? 'Saved; the hub restarts' : 'Slack connection removed').then(() => setTimeout(() => draw(), 2500)) }, 'Save'),
-            cx.slack_channel && pill('on', 'ok'))),
-        h('p', { class: 'small muted' }, 'Coming: Ando, a workspace where Grok Bot, Hermes and Claude Code are all members, so one place reaches them all.')));
+        h('p', { class: 'small muted' }, 'xAI’s always-on Bots, through the Grok Bot app: Perch picks the Bot in its window, types your message into the Prompt box and reads the reply (Accessibility; perch-hub already has it). The app must be open; it can stay in the background, but you’ll see it switch Bots.'),
+        h('div', { class: 'row', style: { marginTop: '10px' } }, picker,
+          cx.grokbots.length && h('button', { class: 'primary', onclick: () => {
+            const names = boxes.filter(([, c]) => c.checked).map(([g]) => g.name);
+            picker.open = false;
+            attempt(() => invoke('set_grokbots', { names }), names.length ? `${names.length} Bot(s) on the Bots screen` : 'Grok Bots left the Bots screen').then(() => setTimeout(() => draw(), 2500));
+          } }, 'Save')),
+        h('p', { class: 'small muted', style: { marginTop: '10px' } }, 'A Bot that’s in your Slack can go through Slack instead, without the app: see Through Slack.')));
+
+      // bots in Slack, from any platform
+      elsewhere.append(h('div', { class: 'card' }, h('div', { class: 'spread' }, h('h2', {}, 'Through Slack'),
+        cx.slack_token_set ? pill('token saved', 'ok') : pill('no token')),
+        h('p', { class: 'small muted' }, 'Any bot that’s a member of your Slack and answers when mentioned: a Grok Bot, a Hermes or Claude Slack app, your own. Perch posts your message where the bot is, mentioning it, and reads its reply.'),
+        cx.slack.length ? cx.slack.map((b) => h('div', { class: 'linkrow one' },
+          h('div', {}, h('b', {}, b.name), h('div', { class: 'small muted' }, `${b.about || 'In Slack'} · ${b.channel}`)),
+          h('button', { class: 'danger', onclick: () => attempt(() => invoke('slack_remove', { name: b.name }), `${b.name} removed; the hub restarts`).then(() => setTimeout(() => draw(), 2500)) }, 'Remove')))
+          : h('p', { class: 'small' }, 'None yet.'),
+        h('div', { class: 'row', style: { marginTop: '10px' } },
+          h('button', { class: 'primary', onclick: () => addSlackBot(cx.slack_token_set, () => draw()) }, 'Add a bot in Slack…'),
+          cx.slack_token_set && h('button', { class: 'link', onclick: () => slackToken(() => draw()) }, 'New token')),
+        h('p', { class: 'small muted', style: { marginTop: '10px' } }, 'Coming: Ando, a workspace where Grok Bot, Hermes and Claude Code are all members, so one place reaches them all.')));
       next.append(h('h3', { class: 'section' }, 'Agents elsewhere'), elsewhere);
     }
 
     // Claude and Herdr
-    const link = (label, on, target, note) => h('div', { class: 'spread', style: { margin: '10px 0' } },
+    const link = (label, on, target, note) => h('div', { class: 'linkrow' },
       h('div', {}, h('b', {}, label), note && h('div', { class: 'small muted' }, note)),
-      h('div', { class: 'row' }, on ? pill('connected', 'ok') : null,
-        h('button', { class: on ? '' : 'primary', onclick: () => attempt(() => invoke('claude_connect', { target, on: !on }), on ? 'Disconnected' : 'Connected').then(() => draw()) }, on ? 'Disconnect' : 'Connect')));
+      h('div', { class: 'linkrow-pill' }, on ? pill('connected', 'ok') : null),
+      h('button', { class: on ? '' : 'primary', onclick: () => attempt(() => invoke('claude_connect', { target, on: !on }), on ? 'Disconnected' : 'Connected').then(() => draw()) }, on ? 'Disconnect' : 'Connect'));
     const more = h('div', { class: 'grid2' });
     if (claude) claudeSlot.replaceChildren(h('h3', { class: 'section' }, 'Claude'), h('div', { class: 'card' }, h('h2', {}, 'Claude on the Car Thing'),
       h('p', { class: 'small muted' }, 'Claude can ask you things on the Car Thing, and Claude Code’s permission prompts can pop up there.'),

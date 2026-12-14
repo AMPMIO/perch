@@ -257,6 +257,37 @@ fn set_grokbots(names: Vec<String>) -> Result<(), String> {
 }
 
 #[tauri::command(async)]
+fn slack_add(name: String, about: String, channel: String, bot_user: String, token: Option<String>) -> Result<(), String> {
+    if let Some(t) = token.filter(|t| !t.trim().is_empty()) {
+        agents::slack_token(&t)?;
+    }
+    agents::slack_add(&name, &about, &channel, &bot_user)?;
+    system::hub_restart()
+}
+
+#[tauri::command(async)]
+fn slack_remove(name: String) -> Result<(), String> {
+    agents::slack_remove(&name)?;
+    system::hub_restart()
+}
+
+#[tauri::command(async)]
+fn slack_token(token: String) -> Result<(), String> {
+    agents::slack_token(&token)?;
+    system::hub_restart()
+}
+
+#[tauri::command(async)]
+fn ssh_host_add(alias: String, address: String, user: String, port: String) -> Result<(), String> {
+    agents::ssh_host_add(&alias, &address, &user, &port)
+}
+
+#[tauri::command(async)]
+fn ssh_key_setup(host: String) -> Result<(), String> {
+    agents::ssh_key_setup(&host)
+}
+
+#[tauri::command(async)]
 fn set_grok_slack(name: String, channel: String, bot_user: String, token: Option<String>) -> Result<(), String> {
     agents::set_grok_slack(&name, &channel, &bot_user, token)?;
     system::hub_restart()?;
@@ -897,6 +928,11 @@ pub fn run() {
             remote_check,
             set_herdr,
             set_grokbots,
+            slack_add,
+            slack_remove,
+            slack_token,
+            ssh_host_add,
+            ssh_key_setup,
             set_grok_slack,
             set_screen_shown,
             theme_get,

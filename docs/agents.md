@@ -107,8 +107,24 @@ With no config it finds Hermes, Claude Code and Grok on the Mac:
 * The first message of a conversation asks for short answers, since the screen is small
   (`brief = false` turns that off).
 
-List your own in `~/.config/perch/bots.toml`: an agent on another machine over ssh, any ACP
-agent, or any CLI that takes a message and prints an answer.
+Perch for Mac's Agents page sets most of this up for you:
+
+* **On other machines**: *Add a machine…* puts a Hermes or Claude Code that lives on another
+  computer of yours (a VPS, a homelab) on the Bots screen, reached over ssh. Pick the machine
+  from the ones ssh already knows (your `~/.ssh/config` and your Tailscale machines), or choose
+  *A new machine…* and give its address, your user there and the port: Perch adds it to
+  `~/.ssh/config` (backed up first) under a short name. *Let this Mac in…* then opens Terminal
+  to copy this Mac's key to it (`ssh-copy-id`; it asks for that machine's password once, and
+  makes a key first if this Mac has none). *Check the connection* says whether ssh gets in and
+  the agent is there.
+* **Grok Bot**: pick which of your Bots get a face from the dropdown; Perch talks to them
+  through the Grok Bot app's window.
+* **Through Slack**: any bot that's a member of your Slack and answers when mentioned (a Grok
+  Bot, a Hermes or Claude Slack app, your own). Perch posts your message where it is and reads
+  its reply. One Slack user token (`chat:write` and the `history` scopes) serves them all.
+
+Or list your own in `~/.config/perch/bots.toml`: an agent on another machine over ssh, a bot
+in Slack, any ACP agent, or any CLI that takes a message and prints an answer.
 
 ```toml
 [[bot]]
@@ -116,6 +132,14 @@ name = "House"
 kind = "hermes"
 host = "homelab"        # runs `hermes acp` there over ssh (key login)
 color = "#6fcf97"
+
+[[bot]]
+name = "Scout"
+kind = "slack"          # any bot that answers in Slack
+about = "Grok Bot"
+channel = "D0123ABCD"   # where it is: a channel, or your DM with it
+bot_user = "U0123ABCD"  # its member id: mentioned, and read back
+token_env = "PERCH_SLACK_TOKEN"
 
 [[bot]]
 name = "Helper"

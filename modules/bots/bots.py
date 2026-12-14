@@ -40,8 +40,8 @@ Configure in ~/.config/perch/bots.toml (without one: Hermes, Claude and Grok if 
 
   [[bot]]
   name = "TARS"
-  kind = "grokbot"
-  via = "slack"
+  kind = "slack"                    # any bot that answers in Slack: Grok Bot, Hermes, Claude...
+  about = "Grok Bot"
   token_env = "PERCH_SLACK_TOKEN"   # a Slack user token (xoxp-...) that can post and read there
   channel = "C0123456789"           # where the Bot is: a channel or your DM with it
   bot_user = "U0123456789"          # the Bot's Slack user id: mentioned, and read back
@@ -85,6 +85,7 @@ KINDS = {
     "command": {"transport": "command", "command": [], "about": "Command"},
     "herdr": {"transport": "herdr", "command": [], "about": "Herdr"},
     "grokbot": {"transport": "grokbot", "command": [], "about": "Grok Bot"},
+    "slack": {"transport": "slack", "command": [], "about": "In Slack"},
 }
 FIXES = {
     "grok": "Grok Build isn't signed in. Run grok login in Terminal on the Mac, then press to try again.",

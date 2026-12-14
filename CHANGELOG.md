@@ -12,6 +12,13 @@ commits that shipped them.
   and the roster as stations round the knob with the needle on the one on air. Its keys: HOLD TO
   TALK (hold it and speak, or tap it to talk until you tap it again), NEW CALL, STOP, LOG, and
   MUTE for bots that read their answers aloud.
+- **Agents page: bots in Slack from any platform.** *Through Slack* is its own card: add any
+  bot that answers in Slack (a Grok Bot, a Hermes or Claude Slack app, your own), each with
+  its channel and member id, all on one token. New `kind = "slack"` in bots.toml (the old
+  Grok Bot `via = "slack"` still works).
+- **Agents page: add a machine that ssh doesn't know yet.** *Add a machine…* opens a pop-up:
+  pick a machine, or give a new one's address, user and port (added to `~/.ssh/config`, backed
+  up first); *Let this Mac in…* copies this Mac's key to it in Terminal.
 - **Nocturnal**, a seventh theme for late nights: near-black, dim warm type, one low red, and the
   cover turned down.
 - **Follow the Mac**: Daylight and Nightfall switch with macOS light and dark mode (Appearance
@@ -47,6 +54,8 @@ commits that shipped them.
   whatever the theme's family.
 
 ### Fixed
+- Agents page: the Claude rows' *connected* pills and Connect / Disconnect buttons line up, as do the
+  Check / Remove buttons of your other machines; Grok Bot's Bots are picked from a dropdown.
 - Phosphor draws faster on the Car Thing: the CRT glass redoes only the patches of the screen that
   changed (not whole rows), with shifts instead of divisions, and the dither's tone curve is a
   table. The agent screen runs at about 25 to 40 frames a second while it moves.

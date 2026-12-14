@@ -416,3 +416,36 @@ button.impact small { display: block; font-family: "Shippori Mincho B1", serif; 
 @keyframes white { 0% { opacity: 0; } 12% { opacity: 1; } 100% { opacity: 1; } }
 @keyframes out { to { opacity: 0; } }
 @keyframes shake { 0% { transform: translate(6px, -4px); } 50% { transform: translate(-6px, 5px); } 100% { transform: none; } }
+
+/* a row with a label and fixed columns for a status pill and buttons, so rows line up */
+.linkrow { display: grid; grid-template-columns: minmax(0, 1fr) 96px 112px; gap: 12px; align-items: center; margin: 10px 0; }
+.linkrow.two { grid-template-columns: minmax(0, 1fr) 72px 84px; gap: 8px; }
+.linkrow.one { grid-template-columns: minmax(0, 1fr) 84px; gap: 8px; }
+.linkrow.two > button, .linkrow.one > button { padding-left: 0; padding-right: 0; }
+.linkrow > button { width: 100%; min-width: 0; }
+.linkrow-pill { display: flex; justify-content: flex-end; }
+
+/* pop-ups */
+dialog.pop { border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--text); padding: 20px 22px;
+  width: min(620px, calc(100vw - 48px)); box-shadow: 0 24px 64px rgba(0, 0, 0, .45); }
+dialog.pop::backdrop { background: rgba(0, 0, 0, .45); backdrop-filter: blur(2px); }
+dialog.pop h2 { margin: 0; }
+dialog.pop .pop-x { background: none; border: 0; color: var(--dim); font-size: 15px; }
+dialog.pop .actions { justify-content: flex-end; margin-top: 16px; }
+.fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px 12px; margin-top: 12px; }
+.field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.field input, .field select { width: 100%; box-sizing: border-box; }
+
+/* a dropdown of checkboxes */
+details.dropdown { position: relative; }
+details.dropdown > summary { list-style: none; cursor: pointer; padding: 7px 30px 7px 12px; border: 1px solid var(--line); border-radius: var(--ctl, 8px);
+  background: var(--raised); font-weight: 600; min-width: 180px; position: relative; }
+details.dropdown > summary::-webkit-details-marker { display: none; }
+details.dropdown > summary::after { content: '▾'; position: absolute; right: 11px; color: var(--dim); }
+.dropdown-menu { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; min-width: 100%; max-height: 260px; overflow: auto;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 6px; box-shadow: 0 12px 32px rgba(0, 0, 0, .35); }
+.dropdown-item { display: flex; gap: 8px; align-items: center; padding: 6px 8px; border-radius: 6px; cursor: pointer; white-space: nowrap; }
+.dropdown-item:hover { background: var(--raised); }
+.dropdown-item .small { margin-left: auto; }
+.dropdown-item input { accent-color: var(--accent); }
+.fields.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }

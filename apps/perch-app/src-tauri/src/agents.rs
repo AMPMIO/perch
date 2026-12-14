@@ -240,9 +240,22 @@ pub struct Connections {
     /// "app" or "slack" ("" = off)
     pub grokbot_via: String,
     pub grokbots: Vec<GrokBotRow>,
-    pub slack_channel: String,
-    pub slack_bot_user: String,
+    /// Bots reached through Slack (any platform's bot that's a member there).
+    pub slack: Vec<SlackRow>,
     pub slack_token_set: bool,
+}
+
+#[derive(Serialize, Clone, Debug)]
+pub struct SlackRow {
+    pub name: String,
+    pub about: String,
+    pub channel: String,
+    pub bot_user: String,
+}
+
+/// A bot reached through Slack: `kind = "slack"`, or the older Grok Bot `via = "slack"`.
+fn is_slack(t: &Table) -> bool {
+    s(t, "kind") == "slack" || (s(t, "kind") == "grokbot" && s(t, "via") == "slack")
 }
 
 fn bot_tables(doc: &Option<DocumentMut>) -> Vec<Table> {
@@ -319,7 +332,16 @@ pub fn connections() -> Connections {
             Some(GrokBotRow { on: via == "app" && want.contains(&name), pinned: x.get("pinned").and_then(|p| p.as_bool()).unwrap_or(false), name })
         })
         .collect();
-    let slack = tables.iter().find(|t| s(t, "kind") == "grokbot" && s(t, "via") == "slack");
+    let slack = tables
+        .iter()
+        .filter(|t| is_slack(t))
+        .map(|t| SlackRow {
+            name: s(t, "name"),
+            about: { let a = s(t, "about"); if a.is_empty() && s(t, "kind") == "grokbot" { "Grok Bot".into() } else { a } },
+            channel: s(t, "channel"),
+            bot_user: s(t, "bot_user"),
+        })
+        .collect();
     Connections {
         remote,
         hosts: hosts(),
@@ -328,8 +350,7 @@ pub fn connections() -> Connections {
         grokbot_installed: std::path::Path::new("/Applications/Grok Bot.app").exists(),
         grokbot_via: via,
         grokbots,
-        slack_channel: slack.map(|t| s(t, "channel")).unwrap_or_default(),
-        slack_bot_user: slack.map(|t| s(t, "bot_user")).unwrap_or_default(),
+        slack,
         slack_token_set: !crate::config::module_env("bots").get("PERCH_SLACK_TOKEN").map(String::as_str).unwrap_or("").is_empty(),
     }
 }
@@ -462,6 +483,102 @@ pub fn set_grokbots(names: Vec<String>) -> Result<(), String> {
 
 /// A Grok Bot (or any bot) in Slack: where it is, its user id, and your token (kept in the
 /// Bots module's options, not in bots.toml). An empty channel removes it.
+/// A bot that answers in Slack (Grok Bot, Hermes, Claude or anything else that's a member
+/// there): Perch posts in `channel`, mentioning `bot_user`, and reads its replies.
+pub fn slack_add(name: &str, about: &str, channel: &str, bot_user: &str) -> Result<(), String> {
+    let id = |v: &str| v.chars().all(|c| c.is_ascii_alphanumeric());
+    let (name, about, channel, bot_user) = (name.trim(), about.trim(), channel.trim(), bot_user.trim());
+    if name.is_empty() {
+        return Err("Give it a name for the Bots screen".into());
+    }
+    if channel.is_empty() || !id(channel) {
+        return Err("The channel or DM id, like C0123ABCD or D0123ABCD (in Slack: the channel's details, at the bottom)".into());
+    }
+    if !id(bot_user) {
+        return Err("The bot's member id, like U0123ABCD (its profile, ⋮, Copy member ID)".into());
+    }
+    let mut doc = bots_doc()?;
+    let arr = bots_arr(&mut doc)?;
+    arr.retain(|t| !(is_slack(t) && s(t, "name") == name));
+    let mut t = Table::new();
+    t["name"] = value(name);
+    t["kind"] = value("slack");
+    if !about.is_empty() {
+        t["about"] = value(about);
+    }
+    t["channel"] = value(channel);
+    if !bot_user.is_empty() {
+        t["bot_user"] = value(bot_user);
+    }
+    t["token_env"] = value("PERCH_SLACK_TOKEN");
+    arr.push(t);
+    save_bots(&doc)
+}
+
+pub fn slack_remove(name: &str) -> Result<(), String> {
+    let mut doc = bots_doc()?;
+    bots_arr(&mut doc)?.retain(|t| !(is_slack(t) && s(t, "name") == name));
+    save_bots(&doc)
+}
+
+/// The Slack user token every Slack bot uses, kept in the Bots module's options.
+pub fn slack_token(token: &str) -> Result<(), String> {
+    crate::config::set_module_env("bots", "PERCH_SLACK_TOKEN", token.trim())
+}
+
+/// A machine for ssh: a `Host` entry in ~/.ssh/config with its address, user and port, so it
+/// can be picked by name. The file is backed up first.
+pub fn ssh_host_add(alias: &str, address: &str, user: &str, port: &str) -> Result<(), String> {
+    let plain = |v: &str, extra: &[char]| !v.is_empty() && !v.starts_with('-') && v.chars().all(|c| c.is_ascii_alphanumeric() || ".-_".contains(c) || extra.contains(&c));
+    let (alias, address, user, port) = (alias.trim(), address.trim(), user.trim(), port.trim());
+    if !plain(alias, &[]) {
+        return Err("A short name for the machine: letters, digits, dots and dashes".into());
+    }
+    if !plain(address, &[':']) {
+        return Err("Its address: a hostname or an IP address".into());
+    }
+    if !user.is_empty() && !plain(user, &[]) {
+        return Err("Your user name on it (letters, digits, dots and dashes)".into());
+    }
+    if !port.is_empty() && port.parse::<u16>().map_or(true, |p| p == 0) {
+        return Err("The port is a number (leave it empty for 22)".into());
+    }
+    if hosts().iter().any(|h| h == alias) {
+        return Err(format!("There's already a machine called {alias}"));
+    }
+    let dir = paths::home().join(".ssh");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let p = dir.join("config");
+    let old = std::fs::read_to_string(&p).unwrap_or_default();
+    if p.exists() {
+        std::fs::copy(&p, dir.join("config.perch-backup")).map_err(|e| e.to_string())?;
+    }
+    let mut block = format!("# added by Perch for Mac\nHost {alias}\n    HostName {address}\n");
+    if !user.is_empty() {
+        block += &format!("    User {user}\n");
+    }
+    if !port.is_empty() {
+        block += &format!("    Port {port}\n");
+    }
+    let text = if old.trim().is_empty() { block } else { format!("{}\n\n{block}", old.trim_end()) };
+    std::fs::write(&p, text).map_err(|e| e.to_string())?;
+    use std::os::unix::fs::PermissionsExt;
+    let _ = std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600));
+    Ok(())
+}
+
+/// Let a machine in your ssh config accept this Mac's key: in Terminal, make a key if there's
+/// none, then ssh-copy-id (it asks for the machine's password once).
+pub fn ssh_key_setup(host: &str) -> Result<(), String> {
+    if !hosts().iter().any(|h| h == host) {
+        return Err("Pick a machine from the list".into());
+    }
+    let cmd = format!("[ -f ~/.ssh/id_ed25519.pub ] || [ -f ~/.ssh/id_rsa.pub ] || ssh-keygen -t ed25519; ssh-copy-id {host}");
+    let script = format!("tell application \"Terminal\"\nactivate\ndo script \"{}\"\nend tell", cmd.replace('\\', "\\\\").replace('"', "\\\""));
+    let ok = Command::new("osascript").arg("-e").arg(script).status().map_err(|e| e.to_string())?.success();
+    if ok { Ok(()) } else { Err("Couldn't open Terminal (macOS may ask to let Perch control Terminal)".into()) }
+}
+
 pub fn set_grok_slack(name: &str, channel: &str, bot_user: &str, token: Option<String>) -> Result<(), String> {
     let mut doc = bots_doc()?;
     let arr = bots_arr(&mut doc)?;
