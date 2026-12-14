@@ -3,8 +3,9 @@
 
     python3 scripts/gallery.py
 
-Every screen in Daylight goes to docs/img/screens/<name>.png; the built-in themes (not the hidden
-one) to docs/img/themes.png (Now Playing) and docs/img/themes-screens.png (a few screens each).
+Every screen in Daylight goes to docs/img/screens/<name>.png, the README's picks in Object to
+docs/img/object/; the built-in themes (not the hidden one) to docs/img/themes.png (Now Playing)
+and docs/img/themes-screens.png (a few screens each).
 The contact sheets need Pillow; the screens themselves need nothing but cargo.
 """
 import json
@@ -34,9 +35,17 @@ def sim(script):
         sys.exit(r.stderr[-3000:])
 
 
-def screens():
-    os.makedirs(SHOTS, exist_ok=True)
+# the README's sections show a few screens in Object, the default look
+README_SHOTS = os.path.join(ROOT, "docs", "img", "object")
+README_KEEP = {"nowplaying.png", "library.png", "request.png", "bots-idle.png", "inbox.png", "radial.png",
+               "work.png", "standby-clock.png", "sysmon.png", "deck.png", "homelab.png", "gaming.png"}
+
+
+def screens(theme=THEME, shots=SHOTS, keep_only=None):
+    os.makedirs(shots, exist_ok=True)
     for path, keep in SCRIPTS:
+        if keep_only is not None:
+            keep = keep_only
         out = []
         themed = False
         for line in open(os.path.join(ROOT, path), encoding="utf-8"):
@@ -45,20 +54,20 @@ def screens():
                 continue
             m = json.loads(line)
             if not themed and m.get("type") != "hello":
-                out.append({"type": "sim.theme", "name": THEME})
+                out.append({"type": "sim.theme", "name": theme})
                 themed = True
             if m.get("type") == "sim.render":
                 name = os.path.basename(m["out"])
                 if keep is not None and name not in keep:
                     m["out"] = os.path.join(tempfile.gettempdir(), name)
                 else:
-                    m["out"] = os.path.join(SHOTS, name)
+                    m["out"] = os.path.join(shots, name)
             out.append(m)
         with tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False) as f:
             f.write("\n".join(json.dumps(m, ensure_ascii=False) for m in out) + "\n")
         sim(f.name)
         os.unlink(f.name)
-        print(f"rendered {path} in {THEME}")
+        print(f"rendered {path} in {theme}")
 
 
 def themes():
@@ -87,4 +96,5 @@ def themes():
 
 if __name__ == "__main__":
     screens()
+    screens("object", README_SHOTS, README_KEEP)
     themes()

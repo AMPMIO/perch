@@ -41,6 +41,10 @@ commits that shipped them.
   --warm`; it can come on with the Mac's dark mode (`[appearance] warm_with_dark`).
 
 ### Changed
+- Each README section shows its screens, in Object (the default look): Perch for Mac's overview and
+  device setup, an agent's question and the Bots screen, Now Playing and the library, the
+  Notification Center and the quick menu, Work, Deck and Standby, custom screens and the system
+  monitor. `scripts/gallery.py` renders them into `docs/img/object/`.
 - The README is a short front page: the logo and badges, what Perch is, a few screens, and one short section per area
   linking to a page in `docs/` (setup, screens, agents, notifications, controls, music, voice,
   modules, themes, layouts, modules of your own, roadmap). Everything that was in it, code blocks

@@ -31,7 +31,7 @@ display, and a small hub on your computer feeds it screens from modules in any l
 | ![Now Playing](docs/img/screens/nowplaying.png) | ![An agent asks](docs/img/screens/request.png) | ![System monitor](docs/img/screens/sysmon.png) |
 | ![Bots](docs/img/screens/bots-idle.png) | ![Work](docs/img/screens/work.png) | ![Standby](docs/img/screens/standby-clock.png) |
 
-<sub>Shown in the Daylight theme. Every screen is in [Screens](docs/screens.md).</sub>
+<sub>Shown in the Daylight theme; the sections below use Object, the default. Every screen is in [Screens](docs/screens.md).</sub>
 
 > **Status: v0.1, early but real.** Runs on a Car Thing with ADB access, no flashing: installing
 > is one click in Perch for Mac and undoing it is another. Built and tested on a Mac mini host.
@@ -43,6 +43,10 @@ display, and a small hub on your computer feeds it screens from modules in any l
 A small Mac app finds the Car Thing over USB, makes a verified backup, installs Perch as its boot
 screen and starts the hub at login. From then on you arrange screens, agents, music and themes
 there, without touching a file. Prefer a terminal? Everything works by hand too.
+
+| | |
+|---|---|
+| ![Perch for Mac: the overview](docs/img/app-overview.png) | ![Perch for Mac: device setup](docs/img/app-setup.png) |
 
 **[Setup guide →](docs/setup.md)**
 
@@ -69,6 +73,10 @@ question pops up on the Car Thing and you answer with the knob, a tap or your vo
 screen gives each agent a face you can talk to: Hermes, Claude Code, Grok, or anything that speaks
 ACP.
 
+| | |
+|---|---|
+| ![An agent asks](docs/img/object/request.png) | ![The Bots screen](docs/img/object/bots-idle.png) |
+
 **[Agents →](docs/agents.md)**
 
 ## Music and voice
@@ -78,6 +86,10 @@ ACP.
 Spotify and Apple Music with artwork, finger-sized controls, your library, a visualiser that
 follows what the Mac plays, and classic skins for the retro player. Hold Back to answer an agent,
 ask for a song, dictate into any app, or take a quick note.
+
+| | |
+|---|---|
+| ![Now Playing](docs/img/object/nowplaying.png) | ![Your library](docs/img/object/library.png) |
 
 **[Music →](docs/media.md) · [Voice →](docs/voice.md)**
 
@@ -89,6 +101,10 @@ Notifications show as a banner and wait in a Notification Center until you deal 
 not disturb and "important only" a turn away. Hold the button above the knob for a wheel of quick
 actions: brightness, quiet, inbox, dictation, a quick note.
 
+| | |
+|---|---|
+| ![The Notification Center](docs/img/object/inbox.png) | ![The quick menu](docs/img/object/radial.png) |
+
 **[Notifications →](docs/notifications.md) · [Controls →](docs/controls.md)**
 
 ## Modules
@@ -97,6 +113,10 @@ actions: brightness, quiet, inbox, dictation, a quick note.
 
 A focus timer next to your Linear issue and builds; a deck of programmable buttons; a gaming
 dashboard; calm standby faces; video and a webcam mirror; a monitor for a local AI box.
+
+| | | |
+|---|---|---|
+| ![Work](docs/img/object/work.png) | ![Deck](docs/img/object/deck.png) | ![Standby](docs/img/object/standby-clock.png) |
 
 **[Modules →](docs/modules.md)**
 
@@ -108,6 +128,10 @@ Modules describe screens as data (gauges, sparklines, lists, buttons, a player) 
 them out and draws them, so nothing is compiled for the Car Thing. A stdlib-only Python SDK is
 included. Rearrange any screen, or build new ones from other screens' tiles.
 
+| | |
+|---|---|
+| ![A homelab screen](docs/img/object/homelab.png) | ![A gaming screen](docs/img/object/gaming.png) |
+
 **[Write a module →](docs/develop.md) · [Customise layouts →](docs/customise.md) · [Protocol →](docs/PROTOCOL.md)**
 
 ## How it works
@@ -117,6 +141,8 @@ included. Rearrange any screen, or build new ones from other screens' tiles.
 `perchd` is a ~3 MB static binary that draws straight to the Car Thing's display (DRM/KMS, no
 browser) at 60 fps, using about 1% of a core when idle. `perch-hub` runs your modules and talks to
 it over USB.
+
+<img src="docs/img/object/sysmon.png" alt="The system monitor, drawn by perchd" width="400" />
 
 **[Architecture →](docs/ARCHITECTURE.md) · [Hardware notes →](docs/HARDWARE.md) · [Roadmap →](docs/roadmap.md) · [Changelog →](CHANGELOG.md)**
 
