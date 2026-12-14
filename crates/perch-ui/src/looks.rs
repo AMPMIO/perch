@@ -599,11 +599,13 @@ fn slot(pos: f32) -> (f32, f32, u8) {
 
 /// Put a card down `pos` places from the middle: smaller, dimmer and a little narrower (turned
 /// away) the further out it is.
-fn place(pm: &mut Pixmap, c: &Pixmap, pos: f32) {
+fn place(pm: &mut Pixmap, c: &Pixmap, pos: f32, moving: bool) {
     let (dx, s, dim) = slot(pos);
     let sx = s * (1.0 - 0.08 * pos.abs().min(1.0));
     let (x, y) = (CX + dx, CY);
-    let paint = PixmapPaint { quality: FilterQuality::Bilinear, ..PixmapPaint::default() };
+    // in motion the cards further out go nearest-neighbour: twice as fast, and they're moving
+    let quality = if moving && pos.abs() > 0.5 { FilterQuality::Nearest } else { FilterQuality::Bilinear };
+    let paint = PixmapPaint { quality, ..PixmapPaint::default() };
     let (hw, hh) = (PAD + CW / 2.0, PAD + CH / 2.0);
     pm.draw_pixmap(0, 0, c.as_ref(), &paint, Transform::from_row(sx, 0.0, 0.0, s, x - sx * hw, y - s * hh), None);
     if dim > 0 {
@@ -683,7 +685,7 @@ fn jukebox(f: &mut Fonts, ui: &Ui, w: &Widget, d: &Track, pm: &mut Pixmap, now: 
                 room(&mut s, tint);
                 for k in [-2, 2, -1, 1] {
                     let (img, t, a) = at(k).unwrap_or((None, String::new(), String::new()));
-                    card_for(f, img, &t, &a, |c| place(&mut s, c, k as f32));
+                    card_for(f, img, &t, &a, |c| place(&mut s, c, k as f32, false));
                     if at(k).is_none() {
                         // an empty place keeps the shape, faintly
                         let (dx, s2, _) = slot(k as f32);
@@ -698,7 +700,7 @@ fn jukebox(f: &mut Fonts, ui: &Ui, w: &Widget, d: &Track, pm: &mut Pixmap, now: 
             }
         });
         if let Some((img, t, a)) = at(0) {
-            card_for(f, img, &t, &a, |c| place(pm, c, 0.0));
+            card_for(f, img, &t, &a, |c| place(pm, c, 0.0, false));
         }
     } else {
         // moving: every card, furthest first
@@ -711,7 +713,7 @@ fn jukebox(f: &mut Fonts, ui: &Ui, w: &Widget, d: &Track, pm: &mut Pixmap, now: 
                 continue;
             }
             let (img, t, a) = at(k).unwrap_or((None, String::new(), String::new()));
-            card_for(f, img, &t, &a, |c| place(pm, c, pos));
+            card_for(f, img, &t, &a, |c| place(pm, c, pos, true));
         }
     }
 
