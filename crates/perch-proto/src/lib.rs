@@ -658,7 +658,8 @@ pub struct Status {
 
 /// One macOS privacy permission as the hub has it. `id` is accessibility, screen, camera,
 /// microphone, calendars, reminders or automation (with the app's bundle id in `target`).
-/// `state` is granted, off, not_asked, denied, restricted, write_only, not_running or unknown.
+/// `state` is granted, off, not_asked, denied, restricted, write_only, not_running, checking or
+/// unknown.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct Permission {
     pub id: String,

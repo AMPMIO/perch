@@ -10,10 +10,88 @@ fn row(id: &str, target: &str, state: &str) -> Permission {
     Permission { id: id.into(), target: target.into(), state: state.into() }
 }
 
+/// Apple-event answers, filled in the background: asking about a running app can hang (Spotify
+/// does), so each app is asked by a child process that gets killed if it takes too long.
+#[cfg(target_os = "macos")]
+static AUTOMATION: std::sync::Mutex<Option<(std::time::Instant, Vec<(String, String)>)>> = std::sync::Mutex::new(None);
+#[cfg(target_os = "macos")]
+static ASKING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(target_os = "macos")]
+fn refresh_automation() {
+    use std::sync::atomic::Ordering;
+    use std::time::{Duration, Instant};
+    let fresh = AUTOMATION.lock().ok().and_then(|g| g.as_ref().map(|(t, _)| t.elapsed() < Duration::from_secs(20))).unwrap_or(false);
+    if fresh || ASKING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    std::thread::spawn(|| {
+        let me = std::env::current_exe().ok();
+        let mut kids: Vec<(&str, Option<std::process::Child>)> = AUTOMATES
+            .iter()
+            .map(|id| {
+                let kid = me.as_ref().and_then(|m| {
+                    std::process::Command::new(m)
+                        .args(["--automation", id])
+                        .stdout(std::process::Stdio::piped())
+                        .stderr(std::process::Stdio::null())
+                        .spawn()
+                        .ok()
+                });
+                (*id, kid)
+            })
+            .collect();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let mut out = Vec::new();
+        for (id, kid) in kids.iter_mut() {
+            let mut st = "unknown".to_string();
+            if let Some(k) = kid {
+                loop {
+                    match k.try_wait() {
+                        Ok(Some(_)) => {
+                            let mut s = String::new();
+                            if let Some(o) = k.stdout.as_mut() {
+                                use std::io::Read;
+                                let _ = o.read_to_string(&mut s);
+                            }
+                            if !s.trim().is_empty() {
+                                st = s.trim().to_string();
+                            }
+                            break;
+                        }
+                        Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(50)),
+                        _ => {
+                            let _ = k.kill();
+                            let _ = k.wait();
+                            break;
+                        }
+                    }
+                }
+            }
+            out.push((id.to_string(), st));
+        }
+        if let Ok(mut g) = AUTOMATION.lock() {
+            *g = Some((Instant::now(), out));
+        }
+        ASKING.store(false, Ordering::SeqCst);
+    });
+}
+
+/// `perch-hub --automation <bundle id>`: the answer for one app, printed (run by the hub itself).
+#[cfg(target_os = "macos")]
+pub fn automation(bundle: &str) -> &'static str {
+    mac::automation(bundle)
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn automation(_bundle: &str) -> &'static str {
+    "unknown"
+}
+
+/// Everything at once. The Apple-event ones come from the last background check ("checking"
+/// until there is one); the rest are read right now, which is instant.
 #[cfg(target_os = "macos")]
 pub fn check() -> Vec<Permission> {
-    use std::sync::mpsc;
-    use std::time::Duration;
     let mut v = vec![
         row("accessibility", "", if crate::keys::trusted(false) { "granted" } else { "off" }),
         row("screen", "", if mac::screen() { "granted" } else { "off" }),
@@ -22,19 +100,11 @@ pub fn check() -> Vec<Permission> {
         row("calendars", "", mac::ek(0)),
         row("reminders", "", mac::ek(1)),
     ];
-    // asking about Apple events can wait on the other app, so it gets a deadline
-    let (tx, rx) = mpsc::channel();
-    std::thread::spawn(move || {
-        for id in AUTOMATES {
-            let _ = tx.send((id, mac::automation(id)));
-        }
-    });
-    let mut got = std::collections::HashMap::new();
-    while let Ok((id, st)) = rx.recv_timeout(Duration::from_millis(1500)) {
-        got.insert(id, st);
-    }
+    refresh_automation();
+    let known = AUTOMATION.lock().ok().and_then(|g| g.as_ref().map(|(_, v)| v.clone())).unwrap_or_default();
     for id in AUTOMATES {
-        v.push(row("automation", id, got.get(id).copied().unwrap_or("unknown")));
+        let st = known.iter().find(|(k, _)| k == id).map(|(_, s)| s.as_str()).unwrap_or("checking");
+        v.push(row("automation", id, st));
     }
     v
 }

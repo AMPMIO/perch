@@ -34,6 +34,11 @@ fn main() {
                 cfg_path = args.get(i + 1).cloned();
                 i += 1;
             }
+            "--automation" => {
+                // the hub asking macOS about one app's Apple events, in a process it can kill
+                println!("{}", perms::automation(args.get(i + 1).map(String::as_str).unwrap_or("")));
+                return;
+            }
             "--version" | "-V" => {
                 println!("perch-hub {}", env!("CARGO_PKG_VERSION"));
                 return;

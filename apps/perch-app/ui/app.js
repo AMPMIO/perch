@@ -1630,7 +1630,7 @@ pages.privacy = async () => {
   main.append(body);
   const STATE = {
     granted: ['ok', 'Allowed'], off: ['warn', 'Off'], not_asked: ['', 'Not asked yet'], denied: ['err', 'Not allowed'],
-    restricted: ['err', 'Blocked by a profile'], write_only: ['warn', 'Add only'], not_running: ['', 'Open the app to check'], unknown: ['', 'Unknown'],
+    restricted: ['err', 'Blocked by a profile'], write_only: ['warn', 'Add only'], not_running: ['', 'Open the app to check'], checking: ['', 'Checking…'], unknown: ['', 'Can’t tell'],
   };
   const SVC = { on: ['accent', 'On'], off: ['', 'Off'], once: ['', 'Downloaded once'], on_use: ['', 'When you use it'] };
   const pill = ([cls, label]) => h('span', { class: 'pill' + (cls ? ' ' + cls : '') }, label);
