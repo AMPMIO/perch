@@ -6,6 +6,11 @@ commits that shipped them.
 ## Unreleased
 
 ### Added
+- Now Playing for anything else playing on the Mac: a YouTube tab, a podcast app, whatever Control Center shows. Play, pause, next, previous and seeking go to it, and the knob turns the Mac's volume. Read from macOS (MediaRemote, through osascript), nothing from the site. `PERCH_MEDIA_ANY=off` keeps to Spotify and Music.
+- The look picker: Style on Now Playing opens a wheel of the looks you switched on, round the knob. Turn and press, or tap one. The Mac app's Music page now opens with every look and a live preview: click one to wear it, switch on the ones the picker offers.
+- Jukebox: swipe (or tap a side card) and the row slides along to the next or previous song, following your finger; it remembers what played across restarts (or asks Spotify what you played last).
+- Waveform: in the cover's colours, shimmering while it plays, with a glowing playhead; drag along it to scrub (the song goes where your finger lifts) instead of changing screens.
+- Agent screens: CANCEL while you dictate (throws it away), CALL for agents with a voice chat (Grok Bot: in a call the middle key mutes your mic and CANCEL hangs up), and LOG now lists what that agent asked you and how each ended, then the conversation. The hub keeps that record in `~/.config/perch/requests.jsonl`.
 - Privacy page in Perch for Mac: what stays on the Mac, every outside service Perch can reach with whether it's on, and every macOS permission with its live state and a button to its pane in System Settings. The hub answers for its own permissions (`status` with `perms`) without making macOS ask. Also in `docs/privacy.md`.
 - The hub keeps `~/.config/perch` readable only by you (`chmod 700`): it holds your Spotify, Slack and Linear keys.
 - Jukebox look for Now Playing: a row of covers, the two that just played, the one playing (it slides in when the song changes) and the next two from Spotify's queue, in a room the colour of the cover, with quiet keys. Tap a side card to go back or on. The module keeps what played; the SDK's `nowplaying` takes `played`, and `next` can be (title, artist) pairs. About 10 ms a frame on the Car Thing.
@@ -60,6 +65,8 @@ commits that shipped them.
   --warm`; it can come on with the Mac's dark mode (`[appearance] warm_with_dark`).
 
 ### Changed
+- Agent screens: the knob picks the agent (the arrow keys are gone), and the roster round the knob turns the same way the knob does. Tapping TALK starts the mic and tapping it again sends; Back is still hold-to-talk, double-press to keep listening.
+- The retro player's Style button says STYLE.
 - Each README section shows its screens, in Object (the default look): Perch for Mac's overview and
   device setup, an agent's question and the Bots screen, Now Playing and the library, the
   Notification Center and the quick menu, Work, Deck and Standby, custom screens and the system
@@ -87,6 +94,8 @@ commits that shipped them.
   whatever the theme's family.
 
 ### Fixed
+- Theme previews on the Appearance page show each theme's own Now Playing again when the player wears another look.
+- The Knob zone switch on the Appearance page draws as a switch.
 - Herdr: a Claude Code permission prompt no longer pops up twice. The Claude Code hook already asks it, so Herdr leaves it alone (the second one, with the terminal's own Yes / No, flashed up for a moment after you'd answered).
 - Standby page: every face card is the same height, with its Earlier / Later buttons on one row at
   the foot of the card.

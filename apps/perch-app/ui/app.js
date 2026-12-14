@@ -1676,7 +1676,8 @@ pages.privacy = async () => {
         h('div', {}, h('b', {}, p.local_only ? 'The hub only listens on this Mac' : 'The hub listens on your network'),
           h('div', { class: 'small muted' }, p.local_only ? `This app, the modules and your agents reach it at ${p.listen}. Nothing else on your network can.` : `hub.toml sets [api] bind = "${p.listen}", so other machines on your network can reach it. Set it back to 127.0.0.1 unless you need that.`))),
       h('div', { class: 'status-row' }, h('span', { class: 'tick ok' }, '✓'), h('div', {}, h('b', {}, 'Speech is turned into text on this Mac'), h('div', { class: 'small muted' }, 'With whisper.cpp. Recordings are deleted once they’re transcribed.'))),
-      h('div', { class: 'status-row' }, h('span', { class: 'tick ok' }, '✓'), h('div', {}, h('b', {}, 'Your settings and keys stay in your home folder'), h('div', { class: 'small muted' }, '~/.config/perch, readable only by you.')))));
+      h('div', { class: 'status-row' }, h('span', { class: 'tick ok' }, '✓'), h('div', {}, h('b', {}, 'Your settings and keys stay in your home folder'), h('div', { class: 'small muted' }, '~/.config/perch, readable only by you. It also keeps what agents asked you and how you answered (for their Log on the Car Thing), and what just played (for the Jukebox look).'))),
+      h('div', { class: 'status-row' }, h('span', { class: 'tick ok' }, '✓'), h('div', {}, h('b', {}, 'What other apps play is read from macOS'), h('div', { class: 'small muted' }, 'Now Playing for a browser tab or a podcast app asks the system on this Mac, the same as Control Center does, not the site or the app.')))));
 
     // outside services
     next.append(h('div', { class: 'card' }, h('h2', {}, 'Outside services, only when you turn them on'),

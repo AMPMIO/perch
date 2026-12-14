@@ -18,7 +18,11 @@ shows all of this live, from what's actually set up.
 * **Speech is turned into text on your Mac** with whisper.cpp. Each recording is written to a
   temporary file, transcribed and deleted.
 * **Settings and keys stay in `~/.config/perch`**, which the hub keeps readable only by you
-  (`chmod 700`).
+  (`chmod 700`). It also holds what agents asked you on the Car Thing and how you answered
+  (`requests.jsonl`, for each agent's Log) and the last few songs with their covers
+  (`media-history/`, for the Jukebox look).
+* **What other apps play is read from macOS.** Now Playing for a browser tab or a podcast app
+  asks the system, the same as Control Center does, not the site or the app.
 
 ## Outside services
 
