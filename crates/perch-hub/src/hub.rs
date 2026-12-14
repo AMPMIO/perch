@@ -598,13 +598,16 @@ impl Hub {
                 if let Some(p) = self.pending.remove(&d.id) {
                     self.to_device(Msg::Cancel { id: d.id.clone() });
                     let via = if d.via.is_empty() { "mac".to_string() } else { d.via.clone() };
+                    crate::reqlog::record(&p.req, &d.choice, &via, &d.text);
                     self.reply(p.src, Msg::Decision(Decision { id: p.orig, via, ..d }));
                 }
             }
             Msg::Cancel { id } => {
                 let found = self.pending.iter().find(|(_, p)| p.src == src && p.orig == id).map(|(k, _)| k.clone());
                 if let Some(dev_id) = found {
-                    self.pending.remove(&dev_id);
+                    if let Some(p) = self.pending.remove(&dev_id) {
+                        crate::reqlog::record(&p.req, "", "withdrawn", "");
+                    }
                     self.to_device(Msg::Cancel { id: dev_id });
                 }
             }
@@ -672,6 +675,7 @@ impl Hub {
                     }
                 }
                 if let Some(p) = self.pending.remove(&d.id) {
+                    crate::reqlog::record(&p.req, &d.choice, &d.via, &d.text);
                     self.reply(p.src, Msg::Decision(Decision { id: p.orig, ..d }));
                 }
             }
@@ -720,7 +724,9 @@ impl Hub {
                         }
                     }
                 }
-                if a.end {
+                if a.end && a.mode == "cancel" {
+                    self.talk_cancel(&a.stream);
+                } else if a.end {
                     self.talk_end(&a.stream);
                 }
             }
@@ -768,6 +774,16 @@ impl Hub {
             }
         }
         self.talks.insert(a.stream.clone(), Talk { route, screen: a.screen.clone(), request: a.request.clone(), pcm: Vec::new(), rate: a.rate });
+    }
+
+    /// CANCEL on the device: drop what was said, unpause, let go of the dictation shortcut.
+    fn talk_cancel(&mut self, stream: &str) {
+        let Some(t) = self.talks.remove(stream) else { return };
+        self.mic(false);
+        if t.route == Route::Hotkey {
+            let _ = crate::keys::release(&self.cfg.voice.hotkey);
+        }
+        eprintln!("perch-hub: talk {stream} cancelled");
     }
 
     fn talk_end(&mut self, stream: &str) {

@@ -1201,7 +1201,7 @@ impl Ui {
                     None => vec![input(cur, "tap", &w.id, 0)],
                 }
             }
-            "bot" if crate::agent::applies(&self.theme, r) => match crate::agent::zones(&self.theme, &w).iter().find(|(_, z)| inside(z)) {
+            "bot" if crate::agent::applies(&self.theme, r) => match crate::agent::zones(&self.theme, &w, crate::agent::listening(self)).iter().find(|(_, z)| inside(z)) {
                 // TALK starts the mic on the device itself, as the finger comes down
                 Some(("talk", _)) => Vec::new(),
                 Some((name, _)) => vec![input(cur, "tap", &format!("{}#{}", w.id, name), 0)],

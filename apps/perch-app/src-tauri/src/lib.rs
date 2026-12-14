@@ -564,6 +564,17 @@ fn theme_save(name: String, theme: perch_proto::Theme) -> Result<String, String>
     Ok(slug)
 }
 
+/// A theme's preview shows the theme's own Now Playing, whichever look the player is set to.
+fn own_player(snap: &mut hubapi::Snapshot) {
+    for s in &mut snap.status.screens {
+        for w in &mut s.widgets {
+            if w.kind == "nowplaying" && !w.style.is_empty() {
+                w.style = "modern".into();
+            }
+        }
+    }
+}
+
 /// The screen on the Car Thing now, in a theme that isn't saved yet (the editor's preview).
 #[tauri::command(async)]
 fn theme_preview_custom(state: State<'_, AppState>, theme: perch_proto::Theme) -> Result<String, String> {
@@ -575,6 +586,7 @@ fn theme_preview_custom(state: State<'_, AppState>, theme: perch_proto::Theme) -
     t.name = Some("preview".into());
     t.skin = skin;
     snap.status.theme = Some(t);
+    own_player(&mut snap);
     let id = if snap.status.visible.is_empty() || snap.status.visible.starts_with("device/") {
         snap.status.order.first().or(snap.status.screens.first().map(|s| &s.id)).cloned().unwrap_or_default()
     } else {
@@ -594,6 +606,7 @@ fn theme_preview(state: State<'_, AppState>, name: String) -> Result<String, Str
     let mut theme = perch_proto::themes::resolve(&pick, config::custom_theme);
     theme.skin = skin;
     snap.status.theme = Some(theme);
+    own_player(&mut snap);
     let id = if snap.status.visible.is_empty() || snap.status.visible.starts_with("device/") {
         snap.status.order.first().or(snap.status.screens.first().map(|s| &s.id)).cloned().unwrap_or_default()
     } else {

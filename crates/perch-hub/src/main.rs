@@ -11,6 +11,7 @@ mod device;
 mod hub;
 mod notes;
 mod perms;
+mod reqlog;
 mod images;
 mod keys;
 mod lock;

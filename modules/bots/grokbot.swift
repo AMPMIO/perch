@@ -171,6 +171,17 @@ func hangUp() {
     out(["ended": true])
 }
 
+/// Your microphone in the voice chat, on or off: Grok Bot's own Mute button.
+func toggleMute() {
+    let win = window(appElement())
+    let isMute = { (e: AXUIElement) in role(e) == "AXButton" && label(e).lowercased().contains("mute") }
+    guard let btn = firstMatch(win, isMute) else { fail("No mute button in Grok Bot's voice chat") }
+    _ = press(btn)
+    Thread.sleep(forTimeInterval: 0.3)
+    let now = firstMatch(win, isMute).map(label) ?? ""
+    out(["muted": now.lowercased().contains("unmute"), "button": now])
+}
+
 /// Is a voice chat on, and with whom?
 func callState() {
     let win = window(appElement())
@@ -240,7 +251,8 @@ case "send" where args.count > 3: send(args[2], args[3])
 case "call" where args.count > 2: call(args[2])
 case "hangup": hangUp()
 case "callstate": callState()
+case "mute": toggleMute()
 default:
-    print("usage: perch-grokbot list | send <bot> <text> | call <bot> | hangup | callstate")
+    print("usage: perch-grokbot list | send <bot> <text> | call <bot> | hangup | callstate | mute")
     exit(2)
 }

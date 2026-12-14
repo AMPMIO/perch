@@ -4,7 +4,7 @@ idle, listening, thinking or talking.
 
   hold Back      talk to the bot on screen (push-to-talk)
   knob / swipe   the next or previous bot
-  press          stop it while it works; otherwise the conversation (and "New conversation")
+  press          stop it while it works; otherwise its log: what it asked you, then the conversation
 
 Bots that speak ACP (the Agent Client Protocol: Hermes, Grok, Gemini…) keep one live session
 each, resumed across restarts, and their tool-permission requests pop up on the Car Thing.
@@ -765,6 +765,20 @@ class GrokApp(Backend):
         if r.returncode:
             raise RuntimeError((r.stderr or "Grok Bot didn't answer").strip().splitlines()[-1])
 
+    def mute(self):
+        """Your mic in the voice chat, on or off. Returns whether it's muted now."""
+        r = subprocess.run([grok_helper(), "mute"], capture_output=True, text=True, timeout=15)
+        for line in r.stdout.splitlines():
+            try:
+                msg = json.loads(line)
+            except ValueError:
+                continue
+            if msg.get("error"):
+                raise RuntimeError(msg["error"])
+            if "muted" in msg:
+                return bool(msg["muted"])
+        raise RuntimeError("Grok Bot didn't say whether the mic is muted")
+
 
 class GrokSlack(Backend):
     """A Bot (Grok Bot, or any app that answers in Slack): your message is posted where it is,
@@ -944,6 +958,7 @@ class Bot:
         self.muted = False
         # a voice chat in the bot's own app (Grok Bot), through the Mac's mic and speakers
         self.calling = False
+        self.mic_muted = False
         saved = app.saved.get(cfg["name"], {})
         self.history = [tuple(h) for h in saved.get("history", [])][-40:]
         if self.history and self.history[-1][0] != "you":
@@ -1094,12 +1109,24 @@ class Bot:
                     self.backend = TRANSPORTS[self.cfg["transport"]](self.cfg, self.event, self.app.ask_on_device, {})
                 self.backend.voice(on)
                 self.calling = on
+                self.mic_muted = False
                 self.detail = "Voice chat on the Mac: talk to it there" if on else ""
             except Exception as e:  # noqa: BLE001
                 self.calling = False
                 self.app.flash(str(e)[:120])
             self.app.dirty()
         threading.Thread(target=run, daemon=True).start()
+
+    def toggle_mic(self):
+        """In a voice chat: your mic off, or on again."""
+        def run():
+            try:
+                self.mic_muted = self.backend.mute()
+            except Exception as e:  # noqa: BLE001
+                self.app.flash(str(e)[:120])
+            self.app.dirty()
+        if self.calling and self.backend and hasattr(self.backend, "mute"):
+            threading.Thread(target=run, daemon=True).start()
 
     def new_conversation(self):
         self.stop_talking()
@@ -1190,6 +1217,9 @@ class App:
                   for x in self.bots]
         # the agent screens' MUTE key, for bots that read their answers aloud
         controls = (["mute"] + (["muted"] if b.muted else [])) if b.cfg.get("speak") else []
+        # CALL for bots with a voice chat; in one, CANCEL ends it and the middle key is your mic
+        if b.can_call():
+            controls += ["call"] + (["calling"] if b.calling else []) + (["mic-muted"] if b.calling and b.mic_muted else [])
         d = {"id": "bot", "kind": "bot", "label": b.cfg["name"], "tone": b.cfg["color"], "state": state,
              "sub": sub[:200], "text": reply[-1200:] if state == "talking" else reply[:1200],
              "items": roster, "sel": self.sel, "controls": controls}
@@ -1218,19 +1248,52 @@ class App:
         self.dirty()
 
     # -- the conversation screen
+    def requests_of(self, b, n=30):
+        """What this agent asked on the Car Thing and how it ended, newest first (the hub keeps
+        the record in ~/.config/perch/requests.jsonl)."""
+        name = b.cfg["name"].lower()
+        coding = b.cfg.get("transport") in ("claude", "herdr") or b.cfg.get("kind") in ("claude", "grok", "herdr")
+        out = []
+        try:
+            with open(os.path.expanduser("~/.config/perch/requests.jsonl")) as f:
+                lines = f.readlines()[-400:]
+        except OSError:
+            return out
+        for line in reversed(lines):
+            try:
+                r = json.loads(line)
+            except ValueError:
+                continue
+            src = (r.get("source") or "").lower()
+            if name in src or (coding and b.cfg.get("transport") == "claude" and src.startswith("claude code")):
+                out.append(r)
+                if len(out) >= n:
+                    break
+        return out
+
     def open_log(self):
         b = self.cur()
-        items = [{"label": "New conversation", "sub": f"Start fresh with {b.cfg['name']}", "tone": "accent"}]
-        self.log_items = [None]
-        if b.can_call():
-            items.append({"label": "End the voice chat" if b.calling else "Voice chat",
-                          "sub": "In Grok Bot, through the Mac's microphone and speakers", "tone": "accent"})
-            self.log_items.append(VOICE)
+        items, self.log_items = [], []
+        ended = {"withdrawn": "Answered at the computer", "dismiss": "Dismissed", "open": "Opened on the Mac",
+                 "mac": "Answered on the Mac", "off": "Questions were off", "voice": "Answered by voice"}
+        for r in self.requests_of(b):
+            how = r.get("choice") or ended.get(r.get("via"), "No answer")
+            items.append({"label": (r.get("title") or "A question")[:90],
+                          "sub": how + time.strftime("  ·  %a %H:%M", time.localtime(r.get("at") or 0)),
+                          "tone": "accent" if r.get("choice") else ""})
+            body = (r.get("title") or "") + "\n\n" + (r.get("detail") or "") + f"\n\n→ {how}" + (f": {r['said']}" if r.get("said") else "")
+            self.log_items.append(body)
+        # its last word first, then the conversation
         for who, text, at in reversed(b.history[-30:]):
             items.append({"label": text.replace("\n", " ")[:90], "sub": ("You" if who == "you" else b.cfg["name"])
                           + time.strftime("  ·  %H:%M", time.localtime(at))})
             self.log_items.append(text)
-        self.p.screen("log", [w.menu("m", items, empty="Nothing yet")], title=b.cfg["name"], cols=1, rows=1, hidden=True)
+        if b.can_call():
+            items.append({"label": "End the voice chat" if b.calling else "Voice chat",
+                          "sub": "In Grok Bot, through the Mac's microphone and speakers", "tone": "accent"})
+            self.log_items.append(VOICE)
+        empty = "No requests or messages yet" if b.cfg.get("transport") in ("claude", "herdr") else "Nothing said yet"
+        self.p.screen("log", [w.menu("m", items, empty=empty)], title=f"{b.cfg['name']} · Log", cols=1, rows=1, hidden=True)
         self.p.show("log")
 
     def open_message(self, text):
@@ -1259,6 +1322,13 @@ class App:
                 key = ev["widget"].split("#", 1)[1]
                 if key in ("prev", "next"):
                     self.switch(-1 if key == "prev" else 1)
+                elif key == "call":
+                    if b.calling:
+                        b.toggle_mic()
+                    else:
+                        b.voice_chat(True)
+                elif key == "cancel" and b.calling:
+                    b.voice_chat(False)
                 elif key == "new":
                     b.new_conversation()
                 elif key == "stop" and (b.busy or b.state == "talking"):
@@ -1279,13 +1349,10 @@ class App:
                     self.open_log()
         elif scr == "log" and kind == "select" and b:
             i = ev.get("value", 0)
-            if i == 0:
-                b.new_conversation()
-                self.p.show("main")
-            elif 0 < i < len(self.log_items) and self.log_items[i] is VOICE:
+            if 0 <= i < len(self.log_items) and self.log_items[i] is VOICE:
                 b.voice_chat(not b.calling)
                 self.p.show("main")
-            elif 0 < i < len(self.log_items):
+            elif 0 <= i < len(self.log_items):
                 self.open_message(self.log_items[i])
 
     def on_voice(self, msg):

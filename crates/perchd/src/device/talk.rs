@@ -87,6 +87,8 @@ pub enum Act {
     Back,
     Start { latch: bool },
     Stop,
+    /// Stop and throw the recording away (CANCEL on the agent screen).
+    Cancel,
 }
 
 const HOLD: Duration = Duration::from_millis(450);

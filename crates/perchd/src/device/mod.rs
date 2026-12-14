@@ -197,9 +197,6 @@ fn run(rot: u32, port: u16) -> R<()> {
     let mut last_stats = Instant::now().checked_sub(Duration::from_secs(5)).unwrap_or_else(Instant::now);
     let mut last_draw = Instant::now().checked_sub(Duration::from_secs(5)).unwrap_or_else(Instant::now);
     let mut ptt = talk::Ptt::default();
-    // TALK on the agent screen: when the finger came down on it (a short touch keeps the mic on
-    // until the next one, a long one sends when you let go)
-    let mut touch_talk: Option<Instant> = None;
 
     loop {
         let now = Instant::now();
@@ -242,33 +239,20 @@ fn run(rot: u32, port: u16) -> R<()> {
                     ui.touch = t;
                     match (was, t) {
                         (None, Some((x, y))) => {
-                            let on_talk = perch_ui::agent::talk_zone(ui)
-                                .is_some_and(|z| x >= z[0] && x <= z[0] + z[2] && y >= z[1] && y <= z[1] + z[3]);
-                            if !on_talk {
+                            let inside = |z: [f32; 4]| x >= z[0] && x <= z[0] + z[2] && y >= z[1] && y <= z[1] + z[3];
+                            // TALK on the agent screen: a tap starts the mic, the next one sends;
+                            // CANCEL while it's on throws the recording away
+                            if perch_ui::agent::cancel_zone(ui).is_some_and(inside) && ptt.talk.is_some() {
+                                *dirty = true;
+                                run_act(talk::Act::Cancel, &mut ptt, ui, &hubs, &peers, &tx, now)
+                            } else if !perch_ui::agent::talk_zone(ui).is_some_and(inside) {
                                 Vec::new()
                             } else if ptt.talk.is_some() {
-                                touch_talk = None;
                                 run_act(talk::Act::Stop, &mut ptt, ui, &hubs, &peers, &tx, now)
                             } else {
-                                touch_talk = Some(now);
-                                run_act(talk::Act::Start { latch: false }, &mut ptt, ui, &hubs, &peers, &tx, now)
+                                run_act(talk::Act::Start { latch: true }, &mut ptt, ui, &hubs, &peers, &tx, now)
                             }
                         }
-                        (Some(_), None) => match touch_talk.take() {
-                            Some(at) if now.saturating_duration_since(at) < Duration::from_millis(450) => {
-                                // a tap: keep listening until TALK (or Back) is touched again
-                                if let Some(talk) = ptt.talk.as_mut() {
-                                    talk.latched = true;
-                                }
-                                if let Some(perch_ui::state::VoiceUi::Listening { latched, .. }) = ui.voice.as_mut() {
-                                    *latched = true;
-                                }
-                                *dirty = true;
-                                Vec::new()
-                            }
-                            Some(_) => run_act(talk::Act::Stop, &mut ptt, ui, &hubs, &peers, &tx, now),
-                            None => Vec::new(),
-                        },
                         _ => Vec::new(),
                     }
                 }
@@ -542,6 +526,28 @@ fn run_act(a: talk::Act, ptt: &mut talk::Ptt, ui: &mut Ui, hubs: &HashSet<u64>, 
                 }
                 ui.voice = Some(VoiceUi::Thinking { at: now });
             }
+            Vec::new()
+        }
+        talk::Act::Cancel => {
+            if let Some(t) = ptt.talk.take() {
+                let end = Audio {
+                    stream: t.stream.clone(),
+                    seq: t.seq + 1,
+                    rate: talk::RATE,
+                    end: true,
+                    mode: "cancel".into(),
+                    screen: t.screen.clone(),
+                    request: t.request.clone(),
+                    ..Default::default()
+                };
+                drop(t);
+                for h in hubs.iter() {
+                    peers.send(Some(*h), &Msg::Audio(end.clone()));
+                }
+                eprintln!("perchd: push-to-talk cancelled");
+            }
+            ui.voice = None;
+            ui.noting = false;
             Vec::new()
         }
     }

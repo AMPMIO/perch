@@ -47,13 +47,32 @@ fn on_screen(ui: &Ui) -> Option<&Widget> {
 }
 
 /// The TALK key, while the designed agent screen is up and nothing covers it: the device starts
-/// the mic when a finger comes down on it.
+/// the mic when a finger comes down on it (and stops it on the next tap).
 pub fn talk_zone(ui: &Ui) -> Option<[f32; 4]> {
+    key_zone(ui, "talk")
+}
+
+/// CANCEL while you're dictating: the device throws the recording away.
+pub fn cancel_zone(ui: &Ui) -> Option<[f32; 4]> {
+    listening(ui).then(|| key_zone(ui, "cancel")).flatten()
+}
+
+fn key_zone(ui: &Ui, name: &str) -> Option<[f32; 4]> {
     if !ui.requests.is_empty() || ui.radial.is_some() || ui.standby.is_some() || ui.game.is_some() {
         return None;
     }
     let w = on_screen(ui)?;
-    keys(&ui.theme, w).into_iter().find(|(n, _)| *n == "talk").map(|(_, z)| zone(z))
+    keys(&ui.theme, w, listening(ui)).into_iter().find(|(n, _)| *n == name).map(|(_, z)| zone(z))
+}
+
+/// Is the Car Thing's mic on for the agent (not for a quick note)?
+pub(crate) fn listening(ui: &Ui) -> bool {
+    matches!(ui.voice, Some(VoiceUi::Listening { .. })) && !ui.noting
+}
+
+/// In a voice call with the agent (Grok Bot's voice chat): the module says so in its controls.
+fn calling(w: &Widget) -> bool {
+    w.controls.iter().any(|c| c == "calling")
 }
 
 /// Whether the designed agent screen is showing (its own design shows listening, so the device's
@@ -73,14 +92,13 @@ const RADIO_KEYS: [(&str, [f32; 4]); 5] = [
 fn offers(w: &Widget, name: &str) -> bool {
     match name {
         "mute" => w.controls.iter().any(|c| c == "mute"),
-        "prev" | "next" => w.items.len() > 1,
         _ => true,
     }
 }
 
-/// Tap zones, at least a fingertip each.
-pub(crate) fn zones(t: &Theme, w: &Widget) -> Vec<(&'static str, [f32; 4])> {
-    keys(t, w).into_iter().map(|(n, z)| (n, zone(z))).collect()
+/// Tap zones, at least a fingertip each. `listening`: the Car Thing's mic is on for the agent.
+pub(crate) fn zones(t: &Theme, w: &Widget, listening: bool) -> Vec<(&'static str, [f32; 4])> {
+    keys(t, w, listening).into_iter().map(|(n, z)| (n, zone(z))).collect()
 }
 
 /// What the bot is doing, as the screen shows it: the device knows first when you're talking.
@@ -118,9 +136,10 @@ fn visible(n: usize, sel: usize) -> (usize, usize) {
 }
 
 fn station_deg(k: usize, shown: usize) -> f32 {
-    // fewer than five sit round the middle of the arc
+    // fewer than five sit round the middle of the arc; the list runs up the arc, so turning the
+    // knob clockwise (the next agent) moves the needle clockwise too
     let mid = SPAN.0 + SPAN.1 * (STATIONS - 1) as f32 / 2.0;
-    mid + (k as f32 - (shown - 1) as f32 / 2.0) * SPAN.1
+    mid - (k as f32 - (shown - 1) as f32 / 2.0) * SPAN.1
 }
 
 fn channel(ui: &Ui, sid: &str) -> usize {
@@ -228,10 +247,13 @@ fn radio(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, pm: &mut Pixmap, now: In
     // TALK, the one key that follows your voice
     let [x, y, bw, bh] = RADIO_KEYS[0].1;
     rect(pm, x, y, bw, bh, t.accent, 255);
-    let label = match &ui.voice {
-        Some(VoiceUi::Listening { latched: true, .. }) => "TAP TO SEND",
-        Some(VoiceUi::Listening { .. }) => "LET GO TO SEND",
-        _ => "HOLD TO TALK",
+    let label = if calling(w) {
+        if w.controls.iter().any(|c| c == "mic-muted") { "MIC OFF" } else { "MIC ON" }
+    } else {
+        match &ui.voice {
+            Some(VoiceUi::Listening { .. }) => "TAP TO SEND",
+            _ => "TAP TO TALK",
+        }
     };
     tx_center(f, pm, SANS, 28.0, 0.0, label, x + bw / 2.0, 410.0, t.bg);
 }
@@ -298,7 +320,7 @@ fn subtitles(f: &mut Fonts, ui: &Ui, w: &Widget, st: &str, name: &str, blink: bo
             "error" => format!("{name} isn't answering. Press the knob to try again."),
             "starting" => format!("Tuning in to {name}…"),
             _ if !w.sub.is_empty() => w.sub.clone(),
-            _ => "Hold TALK or Back and speak. Turn the knob for another agent.".to_string(),
+            _ => "Tap TALK or hold Back to speak. Turn the knob for another agent.".to_string(),
         };
         let mut v = wrap(f, SANS, 30.0, 0.0, &s, maxw);
         v.truncate(2);
@@ -364,7 +386,7 @@ fn radio_still(f: &mut Fonts, ui: &Ui, w: &Widget, pm: &mut Pixmap, ch: usize, s
             tick(pm, deg, true);
             if k + 1 < shown {
                 for j in 1..6 {
-                    tick(pm, deg + SPAN.1 * j as f32 / 6.0, false);
+                    tick(pm, deg - SPAN.1 * j as f32 / 6.0, false);
                 }
             }
             let i = first + k;
@@ -382,21 +404,21 @@ fn radio_still(f: &mut Fonts, ui: &Ui, w: &Widget, pm: &mut Pixmap, ch: usize, s
     // the band and its keys
     frame(pm, [18.0, 312.0, 764.0, 156.0], 2.0, t.faint);
     let muted = w.controls.iter().any(|c| c == "muted");
-    for (name, z) in RADIO_KEYS.iter().skip(1) {
-        if !offers(w, name) {
-            continue;
-        }
-        let live = match *name {
+    for (name, z) in keys(t, w, listening(ui)).into_iter().skip(1) {
+        let live = match name {
             "stop" => busy(st),
             _ => true,
         };
-        let on = *name == "mute" && muted;
+        let on = name == "mute" && muted;
         let c = if on { t.accent } else if live { t.dim } else { t.faint };
-        frame(pm, *z, 2.0, if on { t.accent } else { t.faint });
-        let label = match *name {
-            "new" => "NEW CALL",
+        frame(pm, z, 2.0, if on { t.accent } else { t.faint });
+        let label = match name {
+            "new" => "NEW",
             "stop" => "STOP",
             "log" => "LOG",
+            "cancel" if calling(w) => "END CALL",
+            "cancel" => "CANCEL",
+            "call" => "CALL",
             _ if muted => "MUTED",
             _ => "MUTE",
         };
@@ -407,16 +429,36 @@ fn radio_still(f: &mut Fonts, ui: &Ui, w: &Widget, pm: &mut Pixmap, ch: usize, s
 // ---------------------------------------------------------------- the other themes
 
 /// Now Playing's key slots, as the agent screen uses them: the same places in each theme, so
-/// the big middle key (play there) is TALK here.
-fn agent_key(np: &str) -> &'static str {
-    match np {
+/// the big middle key (play there) is TALK here. The knob picks the agent, so the arrows' places
+/// hold CANCEL (while you dictate, or to end a call) and CALL (agents you can call); in a call
+/// the middle key mutes your mic.
+fn agent_key(np: &str, w: &Widget, listening: bool) -> Option<&'static str> {
+    let call = calling(w);
+    let can_call = w.controls.iter().any(|c| c == "call");
+    Some(match np {
         "library" => "log",
         "shuffle" => "new",
-        "prev" => "prev",
+        "prev" if listening || call => "cancel",
+        "prev" => return None,
+        "toggle" if call => "call",
         "toggle" => "talk",
-        "next" => "next",
+        "next" if can_call && !call && !listening => "call",
+        "next" => return None,
         "repeat" => "stop",
         _ => "mute",
+    })
+}
+
+/// Phosphor's band: TALK (or your mic, in a call), then NEW (CANCEL while you dictate, END CALL
+/// in a call), STOP (CALL when there's nothing to stop and the agent takes calls), LOG, MUTE.
+fn radio_key(i: usize, w: &Widget, listening: bool) -> &'static str {
+    let call = calling(w);
+    let can_call = w.controls.iter().any(|c| c == "call");
+    match RADIO_KEYS[i].0 {
+        "talk" if call => "call",
+        "new" if listening || call => "cancel",
+        "stop" if can_call && !call && !busy(&w.state) => "call",
+        n => n,
     }
 }
 
@@ -431,19 +473,22 @@ fn np_keys(t: &Theme) -> &'static [(&'static str, [f32; 4])] {
 }
 
 /// The theme's keys for the agent screen, by name, where they're drawn.
-fn keys(t: &Theme, w: &Widget) -> Vec<(&'static str, [f32; 4])> {
+fn keys(t: &Theme, w: &Widget, listening: bool) -> Vec<(&'static str, [f32; 4])> {
     if t.layout == "radio" {
-        return RADIO_KEYS.iter().filter(|(n, _)| offers(w, n)).copied().collect();
+        return (0..RADIO_KEYS.len()).map(|i| (radio_key(i, w, listening), RADIO_KEYS[i].1)).filter(|(n, _)| offers(w, n)).collect();
     }
-    np_keys(t).iter().map(|(n, z)| (agent_key(n), *z)).filter(|(n, _)| offers(w, n)).collect()
+    np_keys(t).iter().filter_map(|(n, z)| agent_key(n, w, listening).map(|k| (k, *z))).filter(|(n, _)| offers(w, n)).collect()
 }
 
 fn icon_of(name: &str, w: &Widget) -> &'static str {
     match name {
         "log" => "scroll-text",
         "new" => "message-square-plus",
-        "prev" => "chevron-left",
-        "next" => "chevron-right",
+        "cancel" if calling(w) => "phone-off",
+        "cancel" => "circle-x",
+        "call" if calling(w) && w.controls.iter().any(|c| c == "mic-muted") => "mic-off",
+        "call" if calling(w) => "mic",
+        "call" => "phone",
         "talk" => "mic",
         "stop" => "square",
         _ if w.controls.iter().any(|c| c == "muted") => "volume-x",
@@ -455,8 +500,11 @@ fn caption_of(name: &str, w: &Widget, latched: bool) -> &'static str {
     match name {
         "log" => "Log",
         "new" => "New",
-        "prev" => "Previous",
-        "next" => "Next",
+        "cancel" if calling(w) => "End",
+        "cancel" => "Cancel",
+        "call" if calling(w) && w.controls.iter().any(|c| c == "mic-muted") => "Unmute",
+        "call" if calling(w) => "Mute",
+        "call" => "Call",
         "talk" if latched => "Send",
         "talk" => "Talk",
         "stop" => "Stop",
@@ -511,7 +559,7 @@ fn agent(ui: &Ui, sid: &str, w: &Widget, now: Instant) -> Agent {
     } else if st == "error" {
         ("It isn’t answering. Press the knob to try again.".to_string(), true)
     } else {
-        ("Hold Talk, or Back, and speak.".to_string(), true)
+        ("Tap Talk, or hold Back, and speak.".to_string(), true)
     };
     let sel = w.sel.unwrap_or(0) as usize;
     Agent {
@@ -579,12 +627,12 @@ fn talk_pulse(pm: &mut Pixmap, ui: &Ui, ks: &[(&str, [f32; 4])], a: &Agent, r: f
 fn layouts(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, pm: &mut Pixmap, now: Instant) {
     let t = &ui.theme;
     let a = agent(ui, sid, w, now);
-    let ks = keys(t, w);
+    let ks = keys(t, w, listening(ui));
     let key = {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
         ("agent-np", t.name.as_str(), t.layout.as_str(), t.bg, t.surface, t.raised, t.text, t.accent).hash(&mut h);
-        (&w.label, &w.controls, w.sel, a.st == "error", a.latched, a.tone).hash(&mut h);
+        (&w.label, &w.controls, w.sel, a.st == "error", a.latched, a.st == "listening", a.tone).hash(&mut h);
         for it in &w.items {
             (&it.label, &it.sub).hash(&mut h);
         }
@@ -637,9 +685,10 @@ fn object_still(f: &mut Fonts, ui: &Ui, w: &Widget, a: &Agent, ks: &[(&str, [f32
         if let Some(p) = arc_path(kx, ky, rm, -132.0, -104.0) {
             stroke(pm, &p, t.raised, 255, 8.0, false);
         }
-        let deg = |i: usize| 132.0 + 104.0 * (i as f32 + 0.5) / a.n as f32;
-        let sw = deg(a.sel) - 132.0;
-        if let Some(p) = arc_path(kx, ky, rm, -132.0, -sw) {
+        // the roster runs up the ring, so the knob turned clockwise moves the thumb clockwise
+        let deg = |i: usize| 236.0 - 104.0 * (i as f32 + 0.5) / a.n as f32;
+        let sw = 236.0 - deg(a.sel);
+        if let Some(p) = arc_path(kx, ky, rm, -236.0, sw) {
             stroke(pm, &p, t.accent, 255, 8.0, false);
         }
         let at = |d: f32| {
@@ -681,7 +730,7 @@ fn object_still(f: &mut Fonts, ui: &Ui, w: &Widget, a: &Agent, ks: &[(&str, [f32
             _ => 24.0,
         };
         let muted = *name == "mute" && w.controls.iter().any(|c| c == "muted");
-        let c = if main { ink } else if muted { t.accent } else { t.text };
+        let c = if main { ink } else if muted { t.accent } else if *name == "cancel" && calling(w) { t.err } else { t.text };
         icons::centered(pm, icon_of(name, w), bx + r, by + r, size, c, 255);
     }
 }
@@ -750,7 +799,7 @@ fn sleeve_still(f: &mut Fonts, ui: &Ui, w: &Widget, a: &Agent, ks: &[(&str, [f32
         let top = z[1] + (z[3] - size - 19.0) / 2.0;
         let cx = z[0] + z[2] / 2.0;
         let muted = *name == "mute" && w.controls.iter().any(|c| c == "muted");
-        let c = if main { ink } else if muted { t.accent } else { t.text };
+        let c = if main { ink } else if muted { t.accent } else if *name == "cancel" && calling(w) { t.err } else { t.text };
         icons::draw(pm, icon_of(name, w), cx - size / 2.0, top, size, c, 255);
         let cap = match *name {
             "prev" => "PREV".to_string(),
@@ -834,7 +883,7 @@ fn tiles_still(f: &mut Fonts, ui: &Ui, w: &Widget, a: &Agent, ks: &[(&str, [f32;
             fx::shadow(pm, bx, by, bw, bh, 22.0, 0.0, 4.0, 14.0, 0.0, tile_sh);
             fill_rrect(pm, bx, by, bw, bh, 22.0, if muted { mix(t.bg, t.accent, tint) } else { t.surface }, 255);
         }
-        let c = if main { ink } else if muted { t.accent } else { t.text };
+        let c = if main { ink } else if muted { t.accent } else if *name == "cancel" && calling(w) { t.err } else { t.text };
         let cx = bx + bw / 2.0;
         if matches!(*name, "log" | "new" | "stop" | "mute") {
             icons::draw(pm, icon_of(name, w), cx - 14.0, by + 29.0, 28.0, c, 255);
@@ -898,13 +947,10 @@ fn swiss_still(f: &mut Fonts, ui: &Ui, w: &Widget, a: &Agent, ks: &[(&str, [f32;
             continue;
         }
         frame(pm, *z, 2.0, t.line);
-        let label = if matches!(*name, "prev" | "next") { "" } else { caption_of(name, w, a.latched) };
-        if label.is_empty() {
-            icons::centered(pm, icon_of(name, w), cx, cy, 28.0, t.text, 255);
-        } else {
-            icons::draw(pm, icon_of(name, w), cx - 14.0, z[1] + 19.5, 28.0, t.text, 255);
-            tx_center(f, pm, STRONG, 14.0, 0.0, label, cx, z[1] + 55.5, t.text);
-        }
+        let label = caption_of(name, w, a.latched);
+        let kc = if *name == "cancel" && calling(w) { t.err } else { t.text };
+        icons::draw(pm, icon_of(name, w), cx - 14.0, z[1] + 19.5, 28.0, kc, 255);
+        tx_center(f, pm, STRONG, 14.0, 0.0, label, cx, z[1] + 55.5, kc);
         if *name == "mute" && w.controls.iter().any(|c| c == "muted") {
             rect(pm, z[0] + z[2] - 16.0, z[1] + 6.0, 10.0, 10.0, t.accent, 255);
         }
@@ -946,8 +992,8 @@ mod tests {
         assert_eq!(visible(8, 4), (2, 5));
         assert_eq!(visible(8, 7), (3, 5));
         // five stations span the designed arc
-        assert!((station_deg(0, 5) - 146.7).abs() < 0.01);
-        assert!((station_deg(4, 5) - 224.7).abs() < 0.01);
+        assert!((station_deg(0, 5) - 224.7).abs() < 0.01);
+        assert!((station_deg(4, 5) - 146.7).abs() < 0.01);
         // one sits in the middle
         assert!((station_deg(0, 1) - 185.7).abs() < 0.01);
     }
@@ -959,24 +1005,42 @@ mod tests {
         w.controls = vec!["mute".into()];
         for layout in ["object", "sleeve", "tiles", "swiss"] {
             let t = Theme { layout: layout.into(), ..Theme::default() };
-            let ks = keys(&t, &w);
-            assert_eq!(ks.len(), 7, "{layout}");
+            let ks = keys(&t, &w, false);
+            // the knob picks the agent: no arrows
+            assert_eq!(ks.len(), 5, "{layout}");
+            assert!(!ks.iter().any(|(n, _)| matches!(*n, "prev" | "next")), "{layout}");
             let play = np_keys(&t).iter().find(|(n, _)| *n == "toggle").unwrap().1;
             assert_eq!(ks.iter().find(|(n, _)| *n == "talk").unwrap().1, play, "{layout}");
         }
-        // one agent: no stepping through them
-        w.items.truncate(1);
-        let t = Theme { layout: "tiles".into(), ..Theme::default() };
-        assert!(!keys(&t, &w).iter().any(|(n, _)| matches!(*n, "prev" | "next")));
+    }
+
+    #[test]
+    fn cancel_while_dictating_and_call_keys_for_agents_that_take_calls() {
+        let t = Theme { layout: "object".into(), ..Theme::default() };
+        let mut w = Widget { kind: "bot".into(), ..Default::default() };
+        let names = |w: &Widget, l: bool| keys(&t, w, l).into_iter().map(|(n, _)| n).collect::<Vec<_>>();
+        assert!(!names(&w, false).contains(&"cancel"));
+        assert!(names(&w, true).contains(&"cancel"));
+        assert!(!names(&w, false).contains(&"call"));
+        w.controls = vec!["call".into()];
+        assert!(names(&w, false).contains(&"call"));
+        // in a call: the middle key is your mic, CANCEL ends it, no TALK
+        w.controls = vec!["call".into(), "calling".into()];
+        let n = names(&w, false);
+        assert!(n.contains(&"cancel") && n.contains(&"call") && !n.contains(&"talk"));
+        let radio = Theme { layout: "radio".into(), ..Theme::default() };
+        let n: Vec<_> = keys(&radio, &w, false).into_iter().map(|(n, _)| n).collect();
+        assert_eq!(n[0], "call");
+        assert!(n.contains(&"cancel"));
     }
 
     #[test]
     fn the_keys_are_a_fingertip_and_clear_the_knob() {
         let radio = Theme { layout: "radio".into(), ..Theme::default() };
         let mut w = Widget { kind: "bot".into(), ..Default::default() };
-        assert_eq!(zones(&radio, &w).len(), 4);
+        assert_eq!(zones(&radio, &w, false).len(), 4);
         w.controls = vec!["mute".into()];
-        let z = zones(&radio, &w);
+        let z = zones(&radio, &w, false);
         assert_eq!(z.len(), 5);
         for (_, r) in z {
             assert!(r[2] >= 64.0 && r[3] >= 64.0);

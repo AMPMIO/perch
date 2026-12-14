@@ -602,7 +602,8 @@ pub struct Audio {
     /// The popup (request id) the user is answering, if one was open.
     #[serde(default, skip_serializing_if = "is_empty")]
     pub request: String,
-    /// "hold" (until Back is let go) or "latch" (double-press; until Back is pressed again).
+    /// "hold" (until Back is let go), "latch" (double-press; until Back is pressed again) or, on
+    /// the last chunk, "cancel" (throw it away: CANCEL on the agent screen).
     #[serde(default, skip_serializing_if = "is_empty")]
     pub mode: String,
 }
