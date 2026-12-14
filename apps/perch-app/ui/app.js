@@ -831,6 +831,35 @@ function popup(title, ...content) {
 
 const field = (label, el, note) => h('label', { class: 'field' }, h('span', { class: 'small muted' }, label), el, note && h('span', { class: 'small muted' }, note));
 
+// Turning on SSH on the other machine, step by step, for a Mac and for Linux.
+function sshWalkthrough() {
+  const cmd = (text) => h('div', { class: 'cmd' }, h('code', {}, text),
+    h('button', { class: 'mini', onclick: (e) => { navigator.clipboard.writeText(text); e.target.textContent = 'Copied'; setTimeout(() => (e.target.textContent = 'Copy'), 1500); } }, 'Copy'));
+  const step = (n, title, ...body) => h('li', { class: 'walk-step' }, h('span', { class: 'walk-n' }, String(n)), h('div', {}, h('b', {}, title), ...body));
+  const mac = h('ol', { class: 'walk' },
+    step(1, 'Open Sharing', h('p', {}, 'On that Mac: System Settings › General › Sharing.')),
+    step(2, 'Turn on Remote Login', h('p', {}, 'Then click ⓘ next to it and allow your user (or All users). Leave “Allow full disk access for remote users” off.')),
+    step(3, 'Note its address', h('p', {}, 'Remote Login shows it, like “ssh alex@studio.local”: studio.local is the address, alex the user. If both Macs are on Tailscale, its Tailscale name works from anywhere.')),
+    step(4, 'Back here', h('p', {}, 'Fill in Address and User below, then “Let this Mac in…” and “Check the connection”.')));
+  const linux = h('ol', { class: 'walk', style: { display: 'none' } },
+    step(1, 'Install the SSH server', h('p', {}, 'On that machine (Ubuntu, Debian, Raspberry Pi OS):'), cmd('sudo apt install -y openssh-server'),
+      h('p', { class: 'small muted' }, 'Fedora: ', h('code', {}, 'sudo dnf install -y openssh-server'))),
+    step(2, 'Start it, and at every boot', cmd('sudo systemctl enable --now ssh'), h('p', { class: 'small muted' }, 'Fedora: ', h('code', {}, 'sudo systemctl enable --now sshd'))),
+    step(3, 'Note its address and your user', cmd('hostname -I; whoami'), h('p', {}, 'The first address is its IP on your network. Its name with .local, or its Tailscale name, works too.')),
+    step(4, 'Back here', h('p', {}, 'Fill in Address and User below, then “Let this Mac in…” and “Check the connection”.')));
+  const tabs = [['Mac', mac], ['Linux', linux]];
+  const bar = h('div', { class: 'tabs' }, tabs.map(([name, el], i) => {
+    const b = h('button', { class: 'tab' + (i === 0 ? ' on' : ''), onclick: () => {
+      tabs.forEach(([, x]) => (x.style.display = 'none')); el.style.display = '';
+      bar.querySelectorAll('.tab').forEach((t) => t.classList.remove('on')); b.classList.add('on');
+    } }, name);
+    return b;
+  }));
+  return h('details', { class: 'walkthrough' }, h('summary', {}, 'How to turn on SSH on that machine'),
+    bar, mac, linux,
+    h('p', { class: 'small muted' }, 'Windows: run the agent in WSL (Ubuntu) and follow the Linux steps there.'));
+}
+
 // Add an agent on another machine: pick it from your ssh machines, or add a new one.
 function addMachine(hosts, done) {
   const NEW = '__new';
@@ -842,7 +871,8 @@ function addMachine(hosts, done) {
   const port = h('input', { type: 'text', placeholder: '22', style: { width: '80px' } });
   const alias = h('input', { type: 'text', placeholder: 'e.g. atlas' });
   const fresh = h('div', { class: 'setup' }, h('b', {}, 'A new machine'),
-    h('p', {}, 'Perch adds it to your ssh settings (~/.ssh/config, backed up first) so ssh knows it by name. Then “Let this Mac in” opens Terminal to copy this Mac’s key to it: it asks for that machine’s password once, and from then on Perch gets in without one. The machine needs ssh on (on a Mac: Remote Login).'),
+    h('p', {}, 'Perch adds it to your ssh settings (~/.ssh/config, backed up first). “Let this Mac in…” then copies this Mac’s key to it in Terminal: it asks for that machine’s password once, and from then on Perch gets in without one. The machine needs SSH on first:'),
+    sshWalkthrough(),
     h('div', { class: 'fields' }, field('Address', address), field('User', user), field('Port', port), field('Short name', alias)));
   const status = h('p', { class: 'small muted' });
   let saved = '';
@@ -1628,7 +1658,7 @@ pages.standby = async () => {
       list.append(h('div', { class: 'face' + (on ? '' : ' off') }, img,
         h('div', { class: 'spread' }, h('b', {}, meta[1]), sw(on, (v) => save(v ? faces.concat([id]) : faces.filter((x) => x !== id).length ? faces.filter((x) => x !== id) : faces))),
         h('div', { class: 'small muted' }, meta[2]),
-        on && h('div', { class: 'row', style: { marginTop: '6px' } },
+        on && h('div', { class: 'face-order' },
           h('button', { disabled: faces.indexOf(id) === 0, onclick: () => { const f = faces.slice(); const k = f.indexOf(id); [f[k - 1], f[k]] = [f[k], f[k - 1]]; save(f); } }, '← Earlier'),
           h('button', { disabled: faces.indexOf(id) === faces.length - 1, onclick: () => { const f = faces.slice(); const k = f.indexOf(id); [f[k + 1], f[k]] = [f[k], f[k + 1]]; save(f); } }, 'Later →'))));
     });

@@ -118,17 +118,17 @@ func list() {
     out(botButtons(win).map { ["name": $0.name, "pinned": $0.pinned] as [String: Any] })
 }
 
-func send(_ bot: String, _ text: String) {
-    let win = window(appElement())
+/// Bring Grok Bot forward (handing focus back afterwards) and open `bot` in it.
+func openBot(_ win: AXUIElement, _ bot: String) -> () -> Void {
     let front = NSWorkspace.shared.frontmostApplication
     let grok = NSRunningApplication.runningApplications(withBundleIdentifier: BUNDLE).first
     grok?.activate()
     Thread.sleep(forTimeInterval: 0.5)
-    func giveBack() {
+    let giveBack = {
         if let f = front, f.bundleIdentifier != BUNDLE { f.activate() }
     }
     if heading(win) != bot {
-        guard let b = botButtons(win).first(where: { $0.name == bot }) else { fail("No Bot called \(bot) in Grok Bot") }
+        guard let b = botButtons(win).first(where: { $0.name == bot }) else { giveBack(); fail("No Bot called \(bot) in Grok Bot") }
         _ = press(b.el)
         var ok = false
         for _ in 0..<40 where !ok {
@@ -138,6 +138,49 @@ func send(_ bot: String, _ text: String) {
         if !ok { giveBack(); fail("Couldn't open \(bot) in Grok Bot") }
         Thread.sleep(forTimeInterval: 0.6)
     }
+    return giveBack
+}
+
+/// The button that ends a voice chat, while one is on.
+func hangUpButton(_ win: AXUIElement) -> AXUIElement? {
+    let words = ["end voice", "stop voice", "leave voice", "end call", "hang up", "end chat", "leave call"]
+    return firstMatch(win, { el in
+        let l = label(el).lowercased()
+        return role(el) == "AXButton" && words.contains(where: { l.hasPrefix($0) })
+    })
+}
+
+/// Start a voice chat with `bot`: Grok Bot's own Start voice chat button, so you talk to the Bot
+/// through the Mac's microphone and speakers.
+func call(_ bot: String) {
+    let win = window(appElement())
+    let giveBack = openBot(win, bot)
+    guard let btn = firstMatch(win, { role($0) == "AXButton" && label($0).lowercased() == "start voice chat" }) else {
+        giveBack(); fail("Grok Bot has no Start voice chat button for \(bot)")
+    }
+    if !press(btn) { giveBack(); fail("Grok Bot didn't start the voice chat") }
+    Thread.sleep(forTimeInterval: 1.5)
+    giveBack()
+    out(["calling": true, "end": hangUpButton(win).map(label) ?? ""])
+}
+
+func hangUp() {
+    let win = window(appElement())
+    guard let btn = hangUpButton(win) else { fail("No voice chat to end in Grok Bot") }
+    _ = press(btn)
+    out(["ended": true])
+}
+
+/// Is a voice chat on, and with whom?
+func callState() {
+    let win = window(appElement())
+    let b = hangUpButton(win)
+    out(["calling": b != nil, "bot": heading(win), "end": b.map(label) ?? ""])
+}
+
+func send(_ bot: String, _ text: String) {
+    let win = window(appElement())
+    let giveBack = openBot(win, bot)
     let before = transcript(win).count
     guard let prompt = firstMatch(win, { role($0) == "AXTextArea" && label($0) == "Prompt" }) else { giveBack(); fail("Grok Bot's Prompt box isn't there") }
     AXUIElementSetAttributeValue(prompt, kAXFocusedAttribute as CFString, kCFBooleanTrue)
@@ -194,7 +237,10 @@ switch args.count > 1 ? args[1] : "" {
 case "list": list()
 case "peek": peek()
 case "send" where args.count > 3: send(args[2], args[3])
+case "call" where args.count > 2: call(args[2])
+case "hangup": hangUp()
+case "callstate": callState()
 default:
-    print("usage: perch-grokbot list | send <bot> <text>")
+    print("usage: perch-grokbot list | send <bot> <text> | call <bot> | hangup | callstate")
     exit(2)
 }

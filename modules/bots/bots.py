@@ -750,6 +750,21 @@ class GrokApp(Backend):
     def stop(self):
         self.cancel()
 
+    def voice(self, on):
+        """Start or end a voice chat with this Bot in Grok Bot (its own button): you talk to it
+        through the Mac's microphone and speakers. Returns what to show, or raises."""
+        args = ["call", self.bot["grok_name"]] if on else ["hangup"]
+        r = subprocess.run([grok_helper()] + args, capture_output=True, text=True, timeout=30)
+        for line in r.stdout.splitlines():
+            try:
+                msg = json.loads(line)
+            except ValueError:
+                continue
+            if msg.get("error"):
+                raise RuntimeError(msg["error"])
+        if r.returncode:
+            raise RuntimeError((r.stderr or "Grok Bot didn't answer").strip().splitlines()[-1])
+
 
 class GrokSlack(Backend):
     """A Bot (Grok Bot, or any app that answers in Slack): your message is posted where it is,
@@ -908,6 +923,9 @@ def load_bots():
     return bots
 
 
+VOICE = object()  # the log menu's voice chat row
+
+
 class Bot:
     def __init__(self, cfg, app):
         self.cfg, self.app = cfg, app
@@ -924,6 +942,8 @@ class Bot:
         self.speaker = None
         # MUTE on the agent screen: don't read answers aloud for now (the bot's `speak` stays set)
         self.muted = False
+        # a voice chat in the bot's own app (Grok Bot), through the Mac's mic and speakers
+        self.calling = False
         saved = app.saved.get(cfg["name"], {})
         self.history = [tuple(h) for h in saved.get("history", [])][-40:]
         if self.history and self.history[-1][0] != "you":
@@ -1063,6 +1083,24 @@ class Bot:
             self.state = "idle"
         self.app.dirty()
 
+    def can_call(self):
+        return self.cfg.get("transport") == "grokbot"
+
+    def voice_chat(self, on):
+        """Start or end a voice chat in the bot's own app (Grok Bot has one)."""
+        def run():
+            try:
+                if not self.backend:
+                    self.backend = TRANSPORTS[self.cfg["transport"]](self.cfg, self.event, self.app.ask_on_device, {})
+                self.backend.voice(on)
+                self.calling = on
+                self.detail = "Voice chat on the Mac: talk to it there" if on else ""
+            except Exception as e:  # noqa: BLE001
+                self.calling = False
+                self.app.flash(str(e)[:120])
+            self.app.dirty()
+        threading.Thread(target=run, daemon=True).start()
+
     def new_conversation(self):
         self.stop_talking()
         self.said = self.reply = self.detail = ""
@@ -1146,7 +1184,7 @@ class App:
         if not b:
             return w.text("bot", "Bots", "No bots found. Install Hermes, Claude Code or Grok, or list yours in ~/.config/perch/bots.toml.")
         state = "listening" if (self.listening and not b.busy and b.state in ("idle", "error")) else b.state
-        sub = b.detail if state == "thinking" and b.detail else (f"You: {b.said}" if b.said else "")
+        sub = b.detail if (state == "thinking" or b.calling) and b.detail else (f"You: {b.said}" if b.said else "")
         reply = plain(b.reply)
         roster = [{"label": x.cfg["name"], "sub": x.cfg["about"] + (f" · {x.model}" if x.model else ""), "tone": x.cfg["color"]}
                   for x in self.bots]
@@ -1184,6 +1222,10 @@ class App:
         b = self.cur()
         items = [{"label": "New conversation", "sub": f"Start fresh with {b.cfg['name']}", "tone": "accent"}]
         self.log_items = [None]
+        if b.can_call():
+            items.append({"label": "End the voice chat" if b.calling else "Voice chat",
+                          "sub": "In Grok Bot, through the Mac's microphone and speakers", "tone": "accent"})
+            self.log_items.append(VOICE)
         for who, text, at in reversed(b.history[-30:]):
             items.append({"label": text.replace("\n", " ")[:90], "sub": ("You" if who == "you" else b.cfg["name"])
                           + time.strftime("  ·  %H:%M", time.localtime(at))})
@@ -1237,6 +1279,9 @@ class App:
             i = ev.get("value", 0)
             if i == 0:
                 b.new_conversation()
+                self.p.show("main")
+            elif 0 < i < len(self.log_items) and self.log_items[i] is VOICE:
+                b.voice_chat(not b.calling)
                 self.p.show("main")
             elif 0 < i < len(self.log_items):
                 self.open_message(self.log_items[i])

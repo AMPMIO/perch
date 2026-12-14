@@ -19,6 +19,11 @@ commits that shipped them.
 - **Agents page: add a machine that ssh doesn't know yet.** *Add a machine…* opens a pop-up:
   pick a machine, or give a new one's address, user and port (added to `~/.ssh/config`, backed
   up first); *Let this Mac in…* copies this Mac's key to it in Terminal.
+- **Voice chat with a Grok Bot.** In a Grok Bot's conversation list on the Car Thing (press
+  the knob), *Voice chat* starts the Grok Bot app's own voice chat with that Bot, through the
+  Mac's microphone and speakers.
+- **How to turn on SSH**, step by step, in *Add a machine…* (a Mac's Remote Login, or
+  openssh-server on Linux, with commands to copy).
 - **Nocturnal**, a seventh theme for late nights: near-black, dim warm type, one low red, and the
   cover turned down.
 - **Follow the Mac**: Daylight and Nightfall switch with macOS light and dark mode (Appearance
@@ -54,6 +59,8 @@ commits that shipped them.
   whatever the theme's family.
 
 ### Fixed
+- Standby page: every face card is the same height, with its Earlier / Later buttons on one row at
+  the foot of the card.
 - Agents page: the Claude rows' *connected* pills and Connect / Disconnect buttons line up, as do the
   Check / Remove buttons of your other machines; Grok Bot's Bots are picked from a dropdown.
 - Phosphor draws faster on the Car Thing: the CRT glass redoes only the patches of the screen that

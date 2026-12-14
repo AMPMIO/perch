@@ -112,13 +112,16 @@ Perch for Mac's Agents page sets most of this up for you:
 * **On other machines**: *Add a machine…* puts a Hermes or Claude Code that lives on another
   computer of yours (a VPS, a homelab) on the Bots screen, reached over ssh. Pick the machine
   from the ones ssh already knows (your `~/.ssh/config` and your Tailscale machines), or choose
-  *A new machine…* and give its address, your user there and the port: Perch adds it to
+  *A new machine…* and give its address, your user there and the port (*How to turn on SSH on
+  that machine* walks you through it on a Mac or on Linux): Perch adds it to
   `~/.ssh/config` (backed up first) under a short name. *Let this Mac in…* then opens Terminal
   to copy this Mac's key to it (`ssh-copy-id`; it asks for that machine's password once, and
   makes a key first if this Mac has none). *Check the connection* says whether ssh gets in and
   the agent is there.
 * **Grok Bot**: pick which of your Bots get a face from the dropdown; Perch talks to them
-  through the Grok Bot app's window.
+  through the Grok Bot app's window. Press the knob on one for its conversation list:
+  *Voice chat* presses the app's own Start voice chat button, so you talk to the Bot through
+  the Mac's microphone and speakers (*End the voice chat* in the same place ends it).
 * **Through Slack**: any bot that's a member of your Slack and answers when mentioned (a Grok
   Bot, a Hermes or Claude Slack app, your own). Perch posts your message where it is and reads
   its reply. One Slack user token (`chat:write` and the `history` scopes) serves them all.
