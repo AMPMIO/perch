@@ -41,6 +41,10 @@ pub struct Settings {
     pub theme: String,
     pub sysmon: bool,
     pub voice: bool,
+    /// `[appearance]`: Daylight and Nightfall follow the Mac's light and dark appearance.
+    pub follow_mac: bool,
+    /// `[appearance]`: the warm filter comes on with the Mac's dark mode.
+    pub warm_with_dark: bool,
 }
 
 pub fn settings() -> Settings {
@@ -59,7 +63,22 @@ pub fn settings() -> Settings {
         },
         sysmon: doc.get("sysmon").and_then(|t| t.get("enabled")).and_then(Item::as_bool).unwrap_or(true),
         voice: doc.get("voice").and_then(|t| t.get("enabled")).and_then(Item::as_bool).unwrap_or(true),
+        follow_mac: doc.get("appearance").and_then(|t| t.get("follow_mac")).and_then(Item::as_bool).unwrap_or(false),
+        warm_with_dark: doc.get("appearance").and_then(|t| t.get("warm_with_dark")).and_then(Item::as_bool).unwrap_or(false),
     }
+}
+
+/// `[appearance]` switches; `None` leaves one as it is.
+pub fn set_appearance(follow_mac: Option<bool>, warm_with_dark: Option<bool>) -> Result<(), String> {
+    let mut doc = read();
+    let t = table(&mut doc, "appearance");
+    if let Some(v) = follow_mac {
+        t["follow_mac"] = value(v);
+    }
+    if let Some(v) = warm_with_dark {
+        t["warm_with_dark"] = value(v);
+    }
+    write(&doc)
 }
 
 fn table<'a>(doc: &'a mut DocumentMut, key: &str) -> &'a mut Table {

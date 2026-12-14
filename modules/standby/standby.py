@@ -125,7 +125,7 @@ def photos():
             if os.system(f"sips -s format jpeg -Z 1600 {shlex.quote(f)} --out {shlex.quote(out)} >/dev/null 2>&1") != 0:
                 continue
             f = out
-        p.image(f"photo/{i}", path=f, max=960)
+        p.image(f"photo/{i}", path=f, cover=True)  # upright, covering the screen
         time.sleep(0.3)  # don't flood the device
     _sent = pick
 

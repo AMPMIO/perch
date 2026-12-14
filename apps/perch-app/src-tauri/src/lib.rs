@@ -426,6 +426,12 @@ fn set_theme(name: String) -> Result<(), String> {
     config::set_theme(&name)
 }
 
+/// Daylight/Nightfall following the Mac, and the warm filter coming on with dark mode.
+#[tauri::command]
+fn set_appearance(follow_mac: Option<bool>, warm_with_dark: Option<bool>) -> Result<(), String> {
+    config::set_appearance(follow_mac, warm_with_dark)
+}
+
 /// The easter egg: start (or end) Second Impact on the Car Thing.
 #[tauri::command]
 fn second_impact(on: bool) -> Result<String, String> {
@@ -827,6 +833,7 @@ pub fn run() {
             themes,
             set_theme,
             second_impact,
+            set_appearance,
             new_mix,
             tile_sources,
             connections,

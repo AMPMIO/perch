@@ -83,6 +83,8 @@ pub struct Prefs {
     pub standby_rotate_min: u32,
     pub standby_faces: Vec<String>,
     pub game_best: u32,
+    /// The warm filter over everything (see `fx::warm`).
+    pub warm: bool,
 }
 
 impl Default for Prefs {
@@ -104,6 +106,7 @@ impl Default for Prefs {
             standby_rotate_min: 0,
             standby_faces: crate::standby::FACES.iter().map(|f| f.to_string()).collect(),
             game_best: 0,
+            warm: false,
         }
     }
 }
@@ -154,6 +157,12 @@ impl Prefs {
                     }
                 }
             }
+            // the warm filter joins a menu that had every item before it, next to Brightness
+            let before_warm = ["brightness", "notifications", "quiet", "inbox", "dictate", "note", "nowplaying", "screenoff", "standby", "settings"];
+            if before_warm.iter().all(|i| ids.iter().any(|x| x == i)) && !ids.iter().any(|x| x == "warm") {
+                let at = ids.iter().position(|x| x == "brightness").map_or(ids.len(), |i| i + 1);
+                ids.insert(at, "warm".into());
+            }
             if !ids.is_empty() {
                 self.menu = ids;
             }
@@ -172,6 +181,9 @@ impl Prefs {
         }
         if let Some(v) = s.game_best {
             self.game_best = self.game_best.max(v);
+        }
+        if let Some(v) = s.warm {
+            self.warm = v;
         }
         if let Some(v) = &s.standby_faces {
             let f: Vec<String> = v.iter().filter(|x| crate::standby::FACES.contains(&x.as_str())).cloned().collect();
@@ -199,6 +211,7 @@ impl Prefs {
             standby_rotate_min: Some(self.standby_rotate_min),
             standby_faces: Some(self.standby_faces.clone()),
             game_best: Some(self.game_best),
+            warm: Some(self.warm),
         }
     }
 }

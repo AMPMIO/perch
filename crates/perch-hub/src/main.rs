@@ -5,6 +5,7 @@
 //! Links to perchd (via adb forward by default), runs modules, exposes a local API on
 //! 127.0.0.1:7780 for scripts and hooks, and includes a built-in system monitor.
 
+mod appearance;
 mod config;
 mod device;
 mod hub;

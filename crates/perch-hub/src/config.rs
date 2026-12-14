@@ -24,6 +24,22 @@ pub struct Config {
     pub notes: crate::notes::NotesCfg,
     pub skin: SkinCfg,
     pub notifications: NotificationsCfg,
+    /// `[appearance]`: what follows the Mac's light and dark appearance.
+    pub appearance: AppearanceCfg,
+    /// `[theme]` as written, before the built-in it names is filled in: resolved again when
+    /// the Mac's appearance changes.
+    #[serde(skip)]
+    pub user_theme: perch_proto::Theme,
+}
+
+/// `[appearance]` in hub.toml.
+#[derive(Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)]
+pub struct AppearanceCfg {
+    /// Daylight and Nightfall switch with the Mac's light and dark appearance.
+    pub follow_mac: bool,
+    /// The warm filter comes on when the Mac turns dark and goes off when it turns light.
+    pub warm_with_dark: bool,
 }
 
 /// `[notifications]`: switch notifications and agent questions off for the whole hub.
@@ -142,6 +158,8 @@ impl Default for Config {
             notes: crate::notes::NotesCfg::default(),
             skin: SkinCfg::default(),
             notifications: NotificationsCfg::default(),
+            appearance: AppearanceCfg::default(),
+            user_theme: perch_proto::Theme::default(),
         }
     }
 }
@@ -181,7 +199,8 @@ pub fn load(explicit: Option<&str>) -> Result<(Config, PathBuf), String> {
             let text = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;
             let mut cfg: Config = toml::from_str(&text).map_err(|e| format!("{}: {e}", p.display()))?;
             let base = p.parent().map(Path::to_path_buf).unwrap_or(cwd);
-            cfg.theme = resolve_theme(&cfg.theme, &base);
+            cfg.user_theme = cfg.theme.clone();
+            cfg.theme = theme_for(&cfg.user_theme, &cfg.appearance, crate::appearance::dark(), &base);
             eprintln!("perch-hub: config {}", p.display());
             Ok((cfg, base))
         }
@@ -189,7 +208,7 @@ pub fn load(explicit: Option<&str>) -> Result<(Config, PathBuf), String> {
         _ => {
             eprintln!("perch-hub: no config file, using defaults");
             let mut cfg = Config::default();
-            cfg.theme = resolve_theme(&cfg.theme, &cwd);
+            cfg.theme = theme_for(&cfg.user_theme, &cfg.appearance, crate::appearance::dark(), &cwd);
             Ok((cfg, cwd))
         }
     }
@@ -198,6 +217,17 @@ pub fn load(explicit: Option<&str>) -> Result<(Config, PathBuf), String> {
 /// The theme to send: `[theme] name` picks a built-in (or `themes/<name>.toml` next to
 /// hub.toml), and every other key in `[theme]` is applied on top. No name means "object", so
 /// the device always starts from a known look and nothing of an earlier theme lingers.
+/// The theme to send now: `[theme]`, with Daylight or Nightfall swapped for the other when
+/// `[appearance] follow_mac` is on and the Mac's appearance says so.
+pub fn theme_for(user: &perch_proto::Theme, ap: &AppearanceCfg, dark: bool, base: &Path) -> perch_proto::Theme {
+    let mut u = user.clone();
+    let name = perch_proto::themes::current_id(u.name.as_deref().unwrap_or("")).to_string();
+    if let Some(n) = crate::appearance::pick(&name, ap.follow_mac, dark) {
+        u.name = Some(n.into());
+    }
+    resolve_theme(&u, base)
+}
+
 pub fn resolve_theme(user: &perch_proto::Theme, base: &Path) -> perch_proto::Theme {
     perch_proto::themes::resolve(user, |name| {
         let p = base.join("themes").join(format!("{name}.toml"));

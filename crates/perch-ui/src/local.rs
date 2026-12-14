@@ -346,6 +346,7 @@ impl Ui {
         let items = vec![
             row("Brightness", bsub, bright, if self.editing { "accent" } else { "" }),
             row("Automatic brightness", "Uses the Car Thing's light sensor", on_off(p.auto_brightness), ""),
+            row("Warm filter", "Less blue and softer contrast, for late hours", on_off(p.warm), if p.warm { "accent" } else { "" }),
             row("Dim when idle", "Drops to 10% until you touch it", mins(p.dim_after_min), ""),
             row("Screen off when idle", "Any button or touch wakes it", mins(p.off_after_min), ""),
             row("Standby when idle", "Clocks, weather, photos · knob flips, anything else wakes", mins(p.standby_after_min), ""),
@@ -371,10 +372,11 @@ impl Ui {
                 }
             }
             1 => p.auto_brightness = !p.auto_brightness,
-            2 => p.dim_after_min = next_step(&DIM_STEPS, p.dim_after_min),
-            3 => p.off_after_min = next_step(&OFF_STEPS, p.off_after_min),
-            4 => p.standby_after_min = next_step(&[0, 2, 5, 10, 15, 30], p.standby_after_min),
-            5 => {
+            2 => p.warm = !p.warm,
+            3 => p.dim_after_min = next_step(&DIM_STEPS, p.dim_after_min),
+            4 => p.off_after_min = next_step(&OFF_STEPS, p.off_after_min),
+            5 => p.standby_after_min = next_step(&[0, 2, 5, 10, 15, 30], p.standby_after_min),
+            6 => {
                 // All -> Important only -> Do not disturb -> All
                 let next = match self.notify_level() {
                     0 => 1,
@@ -384,9 +386,9 @@ impl Ui {
                 self.set_notify_level(next, now);
                 return Vec::new();
             }
-            6 => p.center = !p.center,
-            7 => p.knob_reverse = !p.knob_reverse,
-            8 => {
+            7 => p.center = !p.center,
+            8 => p.knob_reverse = !p.knob_reverse,
+            9 => {
                 // seven presses on About, quickly
                 let (n, at) = self.about_taps;
                 let n = if now.saturating_duration_since(at).as_secs_f32() < 2.0 { n + 1 } else { 1 };
@@ -397,7 +399,7 @@ impl Ui {
                 }
                 return Vec::new();
             }
-            9 => {
+            10 => {
                 self.want_restart = true;
                 self.flash = Some(("Restarting".into(), false, now));
                 return Vec::new();

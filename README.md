@@ -46,13 +46,15 @@ there, without touching a file. Prefer a terminal? Everything works by hand too.
 
 ## Themes
 
-*Six looks, each with its own Now Playing.*
+*Seven looks, each with its own Now Playing.*
 
-![Now Playing in Object, Sleeve, Daylight, Nightfall, Phosphor and Swiss](docs/img/themes.png)
+![Now Playing in Object, Sleeve, Daylight, Nightfall, Nocturnal, Phosphor and Swiss](docs/img/themes.png)
 
-Object, Sleeve, Daylight, Nightfall, Phosphor and Swiss change the type, the panels, the motion
-and the whole player layout, on the Car Thing and in Perch for Mac together. Make your own from
-any of them. And there's one more that isn't in the list.
+Object, Sleeve, Daylight, Nightfall, Nocturnal, Phosphor and Swiss change the type, the panels,
+the motion and the whole player layout, on the Car Thing and in Perch for Mac together. Daylight
+and Nightfall can follow your Mac's light and dark mode, and a warm filter (in the quick menu)
+takes the blue out of any of them at night. Make your own from any of them. And there's one more
+that isn't in the list.
 
 **[Themes →](docs/themes.md)**
 

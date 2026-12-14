@@ -141,7 +141,15 @@ impl Renderer {
         self.deco.as_ref().map(|(_, p)| p)
     }
 
+    /// One frame, then the warm filter over all of it when it's on.
     pub fn render(&mut self, ui: &Ui, pm: &mut Pixmap, now: Instant) {
+        self.frame(ui, pm, now);
+        if ui.prefs.warm {
+            crate::fx::warm(pm);
+        }
+    }
+
+    fn frame(&mut self, ui: &Ui, pm: &mut Pixmap, now: Instant) {
         self.fonts.set_family(if ui.theme.mode == "overhaul" { "" } else { &ui.theme.font });
         match self.deco_layer(&ui.theme) {
             Some(layer) if layer.data().len() == pm.data().len() => pm.data_mut().copy_from_slice(layer.data()),

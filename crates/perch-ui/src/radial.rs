@@ -23,6 +23,7 @@ pub const QUIET: Duration = Duration::from_secs(3600);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Item {
     Brightness,
+    Warm,
     Notifications,
     Quiet,
     Inbox,
@@ -34,8 +35,9 @@ pub enum Item {
     Settings,
 }
 
-pub const ITEMS: [Item; 10] = [
+pub const ITEMS: [Item; 11] = [
     Item::Brightness,
+    Item::Warm,
     Item::Notifications,
     Item::Quiet,
     Item::Inbox,
@@ -52,6 +54,7 @@ impl Item {
     pub fn id(self) -> &'static str {
         match self {
             Item::Brightness => "brightness",
+            Item::Warm => "warm",
             Item::Notifications => "notifications",
             Item::Quiet => "quiet",
             Item::Inbox => "inbox",
@@ -71,6 +74,7 @@ impl Item {
     pub fn label(self) -> &'static str {
         match self {
             Item::Brightness => "Brightness",
+            Item::Warm => "Warm filter",
             Item::Notifications => "Notifications",
             Item::Quiet => "Quiet 1 h",
             Item::Inbox => "Inbox",
@@ -85,6 +89,7 @@ impl Item {
     fn icon(self) -> Icon {
         match self {
             Item::Brightness => Icon::Sun,
+            Item::Warm => Icon::Sunset,
             Item::Notifications => Icon::Bell,
             Item::Quiet => Icon::Timer,
             Item::Inbox => Icon::Inbox,
@@ -298,6 +303,8 @@ impl Ui {
         match item {
             Item::Brightness if self.prefs.auto_brightness => "Auto · press to adjust".into(),
             Item::Brightness => format!("{}% · press to adjust", self.prefs.brightness),
+            Item::Warm if self.prefs.warm => "on · press to turn it off".into(),
+            Item::Warm => "less blue, softer · for late hours".into(),
             Item::Notifications => LEVELS[self.notify_level()].into(),
             Item::Quiet => match self.dnd_until.and_then(|t| self.clock_hm(t)) {
                 Some(t) => format!("quiet until {t}"),
@@ -345,6 +352,13 @@ impl Ui {
         }
         self.close_radial();
         match item {
+            Item::Warm => {
+                let before = self.prefs.clone();
+                self.prefs.warm = !self.prefs.warm;
+                self.flash = Some((if self.prefs.warm { "Warm filter on" } else { "Warm filter off" }.into(), false, now));
+                self.prefs_changed(&before, now);
+                Vec::new()
+            }
             Item::Quiet => {
                 self.set_notify_level(2, now);
                 let until = self.dnd_until.and_then(|t| self.clock_hm(t)).map(|t| format!("Quiet until {t}")).unwrap_or_else(|| "Quiet for 1 h".into());
@@ -540,6 +554,7 @@ impl Ui {
 #[derive(Clone, Copy)]
 enum Icon {
     Sun,
+    Sunset,
     Bell,
     BellBang,
     Timer,
@@ -576,6 +591,19 @@ fn icon(pm: &mut Pixmap, kind: Icon, cx: f32, cy: f32, s: f32, c: Rgb, bg: Rgb) 
                 let a = (k as f32 * 45.0).to_radians();
                 line(pm, &[(12.0 + 7.0 * a.cos(), 12.0 + 7.0 * a.sin()), (12.0 + 9.5 * a.cos(), 12.0 + 9.5 * a.sin())]);
             }
+        }
+        Icon::Sunset => {
+            // a low sun on the horizon
+            line(pm, &[(3.0, 17.0), (21.0, 17.0)]);
+            let (ax, ay) = p(12.0, 17.0);
+            if let Some(path) = arc_path(ax, ay, 5.0 * s, 180.0, 180.0) {
+                stroke(pm, &path, c, 255, w, true);
+            }
+            for a in [205.0f32, 237.5, 270.0, 302.5, 335.0] {
+                let a = a.to_radians();
+                line(pm, &[(12.0 + 7.5 * a.cos(), 17.0 + 7.5 * a.sin()), (12.0 + 9.5 * a.cos(), 17.0 + 9.5 * a.sin())]);
+            }
+            line(pm, &[(8.0, 20.5), (16.0, 20.5)]);
         }
         Icon::Bell | Icon::BellBang => {
             let mut pts = vec![(5.0, 18.0), (6.0, 16.0), (6.0, 11.0)];
@@ -848,6 +876,17 @@ mod tests {
     }
 
     #[test]
+    fn the_warm_filter_joins_a_full_old_menu() {
+        let mut ui = Ui::new();
+        let old: Vec<String> = ["brightness", "notifications", "quiet", "inbox", "dictate", "note", "nowplaying", "screenoff", "standby", "settings"].map(String::from).to_vec();
+        ui.prefs.merge(&perch_proto::Settings { menu: Some(old), ..Default::default() });
+        assert_eq!(ui.prefs.menu[..3], ["brightness", "warm", "notifications"].map(String::from));
+        // a menu someone trimmed stays as they left it
+        ui.prefs.merge(&perch_proto::Settings { menu: Some(vec!["inbox".into(), "brightness".into()]), ..Default::default() });
+        assert_eq!(ui.prefs.menu, vec!["inbox".to_string(), "brightness".to_string()]);
+    }
+
+    #[test]
     fn menu_levels_and_brightness() {
         let now = Instant::now();
         let mut ui = Ui::new();
@@ -855,7 +894,16 @@ mod tests {
         ui.open_radial(now);
         assert_eq!(ui.radial.as_ref().unwrap().sel, 0);
 
+        // the warm filter flips at once
+        ui.key(Key::Knob(1), now);
+        ui.key(Key::Press, now);
+        assert!(ui.radial.is_none() && ui.prefs.warm);
+        ui.open_radial(now);
+        ui.key(Key::Press, now);
+        assert!(!ui.prefs.warm);
+
         // notifications: second ring, pick "Important only"
+        ui.open_radial(now);
         ui.key(Key::Knob(1), now);
         ui.key(Key::Press, now);
         assert_eq!(ui.radial.as_ref().unwrap().level, Level::Notify);
@@ -868,6 +916,7 @@ mod tests {
         ui.prefs.brightness = 50;
         ui.open_radial(now);
         ui.key(Key::Knob(-1), now); // the menu remembers Notifications; step back to Brightness
+        ui.key(Key::Knob(-1), now);
         ui.key(Key::Press, now);
         ui.key(Key::Knob(1), now);
         ui.key(Key::Knob(1), now);
@@ -899,6 +948,7 @@ mod tests {
 
         // quiet for an hour ends by itself
         ui.open_radial(now);
+        ui.key(Key::Knob(1), now);
         ui.key(Key::Knob(1), now);
         ui.key(Key::Knob(1), now); // Quiet 1 h
         ui.key(Key::Press, now);

@@ -24,8 +24,9 @@ the same knob. Back goes up a level.
   next touch), press to keep, Back to undo
 * **Notifications** opens a second ring: All, Important only (banners just for agent
   questions, warnings and errors), Quiet for 1 hour, Do not disturb
-* **Quiet 1 h**, **Inbox**, **Dictate** (mic on until you press Back), **Now Playing**,
-  **Screen off** (any touch wakes it) and **Settings** act at once
+* **Warm filter** (less blue, softer contrast), **Quiet 1 h**, **Inbox**, **Dictate** (mic on
+  until you press Back), **Now Playing**, **Screen off** (any touch wakes it) and **Settings**
+  act at once
 
 `perch show menu` opens it from a script, which is handy for testing.
 
@@ -44,6 +45,7 @@ The last screen in the pager (turn the knob left from the first one) is **Settin
   **Automatic brightness** until you switch it back on. Automatic is Perch's own: it follows
   the light sensor from 30% in a dark room up to full brightness in daylight (the stock
   light-sensor service, which perchd stops, turned a dim room nearly black on this panel)
+* **Warm filter**: less blue and softer contrast over everything, for late hours
 * **Dim when idle** (to 5%) and **Screen off when idle**: any button or touch wakes it, and
   the touch that wakes it doesn't count as a tap
 * **Notifications** (All, Important only, Do not disturb), **Notification Center**, **Knob direction**
@@ -56,6 +58,7 @@ Mac app's Appearance and Notifications pages and `perch settings` change them re
 perch settings --brightness 40 --dim-after 5 --off-after 60
 perch settings --level important           # all | important | off
 perch settings --auto-brightness on
+perch settings --warm on
 perch show settings
 ```
 

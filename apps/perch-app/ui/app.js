@@ -117,7 +117,14 @@ function hexLum(hex) {
   const v = parseInt((hex || '#000000').slice(1), 16);
   return (0.299 * (v >> 16) + 0.587 * ((v >> 8) & 255) + 0.114 * (v & 255)) / 255;
 }
+// With "follow the Mac" on, Daylight and Nightfall swap with macOS light and dark, here too.
+const darkMac = window.matchMedia('(prefers-color-scheme: dark)');
+let followMac = false;
+const forMac = (name) => (followMac && (name === 'daylight' || name === 'nightfall') ? (darkMac.matches ? 'nightfall' : 'daylight') : name);
+darkMac.addEventListener('change', () => { if (followMac && (themeName === 'daylight' || themeName === 'nightfall')) applyTheme(themeName); });
+
 async function applyTheme(name, accent) {
+  name = forMac(name);
   const t = await invoke('theme_get', { name }).catch(() => null);
   if (!t) return;
   themeName = t.name || name;
@@ -149,7 +156,7 @@ async function applyTheme(name, accent) {
 }
 (async () => {
   const st = await invoke('settings').catch(() => null);
-  if (st) applyTheme(st.theme || 'object', st.accent);
+  if (st) { followMac = !!st.follow_mac; applyTheme(st.theme || 'object', st.accent); }
 })();
 
 // ------------------------------------------------------------------ overview
@@ -535,6 +542,7 @@ function orderCard() {
 // The Car Thing drawn as in the quick-menu mockup: click a control to choose what it does.
 const ICONS = {
   brightness: 'M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8z M12 2v2 M12 20v2 M4.9 4.9l1.4 1.4 M17.7 17.7l1.4 1.4 M2 12h2 M20 12h2 M4.9 19.1l1.4-1.4 M17.7 6.3l1.4-1.4',
+  warm: 'M3 17h18 M7 17a5 5 0 0 1 10 0 M5.2 13.8l-1.8-0.9 M8.2 11.1l-0.9-1.8 M12 10V8 M15.8 11.1l0.9-1.8 M18.8 13.8l1.8-0.9 M8 20.5h8',
   notifications: 'M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z M10 20a2 2 0 0 0 4 0',
   quiet: 'M12 7v5l3 2 M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z',
   inbox: 'M3 13l3-8h12l3 8v6H3z M3 13h5l1 3h6l1-3h5',
@@ -547,6 +555,7 @@ const ICONS = {
 };
 const MENU_ITEMS = [
   ['brightness', 'Brightness', 'A dial: turn to change it, press to keep, Back to undo'],
+  ['warm', 'Warm filter', 'Less blue and softer contrast, on or off'],
   ['notifications', 'Notifications', 'A second ring: All, Important only, Quiet 1 h, Do not disturb'],
   ['quiet', 'Quiet 1 h', 'Do not disturb for an hour, then back to normal'],
   ['inbox', 'Inbox', 'Opens the Notification Center'],
@@ -1087,6 +1096,7 @@ pages.voice = async () => {
 
 // ------------------------------------------------------------------ appearance
 // Brightness, idle dimming and knob direction on the Car Thing.
+let warmWithDark = null;
 function displaySettings(d) {
   const card = h('div', { class: 'card', style: { maxWidth: '700px', marginTop: '16px' } }, h('h2', {}, 'Car Thing display'));
   if (!d) {
@@ -1116,12 +1126,20 @@ function displaySettings(d) {
       pick('dim_after_min', [[0, 'Never'], [1, 'After 1 min'], [5, 'After 5 min'], [15, 'After 15 min'], [30, 'After 30 min']], d.dim_after_min)),
     h('div', { class: 'spread', style: { marginTop: '8px' } }, h('span', {}, 'Screen off when idle'),
       pick('off_after_min', [[0, 'Never'], [15, 'After 15 min'], [30, 'After 30 min'], [60, 'After 1 hour'], [120, 'After 2 hours']], d.off_after_min)),
-    h('label', { class: 'row muted', style: { marginTop: '10px' } }, sw(!!d.knob_reverse, (on) => setDevice({ knob_reverse: on }, 'Saved')), 'Reverse the knob'));
+    h('label', { class: 'row muted', style: { marginTop: '10px' } }, sw(!!d.knob_reverse, (on) => setDevice({ knob_reverse: on }, 'Saved')), 'Reverse the knob'),
+    h('div', { class: 'spread', style: { marginTop: '14px' } },
+      h('div', {}, h('b', {}, 'Warm filter'), h('p', { class: 'small muted' }, 'Less blue and softer contrast over every screen, for late hours. Also in the quick menu.')),
+      sw(!!d.warm, (on) => setDevice({ warm: on }, on ? 'Warm filter on' : 'Warm filter off'))),
+    h('label', { class: 'row muted', style: { marginTop: '8px' } },
+      sw(!!(warmWithDark && warmWithDark.on), (on) => attempt(() => invoke('set_appearance', { followMac: null, warmWithDark: on }), on ? 'On with dark mode' : 'Saved')),
+      'Turn it on when the Mac goes dark, off when it’s light again'));
   return card;
 }
 
 pages.appearance = async () => {
   const st = await invoke('settings');
+  warmWithDark = { on: !!st.warm_with_dark };
+  followMac = !!st.follow_mac;
   const displayCard = displaySettings(await deviceSettings());
   const { wrap, img } = deviceFrame(0.6);
   const colours = ['#FFA838', '#1ED760', '#5AC8FA', '#BF5AF2', '#FF5A6E', '#FFD60A', '#64D2FF', '#EEEEF4'];
@@ -1153,6 +1171,17 @@ pages.appearance = async () => {
     grid.append(tile);
     return { t, img };
   });
+  // Daylight and Nightfall can trade places with the Mac's light and dark appearance
+  const follow = h('label', { class: 'row', style: { marginTop: '14px' } },
+    sw(followMac, async (on) => {
+      await attempt(() => invoke('set_appearance', { followMac: on, warmWithDark: null }), on ? 'Daylight by day, Nightfall by night' : 'Saved');
+      followMac = on;
+      applyTheme(chosen);
+    }),
+    h('span', {}, h('b', {}, 'Follow the Mac'), h('span', { class: 'muted' }, ' · Daylight while macOS is light, Nightfall when it turns dark (Auto switches at sunset)')));
+  const showFollow = () => { follow.style.display = chosen === 'daylight' || chosen === 'nightfall' ? '' : 'none'; };
+  showFollow();
+  grid.addEventListener('click', () => setTimeout(showFollow, 50));
   (async () => { for (const { t, img } of tiles) { try { img.src = await invoke('theme_preview', { name: t.id }); } catch (e) {} } })();
 
   // the editor: start from any theme, change anything, see it on the current screen
@@ -1200,7 +1229,7 @@ pages.appearance = async () => {
   editor.append(editorIntro());
 
   main.append(h('h1', {}, 'Appearance'), h('p', { class: 'lede' }, 'A theme sets the whole look of the Car Thing and of this app: colours, type, panels, how questions arrive and how screens change. Each one lays out Now Playing its own way.'),
-    h('div', { class: 'card' }, h('h2', {}, 'Theme'), grid), editor,
+    h('div', { class: 'card' }, h('h2', {}, 'Theme'), grid, follow), editor,
     h('div', { class: 'overview' }, wrap,
       h('div', { class: 'stats' },
         h('div', { class: 'card' }, h('h2', {}, 'Accent'), h('p', {}, 'Use the theme’s own, or pick one to override it.'), sw_),

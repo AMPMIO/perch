@@ -2,7 +2,7 @@
 //! from its defaults), and the hub sends one by name: `[theme] name = "sleeve"` in hub.toml,
 //! with any other keys there applied on top. Your own go in ~/.config/perch/themes/<name>.toml.
 //!
-//! Six are listed. Second Impact is not: it's started from the bottom of the Appearance page.
+//! Seven are listed. Second Impact is not: it's started from the bottom of the Appearance page.
 
 use crate::Theme;
 
@@ -111,6 +111,25 @@ fn nightfall() -> Theme {
     }
 }
 
+/// For late nights: near-black ground, dim warm type and one low red, so the little screen gives
+/// off as little light (and as little blue) as it can. Daylight's tiles, turned right down.
+fn nocturnal() -> Theme {
+    Theme {
+        radius: Some(24.0),
+        panel: s("card"),
+        deco: s(""),
+        gauge: s("ring"),
+        alert: s("card"),
+        display: s("bold"),
+        codes: Some(false),
+        caps: Some(false),
+        motion: s("fade"),
+        font: s("figtree"),
+        layout: s("tiles"),
+        ..colours("nocturnal", "#070403", "#120a08", "#1c100d", "#2a1713", "#c48d80", "#8e6157", "#5c3d36", "#c8382b", "#9b8a45", "#c97c2c", "#ff5a3c")
+    }
+}
+
 /// A late-90s field radio on a green CRT: scan lines, blocky readouts, the knob as a dial.
 fn phosphor() -> Theme {
     Theme {
@@ -165,11 +184,12 @@ fn second_impact() -> Theme {
     }
 }
 
-pub const BUILTIN: [Builtin; 7] = [
+pub const BUILTIN: [Builtin; 8] = [
     Builtin { id: "object", title: "Object", about: "Warm graphite, raised round controls, one amber. The default", hidden: false, theme: object },
     Builtin { id: "sleeve", title: "Sleeve", about: "The artwork leads: big condensed titles, hairline rules", hidden: false, theme: sleeve },
     Builtin { id: "daylight", title: "Daylight", about: "Light, soft rounded tiles, plain words", hidden: false, theme: daylight },
     Builtin { id: "nightfall", title: "Nightfall", about: "Daylight's night twin, every accent turned to its opposite", hidden: false, theme: nightfall },
+    Builtin { id: "nocturnal", title: "Nocturnal", about: "Near-black and a low red for late nights: little light, little blue", hidden: false, theme: nocturnal },
     Builtin { id: "phosphor", title: "Phosphor", about: "A green CRT field radio: scan lines, the knob as a dial", hidden: false, theme: phosphor },
     Builtin { id: "swiss", title: "Swiss", about: "White paper, black ink, one red, a strict grid", hidden: false, theme: swiss },
     Builtin { id: "secondimpact", title: "Second Impact", about: "You found it", hidden: true, theme: second_impact },

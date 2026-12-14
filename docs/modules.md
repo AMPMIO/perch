@@ -75,7 +75,8 @@ or a touch brings Perch back; agent questions still pop up.
 
 Set it up on the **Standby** page of Perch for Mac: when it starts, which faces in which order
 (with a preview of each), how often it changes face, your city for the weather (Open-Meteo, no
-account), and photos (drop them in; they live in `~/Pictures/Perch Standby`). The weather and
+account), and photos (drop them in; they live in `~/Pictures/Perch Standby`; portraits come up the right way
+round and fill the screen, cropped around the upper middle). The weather and
 photos come from the `standby` module.
 
 ## Video and camera

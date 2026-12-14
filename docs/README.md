@@ -12,7 +12,7 @@
 * [Music](media.md): the player, Spotify's library, the visualiser, skins
 * [Voice](voice.md): push-to-talk, music by voice, dictation, quick notes
 * [Modules](modules.md): Work, Gaming, Deck, Standby, video and camera
-* [Themes](themes.md): the six built-in looks, and making your own
+* [Themes](themes.md): the seven built-in looks, day and night, and making your own
 
 **Building on it**
 

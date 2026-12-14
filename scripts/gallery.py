@@ -24,7 +24,7 @@ SCRIPTS = [
     ("examples/bots.jsonl", None),
     ("examples/screens.jsonl", None),
 ]
-THEMES = ["object", "sleeve", "daylight", "nightfall", "phosphor", "swiss"]
+THEMES = ["object", "sleeve", "daylight", "nightfall", "nocturnal", "phosphor", "swiss"]
 
 
 def sim(script):
@@ -80,7 +80,7 @@ def themes():
         o.save(os.path.join(ROOT, out), optimize=True)
         print(f"wrote {out}")
 
-    sheet([f"out/themes/{t}-media.png" for t in THEMES], 3, "docs/img/themes.png")
+    sheet([f"out/themes/{t}-media.png" for t in THEMES], 4, "docs/img/themes.png")
     sheet([f"out/themes/{t}-{s}.png" for t in THEMES for s in ("sysmon", "bot", "request")], 3,
           "docs/img/themes-screens.png", scale=0.4)
 

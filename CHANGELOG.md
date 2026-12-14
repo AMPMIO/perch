@@ -5,6 +5,15 @@ commits that shipped them.
 
 ## Unreleased
 
+### Added
+- **Nocturnal**, a seventh theme for late nights: near-black, dim warm type, one low red, and the
+  cover turned down.
+- **Follow the Mac**: Daylight and Nightfall switch with macOS light and dark mode (Appearance
+  page, or `[appearance] follow_mac`), on the Car Thing and in Perch for Mac.
+- **Warm filter** over any theme: less blue, softer contrast. In the quick menu (new item, next to
+  Brightness), on the Settings screen, in Perch for Mac's display card and `perch settings
+  --warm`; it can come on with the Mac's dark mode (`[appearance] warm_with_dark`).
+
 ### Changed
 - The README is a short front page: the logo and badges, what Perch is, a few screens, and one short section per area
   linking to a page in `docs/` (setup, screens, agents, notifications, controls, music, voice,
@@ -29,6 +38,9 @@ commits that shipped them.
   whatever the theme's family.
 
 ### Fixed
+- Portrait photos in the photo frame came up sideways: the hub ignored the EXIF orientation phones
+  write. Photos are now turned upright and sent to cover the screen (cropped around the upper
+  middle, with room to pan) instead of squeezed into 800 x 800.
 - Now Playing caught up late after a seek or a restart: the Mac module only re-sent the position on
   play/pause or every 10 s. It now notices when the song jumps (within about a second, wherever you
   seek), a seek from the Car Thing shows at once, and after any control it looks again straight away.

@@ -511,3 +511,27 @@ fn crt_rows(lut: &CrtLut, src: &[u8], out: &mut [u8], w: usize, h: usize, hw: us
 pub fn circle_path(cx: f32, cy: f32, r: f32) -> Option<tiny_skia::Path> {
     PathBuilder::from_circle(cx, cy, r)
 }
+
+/// The warm filter: less green and a lot less blue (roughly a 3400 K lamp), whites a little
+/// lower and blacks a little lifted, so there is less light, less blue and softer contrast.
+/// One table lookup per channel; a few milliseconds a frame on the Car Thing.
+pub fn warm(pm: &mut Pixmap) {
+    static LUT: std::sync::OnceLock<[[u8; 256]; 3]> = std::sync::OnceLock::new();
+    let lut = LUT.get_or_init(|| {
+        let mut t = [[0u8; 256]; 3];
+        // (lift, gain) per channel
+        for (c, (lift, gain)) in [(8.0f32, 0.90f32), (6.0, 0.78), (3.0, 0.60)].into_iter().enumerate() {
+            for v in 0..256 {
+                t[c][v] = (lift + v as f32 * gain).round().min(255.0) as u8;
+            }
+        }
+        t
+    });
+    for px in pm.data_mut().chunks_exact_mut(4) {
+        if px[3] == 255 {
+            px[0] = lut[0][px[0] as usize];
+            px[1] = lut[1][px[1] as usize];
+            px[2] = lut[2][px[2] as usize];
+        }
+    }
+}

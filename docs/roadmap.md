@@ -8,18 +8,18 @@
 
 Next, in this order:
 
-* **Day and night**: Daylight and Nightfall follow the Mac's light/dark setting; a night theme
-  and a warm, low-contrast filter for any theme (less blue, dimmer, easier on the eyes late)
 * **Agent screens to design**: the question pop-up and the Bots screen drawn to each theme's design
 * **Mini player**: an optional strip along the bottom of every screen with the track, time and
   controls, so music stays at hand on Work, Deck or Stats
-* **Work, part two**: Up Next from your calendar (with a join button), stand/sit, water and
+* **Work, part two**: Up Next from your calendar (with a join button), a few lines from
+  Reminders, stand/sit, water and
   look-away timers that pause when you're away or on a call, an end-of-day wrap-up; posture
   tracking later
 * **Now Playing skins**, chosen apart from the theme: Glass (blurred cover, frosted panels),
   Jukebox (flip cards with what just played and what's next), Waveform (the sound first), and
   physical formats (vinyl, cassette, reel-to-reel, CD, MiniDisc) with your cover on the label and
   the disc in its colours
+* **Library**: open an album or playlist to pick a song, with Play Album on top
 * **Second Impact, part three**: the quick menu and the other standby faces in its style
 * **Gaming, part two**: perch-hub on Windows for frame rates (PresentMon), and live game data
   (Counter-Strike 2, Dota 2, League of Legends local APIs)

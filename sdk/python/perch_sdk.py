@@ -257,9 +257,12 @@ class Perch:
         "device/menu"."""
         self.send({"type": "screen.show", "id": id})
 
-    def image(self, id, path=None, data=None, max=None):
-        """Upload an image by file path (on the hub machine) or raw bytes (any common format)."""
+    def image(self, id, path=None, data=None, max=None, cover=False):
+        """Upload an image by file path (on the hub machine) or raw bytes (any common format).
+        cover=True: a photo for the whole screen (turned upright, scaled to cover it, cropped)."""
         msg = {"type": "image.put", "id": id}
+        if cover:
+            msg["cover"] = True
         if path:
             msg["path"] = os.path.abspath(path)
         if data is not None:

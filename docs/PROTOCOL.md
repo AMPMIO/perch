@@ -29,12 +29,12 @@ ignores every other key for it but `keepout`). With `name`, the device first res
 | `screen.remove` | → device | `id` |
 | `screen.order` | hub → device | `order[]`, `presets[]` (what buttons 1-4 do: a screen id, or `prev` / `next` to page like the knob) |
 | `screen.show` | → device | `id`: a bare id is the sender's own screen, a full one (`media/now`, `device/inbox`) any screen |
-| `image.put` | → hub → device | `id`, and one of `png` (base64, what the device accepts), `data` (base64 any format, hub converts), `path` (file on the hub machine); `max` edge px (320) |
+| `image.put` | → hub → device | `id`, and one of `png` (base64, what the device accepts), `data` (base64 any format, hub converts), `path` (file on the hub machine); `max` edge px (320); `cover`: a photo for the whole screen (turned upright from its EXIF orientation, scaled to cover 800 x 480, cropped around the upper middle) |
 | `frame` | → hub → device | `id` (image id), `jpg` (base64 JPEG, ideally 800×480): one video frame for the `video` widgets showing that image. Not cached; the device decodes only the newest per image |
 | `request` | → device | `id`, `source`, `title`, `detail`, `options[]` (≤4, default Approve/Deny), `tone`, `open` (URL, bundle id or app name for the Open button), `no_voice` |
 | `cancel` | → device | `id` |
 | `notify` | → device | `title`, `detail`, `tone`, `ttl_s` (5), `source`, `open`, `transient` (banner only), `quiet` (center only); the hub sets `id` and `at` |
-| `settings` | device ↔ hub ↔ clients | any of `brightness` (5-100), `auto_brightness`, `dim_after_min`, `off_after_min`, `dnd`, `important_only`, `center`, `knob_reverse`, `menu` (quick-menu item ids in order: `brightness` `notifications` `quiet` `inbox` `dictate` `nowplaying` `screenoff` `settings`), `menu_button` (top button held for the quick menu: 1-4, or 5 above the knob, the default; 0 = none); the device sends the full set on connect and on every change |
+| `settings` | device ↔ hub ↔ clients | any of `brightness` (5-100), `auto_brightness`, `dim_after_min`, `off_after_min`, `dnd`, `important_only`, `center`, `knob_reverse`, `warm` (the warm filter), `menu` (quick-menu item ids in order: `brightness` `warm` `notifications` `quiet` `inbox` `dictate` `note` `nowplaying` `screenoff` `standby` `settings`), `menu_button` (top button held for the quick menu: 1-4, or 5 above the knob, the default; 0 = none); the device sends the full set on connect and on every change |
 | `decision` | device → requester | `id`, `choice`, `index`, `via` (`knob`/`touch`/`voice`/`dismiss`/`open`), `text` (voice reply) |
 | `input` | device → screen owner | `screen`, `kind` (knob/press/back/preset/tap/select/tab/swipe), `widget`, `value` |
 | `audio` | device → hub | push-to-talk: `stream`, `seq` (0 = mic opened), `rate` (16000), `pcm` (base64 mono S16LE, 100 ms), `end`, `screen`, `request` (popup being answered), `mode` |

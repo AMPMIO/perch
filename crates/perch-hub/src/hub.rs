@@ -88,6 +88,8 @@ pub struct Hub {
     talks: HashMap<String, Talk>,
     /// The Mac's screen is locked (standby follows it).
     locked: bool,
+    /// The Mac's appearance when we last looked (None: not watching).
+    dark: Option<bool>,
     /// The last quick note, so the device can take it back.
     last_note: Option<(String, crate::notes::Saved)>,
     /// hub.toml and when we last read it: order, presets, theme and voice reload live.
@@ -159,6 +161,7 @@ impl Hub {
             talks: HashMap::new(),
             last_note: None,
             locked: false,
+            dark: None,
             skin: Vec::new(),
             recent: VecDeque::new(),
             run_id: now_epoch() as u64,
@@ -297,6 +300,7 @@ impl Hub {
                     self.to_device(Msg::Standby { on: locked });
                 }
                 self.reload_config();
+                self.watch_appearance();
                 if self.layouts.reload_if_changed() {
                     for id in &self.arrival {
                         if let Some(s) = self.screens.get(id) {
@@ -308,6 +312,35 @@ impl Hub {
             }
             Ev::FromDevice(msg) => self.from_device(msg),
             Ev::Voice(v) => self.voice(v),
+        }
+    }
+
+    /// Follow the Mac's light and dark appearance, when something asks to: Daylight and
+    /// Nightfall swap, and the warm filter comes on at dark and goes off at light. Only the
+    /// moment it changes counts, so switching the filter by hand in between sticks.
+    fn watch_appearance(&mut self) {
+        let ap = self.cfg.appearance.clone();
+        if !ap.follow_mac && !ap.warm_with_dark {
+            self.dark = None;
+            return;
+        }
+        let dark = crate::appearance::dark();
+        let before = self.dark.replace(dark);
+        if before == Some(dark) {
+            return;
+        }
+        eprintln!("perch-hub: the Mac is {}", if dark { "dark" } else { "light" });
+        if ap.follow_mac {
+            let base = self.cfg_file.as_ref().and_then(|(p, _)| p.parent().map(std::path::Path::to_path_buf)).unwrap_or_default();
+            let mut theme = crate::config::theme_for(&self.cfg.user_theme, &ap, dark, &base);
+            theme.skin = self.cfg.theme.skin.clone();
+            if format!("{:?}", theme) != format!("{:?}", self.cfg.theme) {
+                self.cfg.theme = theme;
+                self.to_device(Msg::Theme(self.cfg.theme.clone()));
+            }
+        }
+        if ap.warm_with_dark && before.is_some() {
+            self.to_device(Msg::Settings(perch_proto::Settings { warm: Some(dark), ..Default::default() }));
         }
     }
 
@@ -326,7 +359,8 @@ impl Hub {
             Ok(c) => {
                 let skin_changed = c.skin != self.cfg.skin;
                 let base = path.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
-                let mut theme = crate::config::resolve_theme(&c.theme, &base);
+                let dark = self.dark.unwrap_or_else(crate::appearance::dark);
+                let mut theme = crate::config::theme_for(&c.theme, &c.appearance, dark, &base);
                 theme.skin = self.cfg.theme.skin.clone();
                 let theme_changed = format!("{:?}", theme) != format!("{:?}", self.cfg.theme);
                 self.cfg.order = c.order;
@@ -335,6 +369,8 @@ impl Hub {
                 self.cfg.voice = c.voice;
                 self.cfg.skin = c.skin;
                 self.cfg.notifications = c.notifications;
+                self.cfg.user_theme = c.theme;
+                self.cfg.appearance = c.appearance;
                 if skin_changed {
                     self.load_skin();
                     for (id, png) in &self.skin {

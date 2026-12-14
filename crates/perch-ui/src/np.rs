@@ -639,6 +639,10 @@ fn tiles_still(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, pm: &mut Pixmap, n
 
     fx::shadow(pm, 28.0, 28.0, 296.0, 296.0, 24.0, 0.0, 10.0, 24.0, 0.0, art_sh);
     artwork(ui, w, pm, [28.0, 28.0, 296.0, 296.0], 24.0);
+    if t.name == "nocturnal" {
+        // at night the cover would be the brightest thing in the room: take it down
+        fill_rrect(pm, 28.0, 28.0, 296.0, 296.0, 24.0, t.bg, 0x6e);
+    }
 
     // what's playing
     fx::shadow(pm, 340.0, 28.0, 376.0, 168.0, 24.0, 0.0, 4.0, 14.0, 0.0, tile_sh);

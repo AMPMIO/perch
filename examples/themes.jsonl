@@ -87,6 +87,26 @@
 {"type": "sim.render", "out": "out/themes/nightfall-request.png"}
 {"type": "cancel", "id": "q-nightfall"}
 {"type":"sim.wait","secs":1.0}
+{"type": "sim.theme", "name": "nocturnal"}
+{"type":"sim.show","id":"sysmon/main"}
+{"type":"sim.wait","secs":1.0}
+{"type": "sim.render", "out": "out/themes/nocturnal-sysmon.png"}
+{"type":"sim.show","id":"homelab/main"}
+{"type":"sim.wait","secs":1.0}
+{"type": "sim.render", "out": "out/themes/nocturnal-homelab.png"}
+{"type":"sim.show","id":"media/now"}
+{"type":"sim.wait","secs":1.0}
+{"type": "sim.render", "out": "out/themes/nocturnal-media.png"}
+{"type": "sim.show", "id": "bots/main"}
+{"type":"sim.wait","secs":1.0}
+{"type": "sim.render", "out": "out/themes/nocturnal-bot.png"}
+{"type":"sim.show","id":"sysmon/main"}
+{"type":"sim.wait","secs":1.0}
+{"type": "request", "id": "q-nocturnal", "source": "Claude Code \u00b7 perch", "title": "Run Bash command?", "detail": "cargo build --release -p perchd --target aarch64-unknown-linux-musl", "options": ["Approve", "Deny", "Always"]}
+{"type":"sim.wait","secs":0.6}
+{"type": "sim.render", "out": "out/themes/nocturnal-request.png"}
+{"type": "cancel", "id": "q-nocturnal"}
+{"type":"sim.wait","secs":1.0}
 {"type": "sim.theme", "name": "phosphor"}
 {"type":"sim.show","id":"sysmon/main"}
 {"type":"sim.wait","secs":1.0}

@@ -1,6 +1,6 @@
 # Themes
 
-*Six looks for the Car Thing and Perch for Mac, each with its own Now Playing.*
+*Seven looks for the Car Thing and Perch for Mac, each with its own Now Playing, and a filter for late hours.*
 
 [← Perch](../README.md) · [All docs](README.md)
 
@@ -26,6 +26,9 @@ Built in:
 - **Daylight**: light, soft rounded tiles and plain words.
 - **Nightfall**: Daylight's night twin, every accent turned to its opposite on the colour wheel
   (status colours keep their meaning).
+- **Nocturnal**: for late nights. A near-black ground, dim warm type, one low red, and the
+  cover turned down, so the little screen gives off as little light (and as little blue) as it
+  can.
 - **Phosphor**: a late-90s field radio on a green CRT. Scan lines, a dithered picture window,
   blocky readouts, the knob as a tuning dial, and the track as a subtitle.
 - **Swiss**: white paper, black ink, one red. A huge flush-left title on a six-column grid and
@@ -39,6 +42,26 @@ showing, drawn in that theme), or in hub.toml:
 name = "sleeve"
 accent = "#ff3b8d"   # optional: any key here overrides the theme's own
 ```
+
+### Day and night
+
+**Follow the Mac**: with Daylight or Nightfall picked, switch this on (Appearance page) and the
+Car Thing and Perch for Mac use Daylight while macOS is light and Nightfall when it turns dark.
+With the Mac's appearance on Auto, that's sunset.
+
+**Warm filter**: less blue, whites a little lower and blacks a little lifted, over any theme
+(like a monitor's eye-saver mode). Switch it from the quick menu, the Settings screen on the Car
+Thing, the Car Thing display card in Perch for Mac or `perch settings --warm on`. It can also come
+on when the Mac turns dark and go off when it's light again; switching it by hand in between
+sticks until the next change. It costs about 3 ms a frame on the Car Thing.
+
+```toml
+[appearance]
+follow_mac = true       # Daylight by day, Nightfall by night
+warm_with_dark = true   # the warm filter with the Mac's dark mode
+```
+
+### Your own
 
 Make your own on the Appearance page: start from any theme, change every colour, the panels,
 type, gauges, alerts and motion, and watch it on the current screen as you go. Or by hand: copy

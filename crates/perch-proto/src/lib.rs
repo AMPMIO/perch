@@ -421,6 +421,10 @@ pub struct ImagePut {
     /// Hub only: max edge in pixels when normalising (default 320).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max: Option<u32>,
+    /// Hub only: a photo for the whole screen. Turned upright, then scaled to cover 800 x 480
+    /// and cropped around the upper middle (where faces usually are), instead of fitting `max`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cover: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -556,6 +560,9 @@ pub struct Settings {
     /// Best score in the hidden game.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub game_best: Option<u32>,
+    /// The warm filter: less blue and a little less contrast over every screen, for late hours.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warm: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
