@@ -85,7 +85,24 @@ open_q = {}  # address -> request id
 lock = threading.Lock()
 
 
+def hook_asking(t):
+    """Is Perch's Claude Code hook already asking this agent's question? Claude Code runs the
+    hook for its permission dialogs, so a second popup from here would be the same question
+    (it showed for a moment after you'd answered the first)."""
+    if not str(t.get("agent") or "").startswith("claude"):
+        return False
+    project = os.path.basename((t.get("cwd") or "").rstrip("/"))
+    time.sleep(0.6)  # the hook's popup comes with the dialog; give it a moment to arrive
+    for r in p.pending():
+        src = r.get("source") or ""
+        if src.startswith("Claude Code") and (not project or src.endswith("· " + project)):
+            return True
+    return False
+
+
 def ask(addr, t, why):
+    if why == "blocked" and hook_asking(t):
+        return
     info = json.loads(hc("get", addr, "--json") or "{}")
     status = info.get("status") if isinstance(info.get("status"), dict) else {}
     name = info.get("title") or info.get("name") or (info.get("labels") or {}).get("where") or addr

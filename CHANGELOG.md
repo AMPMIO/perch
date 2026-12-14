@@ -86,6 +86,7 @@ commits that shipped them.
   whatever the theme's family.
 
 ### Fixed
+- Herdr: a Claude Code permission prompt no longer pops up twice. The Claude Code hook already asks it, so Herdr leaves it alone (the second one, with the terminal's own Yes / No, flashed up for a moment after you'd answered).
 - Standby page: every face card is the same height, with its Earlier / Later buttons on one row at
   the foot of the card.
 - Agents page: the Claude rows' *connected* pills and Connect / Disconnect buttons line up, as do the

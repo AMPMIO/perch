@@ -328,6 +328,23 @@ class Perch:
         if not self.closed:
             self.send({"type": "cancel", "id": rid})
 
+    def pending(self, timeout=2.0):
+        """The questions waiting on the device right now, from every module and hook, oldest first:
+        [{"id", "source", "title", "options", ...}]. Empty if the hub doesn't answer in time."""
+        ev, slot = threading.Event(), []
+
+        def got(msg):
+            slot.append(msg)
+            ev.set()
+
+        self._handlers.setdefault("status", []).append(got)
+        try:
+            self.send({"type": "status"})
+            ev.wait(timeout)
+        finally:
+            self._handlers["status"].remove(got)
+        return (slot[0].get("requests") if slot else None) or []
+
     def ask(self, title, detail="", options=None, source="", timeout=120.0, tone="", open=None,
             voice=True, full=False, id=None):
         """Show a popup and block until answered.
