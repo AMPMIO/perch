@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Work: one screen for doing one thing.
+"""Work: one screen for doing one thing, and one for the day around it.
 
   Focus timer   the big ring. Turn the knob to set the length, press to start or pause, tap
                 the ring to reset. Notifications drop to Important only during a block
@@ -9,6 +9,18 @@
   Builds        the latest GitHub Actions run per repo in PERCH_WORK_REPOS (owner/repo, comma
                 separated), through the gh CLI; a banner when one breaks.
   Reviews       pull requests waiting for your review (gh).
+
+Today (a second screen):
+  Up next       your next meeting from Calendar, a countdown, and a tap to join it on the Mac
+                (Zoom, Meet, Teams, Webex links are found wherever the invite put them)
+  Today         how many meetings and how long, next to your focus minutes
+  Reminders     open reminders, overdue first; tap for the list and tick them off
+  Breaks        stand up (PERCH_WORK_STAND, 45 min), water (PERCH_WORK_WATER, 60) and look away
+                (PERCH_WORK_EYES, 20) nudges that count only while you're at the Mac and hold
+                while you're on a call or in a meeting; 0 turns one off
+  Wrap-up       at PERCH_WORK_WRAPUP (17:30), what the day held and how tomorrow starts
+Calendar and Reminders come through a small helper (day.swift); macOS asks once.
+PERCH_WORK_CALENDAR=0 leaves them alone.
 """
 import calendar
 import json
@@ -204,6 +216,292 @@ def load_github():
         print(f"work: reviews: {e}", file=sys.stderr)
 
 
+# ------------------------------------------------------------------ today: calendar, reminders, breaks
+DAY_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "day.swift")
+DAY_BIN = os.path.expanduser("~/Library/Caches/perch/bin/perch-day")
+DAY_PLIST = """<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>io.ampm.perch-day</string>
+<key>NSCalendarsFullAccessUsageDescription</key><string>Perch shows what's next in your calendar on the Car Thing's Work screens.</string>
+<key>NSRemindersFullAccessUsageDescription</key><string>Perch shows your open reminders on the Car Thing's Work screens.</string>
+</dict></plist>
+"""
+CALENDAR = os.environ.get("PERCH_WORK_CALENDAR", "1") != "0"
+EVERY = {"stand": int(os.environ.get("PERCH_WORK_STAND", "45") or 0), "water": int(os.environ.get("PERCH_WORK_WATER", "60") or 0),
+         "eyes": int(os.environ.get("PERCH_WORK_EYES", "20") or 0)}
+WRAPUP = os.environ.get("PERCH_WORK_WRAPUP", "17:30").strip()
+NUDGE = {"stand": ("Time to stand up", "{m} minutes sitting. Stand and stretch for a minute or two.", "Stand up"),
+         "water": ("Drink some water", "It's been {m} minutes.", "Water"),
+         "eyes": ("Look away", "Twenty seconds at something far away.", "Look away")}
+D = {"events": [], "reminders": [], "error": "", "rem_error": "", "idle": 0.0, "on_call": False, "paused_until": 0.0,
+     "active": {k: 0.0 for k in EVERY}, "held": set(), "wrapped": "", "done_reminders": 0, "last": time.time()}
+
+
+def day_helper():
+    """Build perch-day once (and again when day.swift changes), with its own Info.plist."""
+    try:
+        if os.path.getmtime(DAY_BIN) >= os.path.getmtime(DAY_SRC):
+            return DAY_BIN
+    except OSError:
+        pass
+    os.makedirs(os.path.dirname(DAY_BIN), exist_ok=True)
+    plist = DAY_BIN + ".plist"
+    with open(plist, "w") as f:
+        f.write(DAY_PLIST)
+    r = subprocess.run(["swiftc", "-O", "-o", DAY_BIN, DAY_SRC, "-Xlinker", "-sectcreate", "-Xlinker", "__TEXT",
+                        "-Xlinker", "__info_plist", "-Xlinker", plist], capture_output=True, text=True, timeout=600)
+    if r.returncode != 0:
+        raise RuntimeError("Can't build the calendar helper (needs Xcode's command line tools).")
+    return DAY_BIN
+
+
+def day(*args, timeout=150):
+    r = subprocess.run([day_helper(), *args], capture_output=True, text=True, timeout=timeout)
+    d = json.loads((r.stdout.strip().splitlines() or ["{}"])[-1])
+    if d.get("error"):
+        raise RuntimeError(d["error"])
+    return d
+
+
+def load_day():
+    if not CALENDAR:
+        return
+    try:
+        D["events"] = [e for e in day("events", "40")["events"] if not e.get("declined")]
+        D["error"] = ""
+    except Exception as e:
+        D["error"] = str(e)
+        print(f"work: calendar: {e}", file=sys.stderr)
+    try:
+        D["reminders"] = day("reminders", "8")["reminders"]
+        D["rem_error"] = ""
+    except Exception as e:
+        D["rem_error"] = str(e)
+        print(f"work: reminders: {e}", file=sys.stderr)
+
+
+def hm(t):
+    return time.strftime("%H:%M", time.localtime(t))
+
+
+def span(secs):
+    m = int(secs // 60)
+    return f"{m} min" if m < 60 else f"{m // 60} h {m % 60:02d}" if m % 60 else f"{m // 60} h"
+
+
+def today_events():
+    end = time.mktime(time.localtime()[:3] + (23, 59, 59, 0, 0, -1))
+    return [e for e in D["events"] if e["start"] <= end and not e["all_day"]]
+
+
+def in_meeting(now=None):
+    now = now or time.time()
+    return next((e for e in today_events() if e["start"] <= now < e["end"]), None)
+
+
+def next_widget():
+    if not CALENDAR:
+        return w.stat("next", "Up next", text="Calendar is off", sub="Perch for Mac › Modules › Work", at=[0, 0], span=[2, 1])
+    if D["error"] and not D["events"]:
+        return w.stat("next", "Up next", text="No calendar access", sub=D["error"][:90], tone="warn", at=[0, 0], span=[2, 1])
+    now = time.time()
+    cur = in_meeting(now)
+    upcoming = [e for e in today_events() if e["start"] > now]
+    e = cur or (upcoming[0] if upcoming else None)
+    if not e:
+        return w.stat("next", "Up next", text="Nothing else today", sub="The rest of the day is yours", tone="ok", at=[0, 0], span=[2, 1])
+    if cur:
+        label = f"Now · until {hm(e['end'])}"
+    else:
+        m = int((e["start"] - now) // 60)
+        label = f"Up next · in {m} min" if m < 90 else f"Up next · {hm(e['start'])}"
+    app = next((n for k, n in [("zoom.us", "Zoom"), ("meet.google", "Meet"), ("teams.", "Teams"), ("webex", "Webex"),
+                               ("whereby", "Whereby"), ("jit.si", "Jitsi")] if k in e["join"]), "the call")
+    where = f"tap to join on {app}" if e["join"] else (e["location"] or e["calendar"])
+    sub = " · ".join(x for x in [f"{hm(e['start'])}–{hm(e['end'])}", where] if x)
+    soon = cur or e["start"] - now < 300
+    return w.stat("next", label, text=e["title"] or "Busy", sub=sub, tone="accent" if soon else None, at=[0, 0], span=[2, 1])
+
+
+def day_widget():
+    evs = today_events()
+    meet = sum(min(e["end"], time.time() + 86400) - e["start"] for e in evs)
+    text = f"{len(evs)} meeting{'s' if len(evs) != 1 else ''}" if evs else "No meetings"
+    focus = f"{T['minutes']} min focus" if T["minutes"] else "no focus yet"
+    sub = f"{span(meet)} in meetings · {focus}" if evs else focus.capitalize()
+    heavy = meet > 4 * 3600
+    return w.stat("day", "Today", text=text, sub=sub, tone="warn" if heavy else None, at=[2, 0])
+
+
+def due_word(r):
+    if not r["due"]:
+        return r["list"]
+    lt, now = time.localtime(r["due"]), time.localtime()
+    if r["due"] < time.time() - 60:
+        return "overdue"
+    if lt[:3] == now[:3]:
+        return "today" if (lt.tm_hour, lt.tm_min) == (0, 0) else hm(r["due"])
+    return time.strftime("%a", lt)
+
+
+def reminders_widget():
+    if D["rem_error"] and not D["reminders"]:
+        items = [{"label": "No access to Reminders", "value": "", "tone": "warn"}]
+    elif not D["reminders"]:
+        items = [{"label": "Nothing to remember", "value": "", "tone": "ok"}]
+    else:
+        items = [{"label": r["title"], "value": due_word(r), "tone": "err" if due_word(r) == "overdue" else ""} for r in D["reminders"][:5]]
+    return w.list("reminders", "Reminders", items, at=[0, 1], span=[2, 1])
+
+
+def paused():
+    """Why the break timers aren't counting, if they aren't."""
+    if time.time() < D["paused_until"]:
+        return f"paused until {hm(D['paused_until'])}"
+    if D["idle"] > 300:
+        return "away"
+    if D["on_call"] or in_meeting():
+        return "on a call"
+    return ""
+
+
+def breaks_widget():
+    why = paused()
+    items = []
+    for k, every in EVERY.items():
+        if not every:
+            continue
+        left = max(0, every * 60 - D["active"][k])
+        val = why or ("now" if k in D["held"] else f"in {int(left // 60) + 1} min")
+        items.append({"label": NUDGE[k][2], "value": val, "tone": "accent" if k in D["held"] else ""})
+    if not items:
+        items = [{"label": "Break timers are off", "value": ""}]
+    return w.list("breaks", "Breaks" + (f" · {why}" if why else ""), items, at=[2, 1])
+
+
+def draw_today():
+    with lock:
+        p.screen("today", [next_widget(), day_widget(), reminders_widget(), breaks_widget()], title="Today", cols=3, rows=2)
+
+
+def today_menu(which):
+    if which == "reminders":
+        items = [{"label": r["title"], "sub": f"{r['list']} · {due_word(r)} · press to tick it off"} for r in D["reminders"]]
+        items.append({"label": "Open Reminders on the Mac", "sub": ""})
+        p.screen("reminders", [w.menu("m", items, empty="Nothing to remember")], title="Reminders", cols=1, rows=1, hidden=True)
+        p.show("work/reminders")
+    else:
+        items = [{"label": f"Done: {NUDGE[k][2].lower()}", "sub": "Starts this timer again"} for k in EVERY if EVERY[k]]
+        items.append({"label": "Resume the timers" if time.time() < D["paused_until"] else "Pause the timers for an hour", "sub": ""})
+        p.screen("breaks", [w.menu("m", items)], title="Breaks", cols=1, rows=1, hidden=True)
+        p.show("work/breaks")
+
+
+def on_today(ev):
+    scr, kind, wid, val = ev.get("screen"), ev.get("kind"), ev.get("widget", ""), ev.get("value", 0)
+    if scr == "today" and kind in ("tap", "press"):
+        if wid == "next":
+            e = in_meeting() or next((e for e in today_events() if e["start"] > time.time()), None)
+            if e and e["join"]:
+                subprocess.Popen(["open", e["join"]])
+                p.notify("Joining", e["title"], tone="ok", keep=False, ttl=4, source="Work")
+            else:
+                subprocess.Popen(["open", "-a", "Calendar"])
+        elif wid == "reminders" and D["reminders"]:
+            today_menu("reminders")
+        elif wid == "breaks":
+            today_menu("breaks")
+        return True
+    if scr == "reminders" and kind == "select":
+        if val < len(D["reminders"]):
+            r = D["reminders"].pop(val)
+            try:
+                day("complete", r["id"], timeout=30)
+                D["done_reminders"] += 1
+                p.notify("Ticked off", r["title"], tone="ok", keep=False, ttl=4, source="Work")
+            except Exception as e:
+                p.notify("Reminders didn't take that", str(e)[:120], tone="warn", keep=False, source="Work")
+        else:
+            subprocess.Popen(["open", "-a", "Reminders"])
+        p.show("work/today")
+        draw_today()
+        return True
+    if scr == "breaks" and kind == "select":
+        keys = [k for k in EVERY if EVERY[k]]
+        if val < len(keys):
+            D["active"][keys[val]] = 0.0
+            D["held"].discard(keys[val])
+        else:
+            D["paused_until"] = 0.0 if time.time() < D["paused_until"] else time.time() + 3600
+        p.show("work/today")
+        draw_today()
+        return True
+    return False
+
+
+def wrapup():
+    """Once a day at PERCH_WORK_WRAPUP: what the day held, and how tomorrow starts."""
+    if not WRAPUP:
+        return
+    # only when the time comes while Perch runs (not on every start later in the evening)
+    now_hm, before = time.strftime("%H:%M"), D.get("last_hm", "")
+    D["last_hm"] = now_hm
+    if not before or not (before < WRAPUP <= now_hm):
+        return
+    evs = today_events()
+    parts = [f"{T['blocks']} focus block{'s' if T['blocks'] != 1 else ''} ({T['minutes']} min)",
+             f"{len(evs)} meeting{'s' if len(evs) != 1 else ''} ({span(sum(e['end'] - e['start'] for e in evs))})"]
+    if D["done_reminders"]:
+        parts.append(f"{D['done_reminders']} reminder{'s' if D['done_reminders'] != 1 else ''} done")
+    tomorrow = time.mktime(time.localtime()[:3] + (23, 59, 59, 0, 0, -1))
+    first = next((e for e in D["events"] if e["start"] > tomorrow and not e["all_day"]), None)
+    detail = ", ".join(parts) + "." + (f" Tomorrow starts with {first['title']} at {hm(first['start'])}." if first else "")
+    p.notify("Day's wrap-up", detail, tone="ok", keep=True, source="Work")
+    D["done_reminders"] = 0
+
+
+def presence_tick():
+    """Every 30 s: count active time on the break timers, hold nudges while you're away or on a
+    call, deliver them after."""
+    try:
+        pr = day("presence", timeout=10)
+        D["idle"], D["on_call"] = pr.get("idle", 0.0), pr.get("on_call", False)
+    except Exception as e:
+        print(f"work: presence: {e}", file=sys.stderr)
+    now = time.time()
+    dt, D["last"] = min(now - D["last"], 120.0), now
+    why = paused()
+    if why == "away":
+        # you got up: that counts as standing, and as looking away
+        D["active"]["stand"] = D["active"]["eyes"] = 0.0
+        D["held"] -= {"stand", "eyes"}
+    elif not why:
+        for k, every in EVERY.items():
+            if not every:
+                continue
+            D["active"][k] += dt
+            if D["active"][k] >= every * 60:
+                D["held"].add(k)
+        for k in sorted(D["held"]):
+            title, sub, _ = NUDGE[k]
+            p.notify(title, sub.format(m=EVERY[k]), tone="ok", keep=False, ttl=20, source="Work")
+            D["active"][k] = 0.0
+        D["held"].clear()
+    wrapup()
+
+
+def today_loop():
+    n = 0
+    while not p.closed:
+        if n % 10 == 0:
+            load_day()
+        presence_tick()
+        draw_today()
+        n += 1
+        p._closed.wait(30)
+
+
 def draw():
     with lock:
         builds = G["builds"] or [{"label": "Add repos", "value": "Perch for Mac › Modules › Work" if not REPOS else "…"}]
@@ -219,6 +517,9 @@ def draw():
 @p.on("input")
 def on_input(ev):
     scr, kind, wid, val = ev.get("screen"), ev.get("kind"), ev.get("widget", ""), ev.get("value", 0)
+    if scr in ("today", "reminders", "breaks"):
+        threading.Thread(target=on_today, args=(ev,), daemon=True).start()
+        return
     with lock:
         if scr == "focus":
             if kind == "knob" and T["state"] == "idle":
@@ -283,5 +584,6 @@ def slow():
 
 
 threading.Thread(target=slow, daemon=True).start()
+threading.Thread(target=today_loop, daemon=True).start()
 draw()
 p.every(1, tick)

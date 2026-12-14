@@ -15,6 +15,10 @@
 {"type":"sim.show","id":"work/focus"}
 {"type":"sim.wait","secs":1}
 {"type":"sim.render","out":"docs/img/screens/work.png"}
+{"type": "screen.set", "id": "work/today", "title": "Today", "cols": 3, "rows": 2, "widgets": [{"id": "next", "kind": "stat", "label": "Up next · in 11 min", "text": "Design review", "sub": "14:30–15:00 · tap to join on Meet", "tone": "accent", "at": [0, 0], "span": [2, 1]}, {"id": "day", "kind": "stat", "label": "Today", "text": "4 meetings", "sub": "2 h 30 in meetings · 75 min focus", "at": [2, 0]}, {"id": "reminders", "kind": "list", "label": "Reminders", "items": [{"label": "Send the invoice", "value": "overdue", "tone": "err"}, {"label": "Renew the domain", "value": "16:00"}, {"label": "Book the dentist", "value": "Fri"}], "at": [0, 1], "span": [2, 1]}, {"id": "breaks", "kind": "list", "label": "Breaks", "items": [{"label": "Stand up", "value": "in 12 min"}, {"label": "Water", "value": "now", "tone": "accent"}, {"label": "Look away", "value": "in 4 min"}], "at": [2, 1]}]}
+{"type":"sim.show","id":"work/today"}
+{"type":"sim.wait","secs":1}
+{"type":"sim.render","out":"docs/img/screens/today.png"}
 {"type":"sim.show","id":"gaming/main"}
 {"type":"sim.wait","secs":1}
 {"type":"sim.render","out":"docs/img/screens/gaming.png"}

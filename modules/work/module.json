@@ -1,8 +1,8 @@
 {
   "name": "work",
   "title": "Work",
-  "description": "One screen for doing one thing: a focus timer (knob sets it, press starts; notifications go quiet during a block, then a break), your Linear issue with Start / Done, the latest GitHub Actions run per repo, and pull requests waiting for your review.",
+  "description": "One screen for doing one thing: a focus timer (knob sets it, press starts; notifications go quiet during a block, then a break), your Linear issue with Start / Done, the latest GitHub Actions run per repo, and pull requests waiting for your review. And Today: your next meeting with a tap to join, meeting load, Reminders to tick off, and stand, water and look-away nudges that hold while you're away or on a call, then a wrap-up at the end of the day.",
   "script": "work.py",
-  "env": { "PERCH_LINEAR_KEY": "", "PERCH_WORK_REPOS": "", "PERCH_WORK_QUIET": "1" },
-  "setup": "Linear: a personal API key (Linear › Settings › Security & access). Builds and reviews use the gh CLI you're signed in to; list repos as owner/repo, comma separated."
+  "env": { "PERCH_LINEAR_KEY": "", "PERCH_WORK_REPOS": "", "PERCH_WORK_QUIET": "1", "PERCH_WORK_CALENDAR": "1", "PERCH_WORK_STAND": "45", "PERCH_WORK_WATER": "60", "PERCH_WORK_EYES": "20", "PERCH_WORK_WRAPUP": "17:30" },
+  "setup": "Linear: a personal API key (Linear › Settings › Security & access). Builds and reviews use the gh CLI you're signed in to; list repos as owner/repo, comma separated. Today asks macOS for Calendar and Reminders the first time (it shows as perch-hub); break timers are in minutes, 0 turns one off."
 }

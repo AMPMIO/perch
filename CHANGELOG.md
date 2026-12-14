@@ -6,6 +6,11 @@ commits that shipped them.
 ## Unreleased
 
 ### Added
+- **Today**, a second Work screen: your next meeting with a countdown and a tap to join it on the
+  Mac, meeting load next to your focus minutes, open Reminders to tick off, and stand, water and
+  look-away nudges that count only while you're at the Mac and hold during calls and meetings.
+  A wrap-up at 17:30 says what the day held and how tomorrow starts. Calendar and Reminders come
+  through a small EventKit helper; macOS asks once.
 - **Mini player.** While music plays, every other screen shows a strip along the bottom: the
   cover, the track and its time, shuffle, previous, play (in a ring that fills with the track),
   next, repeat, and a key up to the full player. The screen above lays itself out in what's left.

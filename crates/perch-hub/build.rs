@@ -17,6 +17,8 @@ fn main() {
   <key>CFBundleShortVersionString</key><string>{version}</string>
   <key>NSCameraUsageDescription</key><string>Perch shows your webcam on the Car Thing while its Camera screen is open.</string>
   <key>NSMicrophoneUsageDescription</key><string>Perch modules can listen to this Mac's microphone when you ask them to.</string>
+  <key>NSCalendarsFullAccessUsageDescription</key><string>Perch shows what's next in your calendar on the Car Thing's Work screens.</string>
+  <key>NSRemindersFullAccessUsageDescription</key><string>Perch shows your open reminders on the Car Thing's Work screens.</string>
 </dict>
 </plist>
 "#

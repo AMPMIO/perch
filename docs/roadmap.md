@@ -9,10 +9,8 @@
 Next, in this order:
 
 * **Agent screens to design**: the question pop-up and the Bots screen drawn to each theme's design
-* **Work, part two**: Up Next from your calendar (with a join button), a few lines from
-  Reminders, stand/sit, water and
-  look-away timers that pause when you're away or on a call, an end-of-day wrap-up; posture
-  tracking later
+* **Posture**: a webcam and a small local model noticing when you slump (opt in, nothing leaves
+  the Mac)
 * **Now Playing skins**, chosen apart from the theme: Glass (blurred cover, frosted panels),
   Jukebox (flip cards with what just played and what's next), Waveform (the sound first), and
   physical formats (vinyl, cassette, reel-to-reel, CD, MiniDisc) with your cover on the label and

@@ -38,7 +38,7 @@ def sim(script):
 # the README's sections show a few screens in Object, the default look
 README_SHOTS = os.path.join(ROOT, "docs", "img", "object")
 README_KEEP = {"nowplaying.png", "library.png", "request.png", "bots-idle.png", "inbox.png", "radial.png",
-               "work.png", "standby-clock.png", "sysmon.png", "deck.png", "homelab.png", "gaming.png"}
+               "work.png", "today.png", "standby-clock.png", "sysmon.png", "deck.png", "homelab.png", "gaming.png"}
 
 
 def screens(theme=THEME, shots=SHOTS, keep_only=None):

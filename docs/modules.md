@@ -33,6 +33,18 @@ latest GitHub Actions run of each repo you list (a banner when one breaks) and t
 waiting for your review, both through the `gh` CLI. Its options (a Linear API key, the repos) are
 on the Modules page of Perch for Mac.
 
+![Today: up next, meetings, reminders, breaks](img/screens/today.png)
+
+Next to it, **Today**: your next meeting from Calendar with a countdown (tap it to join on the
+Mac: Zoom, Meet, Teams and Webex links are found wherever the invite put them), how much of the
+day is meetings next to your focus minutes, your open Reminders (overdue first; tap for the
+list and tick them off), and break nudges: stand up every 45 minutes, water every hour, look
+away every 20. They count only while you're at the Mac, start again when you've been away, and
+hold while you're on a call or in a meeting (a call app or a browser using the microphone;
+dictation apps don't count). At 17:30 a wrap-up: focus blocks, meetings, reminders done, and
+how tomorrow starts. macOS asks once for Calendar and Reminders (it shows as perch-hub); the
+times and the wrap-up are options on the Modules page, and 0 turns a nudge off.
+
 ## Gaming
 
 ![Gaming: load, ping, play time, batteries, Discord](img/screens/gaming.png)
