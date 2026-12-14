@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use perch_proto::{Decision, Input, Msg, Notify, Request, Screen, Settings};
 
 use crate::images::Images;
-use crate::render::{layout, menu_geom, menu_top, np_zones};
+use crate::render::{menu_geom, menu_top, np_zones};
 use crate::theme::Theme;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -85,6 +85,8 @@ pub struct Prefs {
     pub game_best: u32,
     /// The warm filter over everything (see `fx::warm`).
     pub warm: bool,
+    /// The mini player along the bottom of other screens while music plays (see `mini`).
+    pub mini: bool,
 }
 
 impl Default for Prefs {
@@ -107,6 +109,7 @@ impl Default for Prefs {
             standby_faces: crate::standby::FACES.iter().map(|f| f.to_string()).collect(),
             game_best: 0,
             warm: false,
+            mini: true,
         }
     }
 }
@@ -185,6 +188,9 @@ impl Prefs {
         if let Some(v) = s.warm {
             self.warm = v;
         }
+        if let Some(v) = s.mini {
+            self.mini = v;
+        }
         if let Some(v) = &s.standby_faces {
             let f: Vec<String> = v.iter().filter(|x| crate::standby::FACES.contains(&x.as_str())).cloned().collect();
             if !f.is_empty() {
@@ -212,6 +218,7 @@ impl Prefs {
             standby_faces: Some(self.standby_faces.clone()),
             game_best: Some(self.game_best),
             warm: Some(self.warm),
+            mini: Some(self.mini),
         }
     }
 }
@@ -1030,6 +1037,12 @@ impl Ui {
         if let Some(out) = self.local_key(&cur, k, now) {
             return out;
         }
+        // the mini player along the bottom
+        if let Key::Tap(x, y) = k {
+            if let Some(out) = crate::mini::tap(self, x, y, now) {
+                return out;
+            }
+        }
         // the badge corner of the header opens the Notification Center
         if let Key::Tap(x, y) = k {
             let bleed = self.screens.get(&cur).map(|s| crate::render::fullbleed(s, &self.theme)).unwrap_or(false);
@@ -1128,7 +1141,7 @@ impl Ui {
     /// Move a menu's highlight by `delta` rows (or pages when `page`).
     fn menu_move(&mut self, screen: &str, menu: &str, delta: i64, page: bool) {
         let Some(s) = self.screens.get(screen) else { return };
-        let Some((i, r)) = layout(s, &self.theme).into_iter().find(|(i, _)| s.widgets[*i].id == menu) else { return };
+        let Some((i, r)) = crate::render::layout_ui(self, s).into_iter().find(|(i, _)| s.widgets[*i].id == menu) else { return };
         let w = &s.widgets[i];
         let n = w.items.len();
         if n == 0 {
@@ -1152,7 +1165,7 @@ impl Ui {
     pub(crate) fn tap(&mut self, cur: &str, x: f32, y: f32) -> Vec<Out> {
         let inside = |r: &[f32; 4]| x >= r[0] && x <= r[0] + r[2] && y >= r[1] && y <= r[1] + r[3];
         let Some(s) = self.screens.get(cur) else { return Vec::new() };
-        let Some((i, r)) = layout(s, &self.theme).into_iter().find(|(_, r)| inside(r)) else { return Vec::new() };
+        let Some((i, r)) = crate::render::layout_ui(self, s).into_iter().find(|(_, r)| inside(r)) else { return Vec::new() };
         let w = s.widgets[i].clone();
         match w.kind.as_str() {
             "menu" => {

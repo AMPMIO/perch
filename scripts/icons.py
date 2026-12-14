@@ -22,7 +22,7 @@ ICONS = [
     "play", "pause", "skip-back", "skip-forward", "shuffle", "repeat", "repeat-1", "library-big",
     "disc-3", "music-2", "volume-2", "volume-x", "heart", "check", "x", "mic", "bell", "bell-off",
     "moon", "sun", "bot", "terminal", "cpu", "wifi", "list-music", "radio", "sparkles",
-    "scroll-text", "message-square-plus", "chevron-left", "chevron-right", "square",
+    "scroll-text", "message-square-plus", "chevron-left", "chevron-right", "square", "chevron-up",
 ]
 
 

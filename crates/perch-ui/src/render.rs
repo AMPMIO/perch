@@ -32,12 +32,26 @@ pub fn fullbleed(s: &Screen, t: &Theme) -> bool {
 /// Grid placement: (widget index, [x, y, w, h]). Explicit `at` first-come, others auto-flow.
 /// Cells that would reach under the keep-out circle (the knob) are narrowed to clear it.
 pub fn layout(s: &Screen, t: &Theme) -> Vec<(usize, [f32; 4])> {
+    layout_in(s, t, CONTENT)
+}
+
+/// The layout on the device right now: with the mini player showing, the grid stops above it.
+pub fn layout_ui(ui: &Ui, s: &Screen) -> Vec<(usize, [f32; 4])> {
+    if crate::mini::shows(ui, &s.id) {
+        let [x, y, w, _] = CONTENT;
+        layout_in(s, &ui.theme, [x, y, w, crate::mini::TOP - 8.0 - y])
+    } else {
+        layout(s, &ui.theme)
+    }
+}
+
+fn layout_in(s: &Screen, t: &Theme, content: [f32; 4]) -> Vec<(usize, [f32; 4])> {
     if fullbleed(s, t) {
         return vec![(0, [0.0, 0.0, W as f32, H as f32])];
     }
     let cols = s.cols.max(1) as usize;
     let rows = s.rows.max(1) as usize;
-    let [x0, y0, w, h] = CONTENT;
+    let [x0, y0, w, h] = content;
     let cw = (w - GAP * (cols - 1) as f32) / cols as f32;
     let ch = (h - GAP * (rows - 1) as f32) / rows as f32;
     let mut occ = vec![false; cols * rows];
@@ -250,6 +264,9 @@ impl Renderer {
             } else {
                 header(&mut self.fonts, ui, pm, now);
             }
+        }
+        if trans.is_none() && full.is_none() && !si_req {
+            crate::mini::draw(&mut self.fonts, ui, pm, now);
         }
         if !ui.requests.is_empty() {
             if !si_req {
@@ -780,7 +797,7 @@ fn flash(f: &mut Fonts, ui: &Ui, pm: &mut Pixmap, now: Instant) {
 // ---------------------------------------------------------------- widgets
 
 fn draw_screen(f: &mut Fonts, ui: &Ui, s: &Screen, pm: &mut Pixmap, now: Instant) {
-    for (i, r) in layout(s, &ui.theme) {
+    for (i, r) in layout_ui(ui, s) {
         widget(f, ui, &s.id, &s.widgets[i], r, pm, now);
     }
 }

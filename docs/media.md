@@ -57,3 +57,11 @@ playlist button open the library. `python3 examples/make-skin.py` builds an orig
 | | |
 |---|---|
 | ![Built-in retro player](img/screens/retro.png) | ![A classic skin](img/skin.png) |
+
+## The mini player
+
+While music plays, the other screens keep a strip along the bottom with the cover, the track and
+its time, and the keys: shuffle, previous, play (its ring fills as the track plays), next, repeat,
+and the arrow up to the full player (or tap the cover). The screen above gets the rest of the
+height. Turn it off in Settings on the Car Thing, on Perch for Mac's Display card, or with
+`perch settings --mini off`.

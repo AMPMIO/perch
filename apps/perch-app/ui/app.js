@@ -1281,7 +1281,10 @@ function displaySettings(d) {
       sw(!!d.warm, (on) => setDevice({ warm: on }, on ? 'Warm filter on' : 'Warm filter off'))),
     h('label', { class: 'row muted', style: { marginTop: '8px' } },
       sw(!!(warmWithDark && warmWithDark.on), (on) => attempt(() => invoke('set_appearance', { followMac: null, warmWithDark: on }), on ? 'On with dark mode' : 'Saved')),
-      'Turn it on when the Mac goes dark, off when it’s light again'));
+      'Turn it on when the Mac goes dark, off when it’s light again'),
+    h('div', { class: 'spread', style: { marginTop: '14px' } },
+      h('div', {}, h('b', {}, 'Mini player'), h('p', { class: 'small muted' }, 'While music plays, the track, its time and its keys along the bottom of every other screen.')),
+      sw(d.mini !== false, (on) => setDevice({ mini: on }, on ? 'Mini player on' : 'Mini player off'))));
   return card;
 }
 

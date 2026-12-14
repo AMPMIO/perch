@@ -9,8 +9,6 @@
 Next, in this order:
 
 * **Agent screens to design**: the question pop-up and the Bots screen drawn to each theme's design
-* **Mini player**: an optional strip along the bottom of every screen with the track, time and
-  controls, so music stays at hand on Work, Deck or Stats
 * **Work, part two**: Up Next from your calendar (with a join button), a few lines from
   Reminders, stand/sit, water and
   look-away timers that pause when you're away or on a call, an end-of-day wrap-up; posture

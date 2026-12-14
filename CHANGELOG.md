@@ -6,6 +6,11 @@ commits that shipped them.
 ## Unreleased
 
 ### Added
+- **Mini player.** While music plays, every other screen shows a strip along the bottom: the
+  cover, the track and its time, shuffle, previous, play (in a ring that fills with the track),
+  next, repeat, and a key up to the full player. The screen above lays itself out in what's left.
+  On by default; Settings on the Car Thing, Perch for Mac's display card, or `perch settings
+  --mini off`.
 - **A question screen in every theme.** When an agent asks, Object, Sleeve, Daylight, Nightfall,
   Nocturnal, Phosphor and Swiss give the question the whole screen, to new Pen designs: the four
   buttons above the screen labelled along the top, who's asking, the question, the detail in a

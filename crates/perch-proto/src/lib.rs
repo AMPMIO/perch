@@ -566,6 +566,9 @@ pub struct Settings {
     /// The warm filter: less blue and a little less contrast over every screen, for late hours.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub warm: Option<bool>,
+    /// The mini player along the bottom of other screens while music plays.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mini: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]

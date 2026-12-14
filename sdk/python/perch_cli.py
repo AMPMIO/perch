@@ -53,6 +53,7 @@ def main(argv=None):
     st.add_argument("--brightness", type=int, help="5-100 (turns automatic brightness off)")
     st.add_argument("--auto-brightness", choices=onoff)
     st.add_argument("--warm", choices=onoff, help="the warm filter: less blue, softer contrast")
+    st.add_argument("--mini", choices=onoff, help="the mini player along the bottom of other screens")
     st.add_argument("--dim-after", type=int, metavar="MIN", help="dim after MIN idle minutes (0 = never)")
     st.add_argument("--off-after", type=int, metavar="MIN", help="screen off after MIN idle minutes (0 = never)")
     st.add_argument("--center", choices=onoff, help="Notification Center screen")
@@ -100,6 +101,8 @@ def main(argv=None):
             prefs["auto_brightness"] = onoff[args.auto_brightness]
         if args.warm:
             prefs["warm"] = onoff[args.warm]
+        if args.mini:
+            prefs["mini"] = onoff[args.mini]
         if args.dim_after is not None:
             prefs["dim_after_min"] = max(0, args.dim_after)
         if args.off_after is not None:

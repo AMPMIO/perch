@@ -353,6 +353,7 @@ impl Ui {
             row("Notifications", "All · Important only (questions, warnings, errors) · Do not disturb", self.level_name(), if p.dnd { "accent" } else { "" }),
             row("Notification Center", "The Notifications screen and the badge up top", on_off(p.center), ""),
             row("Knob direction", "Which way scrolls forward", if p.knob_reverse { "Reversed".into() } else { "Normal".into() }, ""),
+            row("Mini player", "The track and its keys along the bottom of other screens", on_off(p.mini), ""),
             row("About", &about, format!("v{}", env!("CARGO_PKG_VERSION")), ""),
             row("Restart Perch", "Restarts the screen app on the Car Thing", String::new(), ""),
         ];
@@ -388,7 +389,8 @@ impl Ui {
             }
             7 => p.center = !p.center,
             8 => p.knob_reverse = !p.knob_reverse,
-            9 => {
+            9 => p.mini = !p.mini,
+            10 => {
                 // seven presses on About, quickly
                 let (n, at) = self.about_taps;
                 let n = if now.saturating_duration_since(at).as_secs_f32() < 2.0 { n + 1 } else { 1 };
@@ -399,7 +401,7 @@ impl Ui {
                 }
                 return Vec::new();
             }
-            10 => {
+            11 => {
                 self.want_restart = true;
                 self.flash = Some(("Restarting".into(), false, now));
                 return Vec::new();

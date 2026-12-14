@@ -59,6 +59,7 @@ perch settings --brightness 40 --dim-after 5 --off-after 60
 perch settings --level important           # all | important | off
 perch settings --auto-brightness on
 perch settings --warm on
+perch settings --mini off
 perch show settings
 ```
 
