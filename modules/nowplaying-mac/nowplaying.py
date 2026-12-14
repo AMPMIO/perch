@@ -179,21 +179,38 @@ def active():
 
 
 def push_art(s):
+    cur["art_data"] = None
     try:
         if s["app"] == "Spotify" and s["art"].startswith("https://"):
             with urllib.request.urlopen(s["art"], timeout=5) as r:
-                p.image("art", data=r.read())
+                cur["art_data"] = r.read()
+                p.image("art", data=cur["art_data"])
         elif s["app"] == "Music":
             path = os.path.join("/tmp", f"perch-music-art-{os.getuid()}")
             if osa(MUSIC_ART % path) == "ok":
+                with open(path, "rb") as fh:
+                    cur["art_data"] = fh.read()
                 p.image("art", path=path)
     except Exception as e:  # art is best effort
         print(f"art: {e}", file=sys.stderr)
 
 
+def push_side(prefix, covers):
+    """The Jukebox look's neighbours: art-p1, art-p2 (just played), art-n1, art-n2 (next)."""
+    for i in range(2):
+        data = covers[i] if i < len(covers) else None
+        if data:
+            p.image(f"art-{prefix}{i + 1}", data=data, max=320)
+        else:
+            p.drop_image(f"art-{prefix}{i + 1}")
+
+
 # year, track number of the album and what plays next, per track: Music says the first two over
 # AppleScript; for Spotify they come from the Web API when it is connected (two calls a track)
 extra = {}
+played = []  # (title, artist), newest first
+played_art = []  # their covers (bytes or None), the same order
+next_art = {"urls": [], "data": []}  # covers of what's next (Spotify), by url
 
 
 def fetch_extra(key, s):
@@ -207,7 +224,21 @@ def fetch_extra(key, s):
             ex.update(year=(al.get("release_date") or "")[:4] or None, n=t.get("track_number"),
                       of=al.get("total_tracks"))
         q = (sp.call("GET", "/me/player/queue") or {}).get("queue") or []
-        ex["next"] = q[0].get("name") if q else None
+        ex["next"] = [(t.get("name") or "", ", ".join(a.get("name", "") for a in t.get("artists") or [])) for t in q[:2]] or None
+        urls = []
+        for t in q[:2]:
+            imgs = (t.get("album") or {}).get("images") or []
+            urls.append((imgs[1] if len(imgs) > 1 else imgs[0])["url"] if imgs else None)
+        if urls != next_art["urls"]:
+            data = []
+            for u in urls:
+                try:
+                    with urllib.request.urlopen(u, timeout=5) as r:
+                        data.append(r.read())
+                except Exception:
+                    data.append(None)
+            next_art.update(urls=urls, data=data)
+            push_side("n", data)
         ex["at"] = time.time()
     except Exception as e:  # extras are best effort
         print(f"media: track details: {e}", file=sys.stderr)
@@ -226,7 +257,7 @@ def widget(s):
                         duration=s["dur"], playing=s["playing"], level=s["vol"], style=style,
                         controls=CONTROLS, shuffle=cur["shuffle"], repeat=cur["repeat"],
                         year=ex.get("year") or s.get("year"), track=ex.get("n") or s.get("n"),
-                        tracks=ex.get("of") or s.get("of"), next=ex.get("next"))
+                        tracks=ex.get("of") or s.get("of"), next=ex.get("next"), played=played)
 
 
 def control(cmd):
@@ -498,7 +529,7 @@ def on_input(ev):
         open_library()
     elif zone == "style":
         # the theme's own player, then Glass, Waveform and the retro one, round again
-        order = ["modern", "glass", "waveform", "retro"]
+        order = ["modern", "glass", "waveform", "jukebox", "retro"]
         set_style(order[(order.index(style) + 1) % len(order)] if style in order else "modern")
     cur["sent_at"] = 0
 
@@ -526,6 +557,18 @@ while not p.closed:
             cur["shuffle"], cur["repeat"] = sh, rp
         key = (s["app"], s["id"])
         if key != cur["track"]:
+            # what just played, for the Jukebox look
+            last = cur.get("last")
+            if last and last[0] and last[0] != s["title"]:
+                if last in played:
+                    i = played.index(last)
+                    played.pop(i)
+                    played_art.pop(i)
+                played.insert(0, last)
+                played_art.insert(0, cur.get("art_data"))
+                del played[5:], played_art[5:]
+                push_side("p", played_art)
+            cur["last"] = (s["title"], s["artist"])
             cur["track"] = key
             push_art(s)
             p.patch("now", widget(s))

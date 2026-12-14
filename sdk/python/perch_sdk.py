@@ -133,19 +133,23 @@ class w:
     @staticmethod
     def nowplaying(id, title="", artist="", album=None, source="", image=None, position=None,
                    duration=None, playing=None, level=None, year=None, track=None, tracks=None,
-                   next=None, **kw):
-        """`year`, `track` (number) of `tracks` and `next` (the title that plays next) are optional;
-        themes that have room show them. They travel in items: [album, up next]."""
+                   next=None, played=None, **kw):
+        """`year`, `track` (number) of `tracks`, `next` (the title that plays next, or
+        (title, artist) pairs) and `played` ((title, artist) pairs, newest first) are optional; looks that have room show them. They
+        travel in items: [album, up next, played...]."""
         items = []
-        if album or year or track or next:
+        if album or year or track or next or played:
             it = {"label": album or ""}
             if year:
                 it["sub"] = str(year)
             if track:
                 it["value"] = f"{track}/{tracks}" if tracks else str(track)
             items.append(it)
-        if next:
-            items.append({"label": next, "value": "next"})
+        for n in ([next] if isinstance(next, str) else list(next or []))[:3]:
+            t_, a_ = (n, "") if isinstance(n, str) else (n[0], n[1] if len(n) > 1 else "")
+            items.append({"label": t_, "sub": a_ or "", "value": "next"} if a_ else {"label": t_, "value": "next"})
+        for title_, artist_ in (played or [])[:5]:
+            items.append({"label": title_, "sub": artist_ or "", "value": "played"})
         items = items or None
         return w._mk("nowplaying", id, source, text=title, sub=artist, items=items, image=image,
                      value=position, max=duration, playing=playing, level=level, **kw)

@@ -130,7 +130,7 @@ pub fn read() -> Privacy {
             id: "covers",
             title: "Spotify covers",
             host: "Spotify’s image server (i.scdn.co)",
-            sends: "A request for the cover of what the Spotify app is playing, the same picture the app shows.",
+            sends: "A request for the cover of what the Spotify app is playing (and, with Spotify connected, of the next two songs), the same pictures the app shows.",
             state: if config::modules().iter().any(|m| m.manifest.name == "media" && m.enabled) { "on_use" } else { "off" },
             note: "While the Spotify app plays and the Now Playing module is on. The Music app’s covers come from the app itself.".into(),
         },

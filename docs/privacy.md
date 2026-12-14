@@ -28,7 +28,7 @@ Each is off until you set it up. This is the complete list of what Perch itself 
 |---|---|---|
 | Open-Meteo | You set a city for the Weather face | The city's name (once, to look it up), then its coordinates every 15 minutes. No key, no account |
 | Spotify | You connect Spotify on the Music page | Your Spotify sign-in, to see and control playback and open your library. The Music app needs nothing outside |
-| Spotify's image server | The Spotify app plays while the Now Playing module is on | A request for the cover it's showing |
+| Spotify's image server | The Spotify app plays while the Now Playing module is on | A request for the cover it's showing (and, with Spotify connected, the next two songs' covers, for the Jukebox look) |
 | Linear | You give the Work module a Linear key | The key, to read your issues |
 | Slack | You add bots through Slack | What you say to those bots |
 | Your agents | You talk to one | What you say goes to that agent's own service, as if you'd typed it there |

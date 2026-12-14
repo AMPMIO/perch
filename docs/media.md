@@ -41,18 +41,19 @@ the picture is 2×2 pixels, once a second, and thrown away). Without it, or with
 
 ### Looks
 
-The player's **Style** key steps through four looks, whatever the theme:
+The player's **Style** key steps through five looks, whatever the theme:
 
 | Look | What it is |
 |---|---|
 | Modern | The theme's own player |
 | Glass | The cover blurred behind everything, a small sharp cover, the keys on one frosted pill |
 | Waveform | The track as a waveform you tap to seek, the playhead moving through it, live levels where it plays |
+| Jukebox | The covers in a row: the two songs that just played on the left, the one playing in the middle (it slides in when the song changes), the next two on the right (with Spotify connected). The room takes the cover's colour; the keys stay quiet. Tap a side card to go back or on |
 | Retro | The Winamp-style player (wear your own `.wsz` skin, below) |
 
 Perch remembers the one you picked.
 
-![Glass and Waveform](img/screens/looks.png)
+![Glass, Waveform, Jukebox and Retro](img/screens/looks.png)
 
 ### Skins
 

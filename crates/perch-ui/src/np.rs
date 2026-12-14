@@ -79,7 +79,7 @@ pub(crate) fn track<'a>(ui: &Ui, sid: &str, w: &'a Widget, now: Instant) -> Trac
         album: first.map(|i| i.label.as_str()).unwrap_or(""),
         year: first.map(|i| i.sub.as_str()).unwrap_or(""),
         num,
-        next: w.items.get(1).map(|i| i.label.as_str()).unwrap_or(""),
+        next: w.items.iter().skip(1).find(|i| i.value == "next").map(|i| i.label.as_str()).unwrap_or(""),
         app,
         host,
         playing: w.playing == Some(true),
