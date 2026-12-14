@@ -921,6 +921,8 @@ class Bot:
         self.used = time.time()
         self.starting = False
         self.speaker = None
+        # MUTE on the agent screen: don't read answers aloud for now (the bot's `speak` stays set)
+        self.muted = False
         saved = app.saved.get(cfg["name"], {})
         self.history = [tuple(h) for h in saved.get("history", [])][-40:]
         if self.history and self.history[-1][0] != "you":
@@ -1030,7 +1032,7 @@ class Bot:
                 self.history.append(("bot", plain(self.reply).strip(), time.time()))
             if self.state != "error":
                 self.state = "idle"
-                if self.cfg.get("speak") and self.reply.strip():
+                if self.cfg.get("speak") and not self.muted and self.reply.strip():
                     self.speak(plain(self.reply))
             self.remember()
         self.app.dirty()
@@ -1147,9 +1149,11 @@ class App:
         reply = plain(b.reply)
         roster = [{"label": x.cfg["name"], "sub": x.cfg["about"] + (f" · {x.model}" if x.model else ""), "tone": x.cfg["color"]}
                   for x in self.bots]
+        # the agent screens' MUTE key, for bots that read their answers aloud
+        controls = (["mute"] + (["muted"] if b.muted else [])) if b.cfg.get("speak") else []
         d = {"id": "bot", "kind": "bot", "label": b.cfg["name"], "tone": b.cfg["color"], "state": state,
              "sub": sub[:200], "text": reply[-1200:] if state == "talking" else reply[:1200],
-             "items": roster, "sel": self.sel}
+             "items": roster, "sel": self.sel, "controls": controls}
         if LAYOUT == "split":
             # the conversation beside the face: the last exchanges, and what it's doing right now
             lines = [{"label": "you" if who == "you" else "bot", "sub": plain(text)[:500]} for who, text, _ in b.history[-10:]]
@@ -1207,6 +1211,20 @@ class App:
         if scr == "main" and b:
             if kind in ("knob", "swipe"):
                 self.switch(1 if ev.get("value", 0) > 0 else -1)
+            elif kind == "tap" and "#" in (ev.get("widget") or ""):
+                # the keys on a theme's own agent screen
+                key = ev["widget"].split("#", 1)[1]
+                if key == "new":
+                    b.new_conversation()
+                elif key == "stop" and (b.busy or b.state == "talking"):
+                    b.stop_talking()
+                elif key == "log":
+                    self.open_log()
+                elif key == "mute":
+                    b.muted = not b.muted
+                    if b.muted and b.speaker and b.speaker.poll() is None:
+                        b.speaker.terminate()
+                    self.dirty()
             elif kind in ("press", "tap"):
                 if b.busy or b.state == "talking":
                     b.stop_talking()

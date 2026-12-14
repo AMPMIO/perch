@@ -30,7 +30,8 @@ Built in:
   cover turned down, so the little screen gives off as little light (and as little blue) as it
   can.
 - **Phosphor**: a late-90s field radio on a green CRT. Scan lines, a dithered picture window,
-  blocky readouts, the knob as a tuning dial, and the track as a subtitle.
+  blocky readouts, the knob as a tuning dial, and the track as a subtitle. Its Bots screen is a
+  call on the radio: your agents are the stations round the knob, and HOLD TO TALK is the big key.
 - **Swiss**: white paper, black ink, one red. A huge flush-left title on a six-column grid and
   seven equal squares to press.
 

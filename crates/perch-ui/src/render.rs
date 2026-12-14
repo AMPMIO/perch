@@ -24,10 +24,9 @@ fn keepout_aware(kind: &str) -> bool {
 /// Now Playing in a theme with its own layout owns the whole screen, as designed: no header (each
 /// layout carries its own source line and clock where the design puts them).
 pub fn fullbleed(s: &Screen, t: &Theme) -> bool {
-    crate::np::styled(t)
-        && s.widgets.len() == 1
-        && s.widgets[0].kind == "nowplaying"
-        && s.widgets[0].style != "retro"
+    let one = s.widgets.len() == 1;
+    (one && crate::np::styled(t) && s.widgets[0].kind == "nowplaying" && s.widgets[0].style != "retro")
+        || (one && crate::agent::designed(t) && s.widgets[0].kind == "bot")
 }
 
 /// Grid placement: (widget index, [x, y, w, h]). Explicit `at` first-come, others auto-flow.
@@ -797,6 +796,7 @@ fn widget(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, r: [f32; 4], pm: &mut P
         "clock" => clock_w(f, ui, w, r, pm, now),
         "image" => image_w(f, ui, w, r, pm),
         "video" => video_w(f, ui, w, r, pm, now, false),
+        "bot" if crate::agent::applies(t, r) => crate::agent::draw(f, ui, sid, w, pm, now),
         "bot" if crate::overhaul::on(ui) => crate::overhaul::bot(f, ui, w, r, pm, now),
         "bot" => crate::bot::draw(f, ui, w, r, pm, now),
         "button" => button(f, ui, sid, w, r, pm, now),
@@ -1549,6 +1549,10 @@ fn voice(f: &mut Fonts, ui: &Ui, pm: &mut Pixmap, now: Instant) {
     note_card(f, ui, pm, now);
     let t = &ui.theme;
     let Some(v) = &ui.voice else { return };
+    // the agent screen shows you talking in its own design
+    if crate::agent::showing(ui) && !ui.noting && !matches!(v, VoiceUi::Heard { error: true, .. }) {
+        return;
+    }
     let secs = now.saturating_duration_since(ui.started).as_secs_f32();
     let (cx, cy) = (W as f32 / 2.0, 236.0);
     match v {

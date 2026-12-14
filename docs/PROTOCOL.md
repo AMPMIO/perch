@@ -62,7 +62,7 @@ Common: `id` (required), `kind`, `label` (small caps heading), `tone`
 | `text` | `text` wrapped paragraph |
 | `clock` | local time from the hub's clock; `sub` overrides the date |
 | `image` | `image` id, cover-fit with rounded corners |
-| `bot` | an agent's face: `label` name, `state` (`idle`/`starting`/`listening`/`thinking`/`talking`/`error`, animated by the device), `tone` colour (`#rrggbb`), `text` latest answer, `sub` what you said or what it's doing, `items[]` the roster (`label`, `sub` kind/model, `tone`) drawn as dots, `sel` this bot |
+| `bot` | an agent's face: `label` name, `state` (`idle`/`starting`/`listening`/`thinking`/`talking`/`error`, animated by the device), `tone` colour (`#rrggbb`), `text` latest answer, `sub` what you said or what it's doing, `items[]` the roster (`label`, `sub` kind/model, `tone`) drawn as dots, `sel` this bot, `controls` `mute` when it reads answers aloud (plus `muted` while that's off). A theme with its own agent screen (Phosphor) reports its keys as taps on `<id>#new`, `#stop`, `#log`, `#mute` |
 | `video` | `image` id fed by `frame` messages, cover-fit; `label` in a pill (red dot while frames arrive, "paused" after 2 s without); `text` while waiting for the first frame; `style: "full"` fills the screen, no header |
 | `nowplaying` | `text` title, `sub` artist, `items[0].label` album (its `sub` the year, its `value` the track number, `"3/9"`), `items[1].label` what plays next, `label` source, `image` art, `value` position s, `max` duration s, `playing`, `level` volume 0..1; `style`: `""` modern or `"retro"`; `controls[]` (`shuffle` `repeat` `library` `style`), `shuffle` (`off`/`on`/`smart`), `repeat` (`off`/`one`/`all`) |
 
@@ -74,7 +74,7 @@ its own while `playing`, and a changed `level` shows a volume ring. Send state, 
 The knob pages between screens unless the visible screen has `"knob": "capture"`, in which case
 turns and presses go to its owner as `input`. Back returns to the first screen; presets 1-4 jump
 to `screen.order.presets` (or arrive as `input kind=preset` when unassigned). Taps report the
-widget id; `nowplaying` reports `<id>#prev`, `<id>#toggle`, `<id>#next` for its transport.
+widget id; `nowplaying` reports `<id>#prev`, `<id>#toggle`, `<id>#next` for its transport, and a `bot` on a designed agent screen `<id>#new`, `#stop`, `#log`, `#mute`.
 While a `request` is open it owns every control: the knob scrolls its text and then moves
 through the options, press/tap picks, Back or preset 1 dismisses, 2 opens `open` on the Mac, 3
 snoozes it for 10 minutes and 4 shows the next one.

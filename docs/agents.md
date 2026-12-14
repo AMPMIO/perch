@@ -89,6 +89,11 @@ one). `perch say "…"` types to it from the Mac.
 |---|---|---|
 | ![](img/screens/bots-thinking.png) | ![](img/screens/bots-talking.png) | ![](img/screens/bots-error.png) |
 
+Themes with their own agent screen draw it their way. In Phosphor it's a call on the field radio:
+the agents are stations round the knob, the readout counts the call, the answer runs as
+subtitles, and the keys along the bottom are HOLD TO TALK (hold it and speak, or tap it to talk
+until you tap it again), NEW CALL, STOP, LOG and, for a bot with `speak = true`, MUTE.
+
 With no config it finds Hermes, Claude Code and Grok on the Mac:
 
 * **Hermes** and **Grok** speak ACP (the [Agent Client Protocol](https://agentclientprotocol.com)):

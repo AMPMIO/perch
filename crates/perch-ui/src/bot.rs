@@ -11,19 +11,19 @@ use tiny_skia::Pixmap;
 use crate::draw::*;
 use crate::state::Ui;
 use crate::text::{Fonts, BOLD, SANS};
-use crate::theme::{mix, parse_hex, Rgb};
+use crate::theme::{mix, parse_hex, Rgb, Theme};
 
 /// States that move, so the device keeps redrawing while one is showing.
 pub fn animating(w: &Widget) -> bool {
     matches!(w.state.as_str(), "thinking" | "talking" | "listening" | "starting")
 }
 
-fn phase(now: Instant) -> f32 {
+pub(crate) fn phase(now: Instant) -> f32 {
     static ORIGIN: OnceLock<Instant> = OnceLock::new();
     now.saturating_duration_since(*ORIGIN.get_or_init(|| now)).as_secs_f32()
 }
 
-fn status_word(state: &str) -> &'static str {
+pub(crate) fn status_word(state: &str) -> &'static str {
     match state {
         "thinking" => "Thinking…",
         "talking" => "Talking",
@@ -49,73 +49,8 @@ pub fn draw(f: &mut Fonts, ui: &Ui, w: &Widget, r: [f32; 4], pm: &mut Pixmap, no
     // ---- the face
     let rad = if split { (ht * 0.22).min(86.0) } else { (ht * 0.27).min(110.0) };
     let cx = if split { x + lw / 2.0 } else { x + 34.0 + rad + 14.0 };
-    let bounce = if state == "talking" { (ph * 9.0).sin().abs() * 3.0 } else { 0.0 };
-    let cy = if split { y + ht * 0.36 } else { y + ht * 0.47 } - bounce;
-    glow(pm, cx - rad - 10.0, cy - rad - 10.0, rad * 2.0 + 20.0, rad * 2.0 + 20.0, rad + 10.0, c, 0.35);
-    if state == "listening" {
-        for k in 0..2 {
-            let p = ((ph / 1.3) + k as f32 * 0.5).fract();
-            if let Some(path) = arc_path(cx, cy, rad + 8.0 + p * 44.0, 0.0, 359.9) {
-                stroke(pm, &path, c, ((1.0 - p) * 200.0) as u8, 4.0, false);
-            }
-        }
-    }
-    let body = if state == "error" { mix(c, t.err, 0.55) } else { c };
-    circle(pm, cx, cy, rad, mix(body, t.bg, 0.4), 255);
-    circle(pm, cx, cy, rad - 6.0, body, 255);
-    if let Some(shine) = arc_path(cx, cy, rad - 16.0, 200.0, 55.0) {
-        stroke(pm, &shine, mix(body, [255, 255, 255], 0.55), 150, 5.0, true);
-    }
-    let ink = mix(body, [0, 0, 0], 0.78);
-
-    // eyes
-    let (look_x, look_y) = match state {
-        "thinking" => (9.0 + (ph * 1.4).sin() * 3.0, -10.0),
-        "listening" => (0.0, -2.0),
-        _ => (0.0, 0.0),
-    };
-    // blink only while the face is moving anyway: a still frame must never catch it mid-blink
-    let blink = animating(w) && (ph % 3.7) < 0.14;
-    let (ew, eh) = match state {
-        "listening" => (rad * 0.24, rad * 0.40),
-        "thinking" => (rad * 0.19, rad * 0.26),
-        "error" => (rad * 0.26, rad * 0.07),
-        _ => (rad * 0.21, rad * 0.33),
-    };
-    let eh = if blink { rad * 0.05 } else { eh };
-    for side in [-1.0f32, 1.0] {
-        let ex = cx + side * rad * 0.33 + look_x - ew / 2.0;
-        let ey = cy - rad * 0.16 + look_y - eh / 2.0;
-        fill_rrect(pm, ex, ey, ew, eh, ew.min(eh) / 2.0, ink, 255);
-    }
-
-    // mouth
-    let my = cy + rad * 0.34;
-    match state {
-        "talking" => {
-            let open = 0.25 + 0.75 * ((ph * 11.0).sin() * 0.6 + (ph * 17.0).sin() * 0.4).abs();
-            let mh = 6.0 + rad * 0.26 * open;
-            let mw = rad * 0.46;
-            fill_rrect(pm, cx - mw / 2.0, my - mh / 2.0, mw, mh, (mh / 2.0).min(mw / 2.0), ink, 255);
-        }
-        "listening" => circle(pm, cx, my, rad * 0.09, ink, 255),
-        "thinking" => fill_rrect(pm, cx + rad * 0.05, my - 3.0, rad * 0.24, 6.0, 3.0, ink, 255),
-        "error" => fill_rrect(pm, cx - rad * 0.2, my - 3.0, rad * 0.4, 6.0, 3.0, ink, 255),
-        _ => {
-            if let Some(path) = arc_path(cx, my - rad * 0.2, rad * 0.26, 25.0, 130.0) {
-                stroke(pm, &path, ink, 255, 6.0, true);
-            }
-        }
-    }
-
-    // thinking: three dots chasing round the face
-    if state == "thinking" || state == "starting" {
-        for k in 0..3 {
-            let a = ph * 3.4 - k as f32 * 0.42;
-            let (dx, dy) = (a.cos() * (rad + 22.0), a.sin() * (rad + 22.0));
-            circle(pm, cx + dx, cy + dy, 8.0 - k as f32 * 2.0, c, [255u8, 170, 100][k]);
-        }
-    }
+    let cy = if split { y + ht * 0.36 } else { y + ht * 0.47 };
+    face(pm, t, w, c, cx, cy, rad, ph);
 
     // roster dots under the face
     let n = w.items.len();
@@ -219,6 +154,80 @@ pub fn draw(f: &mut Fonts, ui: &Ui, w: &Widget, r: [f32; 4], pm: &mut Pixmap, no
     };
     let hint = f.fit(SANS, 13.0, hint, right(hint_y - 13.0, hint_y) - tx);
     f.draw(pm, SANS, 13.0, &hint, tx, hint_y, t.faint);
+}
+
+/// The face, centred on (`cx`, `cy`): what the bot is doing shows in its eyes and mouth, rings
+/// while it listens, dots chasing round it while it thinks, a bounce while it talks.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn face(pm: &mut Pixmap, t: &Theme, w: &Widget, c: Rgb, cx: f32, cy: f32, rad: f32, ph: f32) {
+    let state = w.state.as_str();
+    let bounce = if state == "talking" { (ph * 9.0).sin().abs() * 3.0 } else { 0.0 };
+    let cy = cy - bounce;
+    glow(pm, cx - rad - 10.0, cy - rad - 10.0, rad * 2.0 + 20.0, rad * 2.0 + 20.0, rad + 10.0, c, 0.35);
+    if state == "listening" {
+        for k in 0..2 {
+            let p = ((ph / 1.3) + k as f32 * 0.5).fract();
+            if let Some(path) = arc_path(cx, cy, rad + 8.0 + p * 44.0, 0.0, 359.9) {
+                stroke(pm, &path, c, ((1.0 - p) * 200.0) as u8, 4.0, false);
+            }
+        }
+    }
+    let body = if state == "error" { mix(c, t.err, 0.55) } else { c };
+    circle(pm, cx, cy, rad, mix(body, t.bg, 0.4), 255);
+    circle(pm, cx, cy, rad - 6.0, body, 255);
+    if let Some(shine) = arc_path(cx, cy, rad - 16.0, 200.0, 55.0) {
+        stroke(pm, &shine, mix(body, [255, 255, 255], 0.55), 150, 5.0, true);
+    }
+    let ink = mix(body, [0, 0, 0], 0.78);
+
+    // eyes
+    let (look_x, look_y) = match state {
+        "thinking" => (9.0 + (ph * 1.4).sin() * 3.0, -10.0),
+        "listening" => (0.0, -2.0),
+        _ => (0.0, 0.0),
+    };
+    // blink only while the face is moving anyway: a still frame must never catch it mid-blink
+    let blink = animating(w) && (ph % 3.7) < 0.14;
+    let (ew, eh) = match state {
+        "listening" => (rad * 0.24, rad * 0.40),
+        "thinking" => (rad * 0.19, rad * 0.26),
+        "error" => (rad * 0.26, rad * 0.07),
+        _ => (rad * 0.21, rad * 0.33),
+    };
+    let eh = if blink { rad * 0.05 } else { eh };
+    for side in [-1.0f32, 1.0] {
+        let ex = cx + side * rad * 0.33 + look_x - ew / 2.0;
+        let ey = cy - rad * 0.16 + look_y - eh / 2.0;
+        fill_rrect(pm, ex, ey, ew, eh, ew.min(eh) / 2.0, ink, 255);
+    }
+
+    // mouth
+    let my = cy + rad * 0.34;
+    match state {
+        "talking" => {
+            let open = 0.25 + 0.75 * ((ph * 11.0).sin() * 0.6 + (ph * 17.0).sin() * 0.4).abs();
+            let mh = 6.0 + rad * 0.26 * open;
+            let mw = rad * 0.46;
+            fill_rrect(pm, cx - mw / 2.0, my - mh / 2.0, mw, mh, (mh / 2.0).min(mw / 2.0), ink, 255);
+        }
+        "listening" => circle(pm, cx, my, rad * 0.09, ink, 255),
+        "thinking" => fill_rrect(pm, cx + rad * 0.05, my - 3.0, rad * 0.24, 6.0, 3.0, ink, 255),
+        "error" => fill_rrect(pm, cx - rad * 0.2, my - 3.0, rad * 0.4, 6.0, 3.0, ink, 255),
+        _ => {
+            if let Some(path) = arc_path(cx, my - rad * 0.2, rad * 0.26, 25.0, 130.0) {
+                stroke(pm, &path, ink, 255, 6.0, true);
+            }
+        }
+    }
+
+    // thinking: three dots chasing round the face
+    if state == "thinking" || state == "starting" {
+        for k in 0..3 {
+            let a = ph * 3.4 - k as f32 * 0.42;
+            let (dx, dy) = (a.cos() * (rad + 22.0), a.sin() * (rad + 22.0));
+            circle(pm, cx + dx, cy + dy, 8.0 - k as f32 * 2.0, c, [255u8, 170, 100][k]);
+        }
+    }
 }
 
 /// The conversation as bubbles, newest at the bottom: yours on the right, the bot's on the left

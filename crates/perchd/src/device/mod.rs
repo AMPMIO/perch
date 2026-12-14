@@ -197,6 +197,9 @@ fn run(rot: u32, port: u16) -> R<()> {
     let mut last_stats = Instant::now().checked_sub(Duration::from_secs(5)).unwrap_or_else(Instant::now);
     let mut last_draw = Instant::now().checked_sub(Duration::from_secs(5)).unwrap_or_else(Instant::now);
     let mut ptt = talk::Ptt::default();
+    // TALK on the agent screen: when the finger came down on it (a short touch keeps the mic on
+    // until the next one, a long one sends when you let go)
+    let mut touch_talk: Option<Instant> = None;
 
     loop {
         let now = Instant::now();
@@ -235,8 +238,39 @@ fn run(rot: u32, port: u16) -> R<()> {
                     ui.key(k, now)
                 }
                 Ev::Touch(t) => {
+                    let was = ui.touch;
                     ui.touch = t;
-                    Vec::new()
+                    match (was, t) {
+                        (None, Some((x, y))) => {
+                            let on_talk = perch_ui::agent::talk_zone(ui)
+                                .is_some_and(|z| x >= z[0] && x <= z[0] + z[2] && y >= z[1] && y <= z[1] + z[3]);
+                            if !on_talk {
+                                Vec::new()
+                            } else if ptt.talk.is_some() {
+                                touch_talk = None;
+                                run_act(talk::Act::Stop, &mut ptt, ui, &hubs, &peers, &tx, now)
+                            } else {
+                                touch_talk = Some(now);
+                                run_act(talk::Act::Start { latch: false }, &mut ptt, ui, &hubs, &peers, &tx, now)
+                            }
+                        }
+                        (Some(_), None) => match touch_talk.take() {
+                            Some(at) if now.saturating_duration_since(at) < Duration::from_millis(450) => {
+                                // a tap: keep listening until TALK (or Back) is touched again
+                                if let Some(talk) = ptt.talk.as_mut() {
+                                    talk.latched = true;
+                                }
+                                if let Some(perch_ui::state::VoiceUi::Listening { latched, .. }) = ui.voice.as_mut() {
+                                    *latched = true;
+                                }
+                                *dirty = true;
+                                Vec::new()
+                            }
+                            Some(_) => run_act(talk::Act::Stop, &mut ptt, ui, &hubs, &peers, &tx, now),
+                            None => Vec::new(),
+                        },
+                        _ => Vec::new(),
+                    }
                 }
                 Ev::Back(down) => {
                     let a = if down { ptt.down(now) } else { ptt.up(now) };

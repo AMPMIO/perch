@@ -6,6 +6,12 @@ commits that shipped them.
 ## Unreleased
 
 ### Added
+- **Phosphor's agent screen**: the Bots screen as a call on the field radio. The agent's face in
+  the dithered window, a transmit meter (your voice while you talk, its voice while it answers),
+  the call time as the big readout (the local time while it stands by), the answer as subtitles,
+  and the roster as stations round the knob with the needle on the one on air. Its keys: HOLD TO
+  TALK (hold it and speak, or tap it to talk until you tap it again), NEW CALL, STOP, LOG, and
+  MUTE for bots that read their answers aloud.
 - **Nocturnal**, a seventh theme for late nights: near-black, dim warm type, one low red, and the
   cover turned down.
 - **Follow the Mac**: Daylight and Nightfall switch with macOS light and dark mode (Appearance

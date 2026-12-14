@@ -357,7 +357,7 @@ pub(crate) fn still_key(ui: &Ui, w: &Widget, extra: &[&str]) -> u64 {
 }
 
 /// A rectangle outline drawn inside its box, `wd` px thick.
-fn frame(pm: &mut Pixmap, z: [f32; 4], wd: f32, c: Rgb) {
+pub(crate) fn frame(pm: &mut Pixmap, z: [f32; 4], wd: f32, c: Rgb) {
     let [x, y, w, h] = z;
     rect(pm, x, y, w, wd, c, 255);
     rect(pm, x, y + h - wd, w, wd, c, 255);
@@ -736,7 +736,7 @@ const RADIO_KEYS: [(&str, [f32; 4]); 7] = [
 
 /// Pen's ordered dither (shaders/dither.glsl): 2 px cells, four shades between `dark` and `light`
 /// picked by a 4x4 Bayer threshold, so the record cover reads like a picture on a radio's CRT.
-fn dither(pm: &mut Pixmap, z: [f32; 4], dark: Rgb, light: Rgb) {
+pub(crate) fn dither(pm: &mut Pixmap, z: [f32; 4], dark: Rgb, light: Rgb) {
     let bayer2 = |x: f32, y: f32| ((x.floor() * 0.5 + y.floor() * y.floor() * 0.75) % 1.0 + 1.0) % 1.0;
     let bayer4 = |x: f32, y: f32| bayer2(x * 0.5, y * 0.5) * 0.25 + bayer2(x, y);
     let (x0, y0) = (z[0].max(0.0) as usize, z[1].max(0.0) as usize);
@@ -780,7 +780,7 @@ fn dither(pm: &mut Pixmap, z: [f32; 4], dark: Rgb, light: Rgb) {
     }
 }
 
-fn tri_fill(pm: &mut Pixmap, pts: [(f32, f32); 3], c: Rgb) {
+pub(crate) fn tri_fill(pm: &mut Pixmap, pts: [(f32, f32); 3], c: Rgb) {
     if let Some(p) = polyline(&[pts[0], pts[1], pts[2], pts[0]]) {
         fill(pm, &p, c, 255);
     }

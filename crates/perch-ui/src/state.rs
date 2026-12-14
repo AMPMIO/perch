@@ -257,6 +257,8 @@ pub struct Ui {
     pub theme: Theme,
     pub screens: HashMap<String, Screen>,
     pub tweens: HashMap<(String, String), Tween>,
+    /// When each bot's current call began (it left standby): the agent screen's call time.
+    pub(crate) calls: HashMap<(String, String), Instant>,
     pub(crate) arrival: Vec<String>,
     pub order: Vec<String>,
     pub presets: Vec<String>,
@@ -375,6 +377,7 @@ impl Ui {
             theme: Theme::default(),
             screens: HashMap::new(),
             tweens: HashMap::new(),
+            calls: HashMap::new(),
             arrival: Vec::new(),
             order: Vec::new(),
             presets: Vec::new(),
@@ -630,6 +633,24 @@ impl Ui {
         self.tweens.insert(key, tw);
     }
 
+    /// Start or end each bot's call clock as its state moves in and out of standby.
+    fn note_calls(&mut self, screen: &str, now: Instant) {
+        let Some(s) = self.screens.get(screen) else { return };
+        for w in s.widgets.iter().filter(|w| w.kind == "bot") {
+            let key = (screen.to_string(), w.id.clone());
+            if matches!(w.state.as_str(), "listening" | "thinking" | "talking") {
+                self.calls.entry(key).or_insert(now);
+            } else {
+                self.calls.remove(&key);
+            }
+        }
+    }
+
+    /// Seconds since a bot's call began, if it's in one.
+    pub fn call_secs(&self, screen: &str, id: &str, now: Instant) -> Option<f32> {
+        self.calls.get(&(screen.to_string(), id.to_string())).map(|at| now.saturating_duration_since(*at).as_secs_f32())
+    }
+
     fn value_of_tween(&self, screen: &str, id: &str, now: Instant) -> Option<f32> {
         let t = self.tweens.get(&(screen.to_string(), id.to_string()))?;
         let k = crate::ease_out(now.saturating_duration_since(t.at).as_secs_f32() / TWEEN);
@@ -670,6 +691,7 @@ impl Ui {
                 for wid in ids {
                     self.retween(&id, &wid, now);
                 }
+                self.note_calls(&id, now);
                 // First real screen wins over the device's own status page. Until somebody
                 // picks a screen, the one you were on (after a hub restart), or else the first
                 // in `order`, takes over when it arrives: not whichever module was quickest.
@@ -710,11 +732,13 @@ impl Ui {
                 for wid in touched {
                     self.retween(&id, &wid, now);
                 }
+                self.note_calls(&id, now);
             }
             Msg::ScreenRemove { id } => {
                 self.screens.remove(&id);
                 self.arrival.retain(|x| x != &id);
                 self.tweens.retain(|(s, _), _| s != &id);
+                self.calls.retain(|(s, _), _| s != &id);
                 self.menus.retain(|(s, _), _| s != &id);
                 if self.current.as_deref() == Some(id.as_str()) {
                     self.current = self.nav_list().into_iter().next();
@@ -1163,6 +1187,12 @@ impl Ui {
                     None => vec![input(cur, "tap", &w.id, 0)],
                 }
             }
+            "bot" if crate::agent::applies(&self.theme, r) => match crate::agent::zones(&w).iter().find(|(_, z)| inside(z)) {
+                // TALK starts the mic on the device itself, as the finger comes down
+                Some(("talk", _)) => Vec::new(),
+                Some((name, _)) => vec![input(cur, "tap", &format!("{}#{}", w.id, name), 0)],
+                None => Vec::new(),
+            },
             _ => vec![input(cur, "tap", &w.id, 0)],
         }
     }
