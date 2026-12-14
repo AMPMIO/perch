@@ -170,19 +170,82 @@ def later(fn, *args):
 
 
 # ---------------------------------------------------------------------------- now playing
+# ---------------------------------------------------------------------------- any audio
+# Whatever macOS says is playing (a YouTube tab, a podcast app...), from system-np.js. Spotify
+# and Music come through their own scripting, which knows more (shuffle, repeat, the library).
+SYS_JS = os.path.join(HERE, "system-np.js")
+ANY = os.environ.get("PERCH_MEDIA_ANY", "on") != "off"
+OWN = {"com.spotify.client", "com.apple.Music"}
+sysnp = {"s": None, "t": 0.0}
+
+
+def sys_watch():
+    while not p.closed:
+        try:
+            proc = subprocess.Popen(["osascript", "-l", "JavaScript", SYS_JS, "watch"], stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL, text=True)
+            for line in proc.stdout:
+                try:
+                    sysnp["s"], sysnp["t"] = json.loads(line), time.time()
+                except ValueError:
+                    continue
+                wake.set()
+        except OSError as e:
+            print(f"media: any audio: {e}", file=sys.stderr)
+        time.sleep(5)
+
+
+def sys_state():
+    d = sysnp["s"]
+    if not ANY or not d or not d.get("title"):
+        return None
+    bundle = d.get("parent") or d.get("bundle") or ""
+    if bundle in OWN:
+        return None
+    # the knob turns the Mac's own volume for these
+    if time.time() - sysnp.get("vol_at", 0) > 10:
+        sysnp["vol_at"] = time.time()
+        v = osa("output volume of (get volume settings)")
+        if v and v.isdigit():
+            cur["vol"] = int(v) / 100.0
+    return {"app": d.get("app") or "Media", "sys": True, "bundle": bundle, "playing": bool(d.get("playing")),
+            "title": d["title"], "artist": d.get("artist") or "", "album": d.get("album") or "",
+            "pos": float(d.get("pos") or 0), "dur": float(d.get("dur") or 0),
+            "art": d.get("art") or d.get("icon") or "", "vol": cur["vol"], "id": f"{bundle}:{d.get('id', '')}",
+            "shuffle": "off", "repeat": "off", "t": sysnp["t"]}
+
+
+def sys_do(*args):
+    try:
+        subprocess.run(["osascript", "-l", "JavaScript", SYS_JS, *map(str, args)], capture_output=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        print(f"media: any audio: {e}", file=sys.stderr)
+
+
 def active():
     states = [s for s in (poll(a) for a in APPS if running(a)) if s]
+    other = sys_state()
     playing = [s for s in states if s["playing"]]
     if playing:
         return playing[0]
-    same = [s for s in states if s["app"] == cur["app"]]
-    return (same or states or [None])[0]
+    if other and other["playing"]:
+        return other
+    same = [s for s in states + ([other] if other else []) if s["app"] == cur["app"]]
+    return (same or states or [other])[0]
 
 
 def push_art(s):
     cur["art_data"] = None
     try:
-        if s["app"] == "Spotify" and s["art"].startswith("https://"):
+        if s.get("sys"):
+            # the media's own picture when the system has it, else the app's icon
+            if s["art"] and os.path.exists(s["art"]):
+                with open(s["art"], "rb") as fh:
+                    cur["art_data"] = fh.read()
+                p.image("art", data=cur["art_data"], max=640)
+            else:
+                p.drop_image("art")
+        elif s["app"] == "Spotify" and s["art"].startswith("https://"):
             with urllib.request.urlopen(s["art"], timeout=5) as r:
                 cur["art_data"] = r.read()
                 p.image("art", data=cur["art_data"])
@@ -320,6 +383,12 @@ def fetch_extra(key, s):
 
 
 def widget(s):
+    if s and s.get("sys"):
+        # no shuffle, repeat or library for a browser tab
+        return w.nowplaying("np", title=s["title"], artist=s["artist"], album=s["album"] or None,
+                            source=f"{s['app']} · {host}", image="art", position=round(pos_now(s), 1),
+                            duration=s["dur"] or None, playing=s["playing"], level=s["vol"], style=style,
+                            controls=["style"], shuffle="off", repeat="off", looks=looks_on())
     if not s:
         return w.nowplaying("np", source=f"{host}", style=style, playing=False, controls=CONTROLS,
                             shuffle="off", repeat="off", looks=looks_on())
@@ -332,7 +401,20 @@ def widget(s):
                         tracks=ex.get("of") or s.get("of"), next=ex.get("next"), played=played, looks=looks_on())
 
 
+SYS_CMDS = {"playpause": 2, "play": 0, "pause": 1, "next track": 4, "previous track": 5}
+
+
 def control(cmd):
+    s = cur["s"]
+    if s and s.get("sys"):
+        # anything else playing: the system passes the command on to it
+        if cmd in SYS_CMDS:
+            sys_do("cmd", SYS_CMDS[cmd])
+        elif cmd.startswith("set player position to "):
+            sys_do("seek", cmd.rsplit(" ", 1)[-1])
+        elif cmd.startswith("set sound volume to "):
+            osa(f"set volume output volume {cmd.rsplit(' ', 1)[-1]}")
+        return
     app = cur["app"]
     if app and running(app):
         osa(f'tell application "{app}" to {cmd}')
@@ -641,6 +723,7 @@ p.screen("now", [widget(None)], title="Now Playing", cols=1, rows=1, knob="captu
 load_history()
 if played:
     push_side("p", played_art)
+threading.Thread(target=sys_watch, daemon=True).start()
 
 while not p.closed:
     s = active()

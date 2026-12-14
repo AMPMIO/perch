@@ -39,6 +39,14 @@ the picture is 2×2 pixels, once a second, and thrown away). Without it, or with
 `PERCH_MEDIA_VISUALISER=off`, the bars stay animated but don't follow the music.
 `perch-spectrum --file song.mp3` prints the bands for a file, for tuning without a sound.
 
+### Anything else playing
+
+When neither Spotify nor Music is playing, Now Playing shows whatever macOS says is playing: a
+YouTube video in a browser tab, a podcast app, anything that tells the system (it's what Control
+Center shows). Play, pause, next, previous and seeking go to it; the knob turns the Mac's volume.
+Shuffle, repeat and the library are for Spotify and Music. It asks the system on this Mac, not
+the site or the app. `PERCH_MEDIA_ANY=off` keeps Now Playing to Spotify and Music.
+
 ### Looks
 
 The player's **Style** key steps through five looks, whatever the theme:
@@ -51,7 +59,9 @@ The player's **Style** key steps through five looks, whatever the theme:
 | Jukebox | The covers in a row: the two songs that just played on the left, the one playing in the middle (it slides in when the song changes), the next two on the right (with Spotify connected). The room takes the cover's colour; the keys stay quiet. Tap a side card to go back or on |
 | Retro | The Winamp-style player (wear your own `.wsz` skin, below) |
 
-Perch remembers the one you picked.
+Perch remembers the one you picked. On the Mac app's Music page you see them all: click one to
+wear it, and switch on the ones you want close at hand. Then **Style** on the Car Thing opens a
+wheel of them round the knob: turn it and press, or tap one.
 
 ![Glass, Waveform, Jukebox and Retro](img/screens/looks.png)
 

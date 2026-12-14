@@ -81,9 +81,9 @@ perch notify "Backup finished" --tone ok
 
 `modules/bots` puts your agents on the Car Thing, one face each. It smiles when it's ready,
 its eyes go wide while you talk, dots circle while it thinks or uses a tool, and its mouth moves
-as the answer streams in. Hold Back to talk to the one on screen, turn the knob or swipe for the
-next, press to stop it mid-answer (or, when it's idle, to see the conversation and start a new
-one). `perch say "…"` types to it from the Mac.
+as the answer streams in. Tap TALK (or hold Back) to talk to the one on screen, turn the knob or
+swipe for the next, press to stop it mid-answer (or, when it's idle, to open its log).
+`perch say "…"` types to it from the Mac.
 
 | Thinking | Talking | Can't connect |
 |---|---|---|
@@ -91,10 +91,22 @@ one). `perch say "…"` types to it from the Mac.
 
 Every theme draws the Bots screen its own way, in the places its Now Playing uses: the face
 where the cover goes, the agent's name as the title, what it says under it, and the same keys
-in the same slots. The big middle key is TALK (hold it and speak, or tap it to talk until you
-tap it again), the arrows step through your agents, and the rest are LOG, NEW, STOP and, for a
-bot with `speak = true`, MUTE. In Phosphor it's a call on the field radio: the agents are
-stations round the knob and the answer runs as subtitles.
+in the same slots. The knob picks the agent (the roster turns the same way the knob does). The
+big middle key is TALK: tap it, speak, tap it again to send (Back works too: hold it while you
+speak, or double-press it to keep listening). While you dictate, CANCEL (where Previous sits on
+Now Playing) throws it away so you can start over. The rest are LOG, NEW, STOP and, for a bot
+with `speak = true`, MUTE.
+
+* **CALL**, for agents you can call (Grok Bot's voice chat): starts the call in the agent's own
+  app, through the Mac's microphone and speakers. In a call the middle key mutes your mic and
+  CANCEL (in red) hangs up.
+* **LOG** lists what that agent asked you on the Car Thing and how each ended (approved, denied,
+  answered at the computer), then the conversation, newest first. Tap one to read it whole. The
+  hub keeps the record in `~/.config/perch/requests.jsonl`, on your Mac only.
+
+In Phosphor it's a call on the field radio: the agents are stations round the knob and the
+answer runs as subtitles; CANCEL takes NEW's place while you dictate and CALL takes STOP's when
+there's nothing to stop.
 
 With no config it finds Hermes, Claude Code and Grok on the Mac:
 
@@ -121,9 +133,9 @@ Perch for Mac's Agents page sets most of this up for you:
   makes a key first if this Mac has none). *Check the connection* says whether ssh gets in and
   the agent is there.
 * **Grok Bot**: pick which of your Bots get a face from the dropdown; Perch talks to them
-  through the Grok Bot app's window. Press the knob on one for its conversation list:
-  *Voice chat* presses the app's own Start voice chat button, so you talk to the Bot through
-  the Mac's microphone and speakers (*End the voice chat* in the same place ends it).
+  through the Grok Bot app's window. CALL presses the app's own Start voice chat button, so you
+  talk to the Bot through the Mac's microphone and speakers (the middle key mutes the app's mic,
+  CANCEL ends the call; *Voice chat* in its log does the same).
 * **Through Slack**: any bot that's a member of your Slack and answers when mentioned (a Grok
   Bot, a Hermes or Claude Slack app, your own). Perch posts your message where it is and reads
   its reply. One Slack user token (`chat:write` and the `history` scopes) serves them all.
