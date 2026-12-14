@@ -127,6 +127,14 @@ pub fn read() -> Privacy {
             note: "Connect or disconnect on the Music page. Music on this Mac needs nothing outside.".into(),
         },
         Service {
+            id: "covers",
+            title: "Spotify covers",
+            host: "Spotify’s image server (i.scdn.co)",
+            sends: "A request for the cover of what the Spotify app is playing, the same picture the app shows.",
+            state: if config::modules().iter().any(|m| m.manifest.name == "media" && m.enabled) { "on_use" } else { "off" },
+            note: "While the Spotify app plays and the Now Playing module is on. The Music app’s covers come from the app itself.".into(),
+        },
+        Service {
             id: "linear",
             title: "Linear",
             host: "Linear (api.linear.app)",
