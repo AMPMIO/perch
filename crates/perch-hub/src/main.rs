@@ -10,6 +10,7 @@ mod config;
 mod device;
 mod hub;
 mod notes;
+mod perms;
 mod images;
 mod keys;
 mod lock;
@@ -55,6 +56,16 @@ fn main() {
             std::process::exit(1);
         }
     };
+
+    // settings and keys (Spotify, Slack, Linear…) live in ~/.config/perch: only you may open it
+    #[cfg(unix)]
+    if let Ok(home) = std::env::var("HOME") {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::path::Path::new(&home).join(".config/perch");
+        if dir.is_dir() {
+            let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+        }
+    }
 
     let (tx, rx) = channel();
     let ids: sources::Ids = Arc::new(AtomicU64::new(1));

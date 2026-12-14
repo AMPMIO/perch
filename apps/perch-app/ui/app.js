@@ -1236,7 +1236,7 @@ pages.voice = async () => {
       h('p', { class: 'small muted' }, 'For popups, Transcribe and paste, and music commands. Your dictation app brings its own.'),
       status(!!v.whisper, 'whisper.cpp', v.whisper || 'Installs with Homebrew.',
         !v.whisper && h('button', { class: 'primary', disabled: !v.brew, onclick: () => runJob('brew-whisper', l1, null, () => draw()) }, v.brew ? 'Install' : 'Homebrew not found'), l1),
-      status(!!v.model, 'Speech model', v.model ? `Whisper small.en · ${v.model_mb} MB` : 'Whisper small.en, about 190 MB. Good with names.',
+      status(!!v.model, 'Speech model', v.model ? `Whisper small.en · ${v.model_mb} MB` : 'Whisper small.en, about 190 MB, downloaded from Hugging Face when you press Download. Good with names.',
         !v.model && h('button', { class: 'primary', onclick: () => runJob('model', l2, null, () => draw()) }, 'Download'), l2)));
     box.replaceChildren(...next.childNodes);
   };
@@ -1622,6 +1622,60 @@ const FACES = [
   ['analog', 'Analog clock', 'A watch face with a ticking second hand.'],
   ['words', 'Word clock', '“It’s twenty past nine.”'],
 ];
+
+pages.privacy = async () => {
+  main.append(h('h1', {}, 'Privacy'), h('p', { class: 'lede' },
+    'Perch runs on this Mac and the Car Thing. There’s no Perch server and no account, and Perch collects nothing: no analytics, no crash reports, no tracking.'));
+  const body = h('div', {});
+  main.append(body);
+  const STATE = {
+    granted: ['ok', 'Allowed'], off: ['warn', 'Off'], not_asked: ['', 'Not asked yet'], denied: ['err', 'Not allowed'],
+    restricted: ['err', 'Blocked by a profile'], write_only: ['warn', 'Add only'], not_running: ['', 'Open the app to check'], unknown: ['', 'Unknown'],
+  };
+  const SVC = { on: ['accent', 'On'], off: ['', 'Off'], once: ['', 'Downloaded once'], on_use: ['', 'When you use it'] };
+  const pill = ([cls, label]) => h('span', { class: 'pill' + (cls ? ' ' + cls : '') }, label);
+  const draw = async () => {
+    const p = await invoke('privacy').catch(() => null);
+    if (!p) return;
+    const next = h('div', {});
+    // where things go
+    next.append(h('div', { class: 'card' }, h('h2', {}, 'What stays here'),
+      h('div', { class: 'status-row' }, h('span', { class: 'tick ok' }, '✓'), h('div', {}, h('b', {}, 'The Car Thing talks only to this Mac'), h('div', { class: 'small muted' }, 'Over the USB cable. It has no Wi-Fi and never reaches the internet itself.'))),
+      h('div', { class: 'status-row' }, h('span', { class: 'tick' + (p.local_only ? ' ok' : '') }, p.local_only ? '✓' : '!'),
+        h('div', {}, h('b', {}, p.local_only ? 'The hub only listens on this Mac' : 'The hub listens on your network'),
+          h('div', { class: 'small muted' }, p.local_only ? `This app, the modules and your agents reach it at ${p.listen}. Nothing else on your network can.` : `hub.toml sets [api] bind = "${p.listen}", so other machines on your network can reach it. Set it back to 127.0.0.1 unless you need that.`))),
+      h('div', { class: 'status-row' }, h('span', { class: 'tick ok' }, '✓'), h('div', {}, h('b', {}, 'Speech is turned into text on this Mac'), h('div', { class: 'small muted' }, 'With whisper.cpp. Recordings are deleted once they’re transcribed.'))),
+      h('div', { class: 'status-row' }, h('span', { class: 'tick ok' }, '✓'), h('div', {}, h('b', {}, 'Your settings and keys stay in your home folder'), h('div', { class: 'small muted' }, '~/.config/perch, readable only by you.')))));
+
+    // outside services
+    next.append(h('div', { class: 'card' }, h('h2', {}, 'Outside services, only when you turn them on'),
+      h('p', { class: 'small muted' }, 'Everything Perch can reach on the internet. Each is off until you set it up.'),
+      ...p.services.map((s) => h('div', { class: 'status-row' },
+        h('span', { class: 'tick' + (s.state === 'on' ? ' ok' : '') }, s.state === 'on' ? '↗' : '·'),
+        h('div', { style: { flex: '1', minWidth: '0' } }, h('b', {}, s.title), h('span', { class: 'small muted' }, ' · ' + s.host),
+          h('div', { class: 'small' }, s.sends), s.note && h('div', { class: 'small muted' }, s.note)),
+        pill(SVC[s.state] || SVC.off)))));
+
+    // permissions
+    const settings = (pane) => h('button', { class: 'mini', onclick: () => invoke('open', { target: pane }).catch(() => {}) }, 'Open in System Settings');
+    next.append(h('div', { class: 'card' }, h('h2', {}, 'What macOS lets Perch do'),
+      h('p', { class: 'small muted' }, p.hub
+        ? 'These belong to perch-hub, the part that runs in the background. macOS asks the first time a feature needs one; Perch never needs them all.'
+        : 'perch-hub isn’t running, so these can’t be read right now.'),
+      ...p.permissions.map((q) => h('div', { class: 'status-row' },
+        h('span', { class: 'tick' + (q.state === 'granted' ? ' ok' : '') }, q.state === 'granted' ? '✓' : '·'),
+        h('div', { style: { flex: '1', minWidth: '0' } }, h('b', {}, q.title), h('div', { class: 'small muted' }, q.uses),
+          q.apps.length > 0 && h('div', { class: 'chips', style: { marginTop: '6px' } },
+            q.apps.map((a) => h('span', { class: 'small' }, a.name + ' ', pill(STATE[a.state] || STATE.unknown))))),
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', flex: 'none' } },
+          q.apps.length === 0 && pill(STATE[q.state] || STATE.unknown), settings(q.pane)))),
+      h('p', { class: 'small muted', style: { marginTop: '10px' } }, 'Turned one on or off? Some only take effect once the hub restarts. ',
+        h('button', { onclick: () => attempt(() => invoke('hub', { action: 'restart' }), 'Hub restarted').then(() => setTimeout(draw, 2500)) }, 'Restart the hub'))));
+    body.replaceChildren(...next.childNodes);
+  };
+  await draw();
+  every(6000, draw);
+};
 
 pages.standby = async () => {
   main.append(h('h1', {}, 'Standby'), h('p', { class: 'lede' },

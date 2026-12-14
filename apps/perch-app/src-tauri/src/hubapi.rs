@@ -55,6 +55,27 @@ pub fn snapshot(images: bool) -> Result<Snapshot, String> {
     Err("perch-hub didn't answer (is it an older version? restart it)".into())
 }
 
+/// What macOS lets the hub do (the hub answers for itself: permissions belong to perch-hub).
+pub fn permissions() -> Result<Vec<perch_proto::Permission>, String> {
+    let mut s = connect()?;
+    s.set_read_timeout(Some(Duration::from_secs(8))).ok();
+    send(&mut s, &Msg::Hello(Hello { v: 1, role: "client".into(), name: "perch-app".into(), ..Default::default() }))?;
+    send(&mut s, &Msg::Status(Status { perms: true, ..Default::default() }))?;
+    let mut r = BufReader::new(s);
+    let mut line = String::new();
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while Instant::now() < deadline {
+        line.clear();
+        if r.read_line(&mut line).map_err(|e| e.to_string())? == 0 {
+            break;
+        }
+        if let Ok(Msg::Status(st)) = Msg::parse(&line) {
+            return Ok(st.permissions);
+        }
+    }
+    Err("perch-hub didn't answer".into())
+}
+
 /// Fire-and-forget messages as a client (e.g. a test notification).
 pub fn post(msgs: &[Msg]) -> Result<(), String> {
     let mut s = connect()?;

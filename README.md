@@ -144,7 +144,12 @@ it over USB.
 
 <img src="docs/img/object/sysmon.png" alt="The system monitor, drawn by perchd" width="400" />
 
-**[Architecture →](docs/ARCHITECTURE.md) · [Hardware notes →](docs/HARDWARE.md) · [Roadmap →](docs/roadmap.md) · [Changelog →](CHANGELOG.md)**
+**Private by design.** There's no Perch server and no account, and Perch collects nothing. The
+Car Thing talks only to your Mac, speech is transcribed on the Mac, and the few outside services
+(weather, Spotify, Slack…) stay off until you turn them on. The app's Privacy page lists each
+one and every macOS permission, live.
+
+**[Privacy →](docs/privacy.md) · [Architecture →](docs/ARCHITECTURE.md) · [Hardware notes →](docs/HARDWARE.md) · [Roadmap →](docs/roadmap.md) · [Changelog →](CHANGELOG.md)**
 
 ## Thanks
 

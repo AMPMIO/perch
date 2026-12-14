@@ -495,6 +495,8 @@ impl Hub {
                         v.sort_by_key(|(seq, _)| *seq);
                         v.into_iter().map(|(_, r)| r).collect()
                     },
+                    perms: false,
+                    permissions: if q.perms { crate::perms::check() } else { Vec::new() },
                 };
                 self.reply(src, Msg::Status(st));
             }

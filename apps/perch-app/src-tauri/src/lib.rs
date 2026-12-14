@@ -11,6 +11,7 @@ mod connect;
 mod hubapi;
 mod jobs;
 mod paths;
+mod privacy;
 mod skins;
 mod system;
 
@@ -850,6 +851,12 @@ fn test_notify() -> Result<(), String> {
     })])
 }
 
+/// The Privacy page: permissions as perch-hub has them, and every outside service and whether it's on.
+#[tauri::command(async)]
+fn privacy() -> privacy::Privacy {
+    privacy::read()
+}
+
 /// Open a folder, file or https URL with the default handler.
 #[tauri::command]
 fn open(target: String) -> Result<(), String> {
@@ -905,6 +912,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             overview,
+            privacy,
             waiting,
             answer,
             agents_now,

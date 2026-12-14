@@ -6,6 +6,8 @@ commits that shipped them.
 ## Unreleased
 
 ### Added
+- Privacy page in Perch for Mac: what stays on the Mac, every outside service Perch can reach with whether it's on, and every macOS permission with its live state and a button to its pane in System Settings. The hub answers for its own permissions (`status` with `perms`) without making macOS ask. Also in `docs/privacy.md`.
+- The hub keeps `~/.config/perch` readable only by you (`chmod 700`): it holds your Spotify, Slack and Linear keys.
 - Now Playing looks: the Style key now steps Modern → Glass → Waveform → Retro, whatever the theme. Glass blurs the cover behind the player (made once per cover; ~14 ms a frame on the Car Thing after that). Waveform draws the track as a waveform you tap to seek, with live levels at the playhead.
 - **Today**, a second Work screen: your next meeting with a countdown and a tap to join it on the
   Mac, meeting load next to your focus minutes, open Reminders to tick off, and stand, water and

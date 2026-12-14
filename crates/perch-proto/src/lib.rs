@@ -648,6 +648,23 @@ pub struct Status {
     /// can answer one with a `decision`; the device's copy goes away.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub requests: Vec<Request>,
+    /// Asking: include `permissions` in the answer (macOS only; it takes a moment).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub perms: bool,
+    /// What macOS lets the hub do (Privacy & Security), when asked with `perms`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub permissions: Vec<Permission>,
+}
+
+/// One macOS privacy permission as the hub has it. `id` is accessibility, screen, camera,
+/// microphone, calendars, reminders or automation (with the app's bundle id in `target`).
+/// `state` is granted, off, not_asked, denied, restricted, write_only, not_running or unknown.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct Permission {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub target: String,
+    pub state: String,
 }
 
 /// A transcript. `text` empty + `error` set when recognition failed.

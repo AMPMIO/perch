@@ -13,6 +13,7 @@
 * [Voice](voice.md): push-to-talk, music by voice, dictation, quick notes
 * [Modules](modules.md): Work, Gaming, Deck, Standby, video and camera
 * [Themes](themes.md): the seven built-in looks, day and night, and making your own
+* [Privacy](privacy.md): what stays on your Mac, every outside service, and the permissions
 
 **Building on it**
 
