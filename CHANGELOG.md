@@ -29,6 +29,8 @@ commits that shipped them.
   whatever the theme's family.
 
 ### Fixed
+- Second Impact's launch on the Car Thing ran up to 2 s behind the one on the Mac (the hub reads
+  `hub.toml` every 2 s). Perch for Mac now hands the theme to the hub the moment you press it.
 - Type on the device was about a quarter smaller than designed: ab_glyph sizes text by line
   height, CSS and Pen by the em. Design-faithful screens now size by the em (`text::EXACT`).
 - Now Playing is fast on the Car Thing: the still part of each layout is drawn once per track

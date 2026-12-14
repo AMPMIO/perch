@@ -429,7 +429,16 @@ fn set_theme(name: String) -> Result<(), String> {
 /// The easter egg: start (or end) Second Impact on the Car Thing.
 #[tauri::command]
 fn second_impact(on: bool) -> Result<String, String> {
-    config::second_impact(on)
+    let next = config::second_impact(on)?;
+    if on {
+        // Hand the theme to the hub now: it only looks at hub.toml every 2 s, and the Car
+        // Thing's launch sequence starts when the theme lands, so it ran up to 2 s behind ours.
+        let t = perch_proto::themes::resolve(&perch_proto::Theme { name: Some(next.clone()), ..Default::default() }, config::custom_theme);
+        std::thread::spawn(move || {
+            let _ = hubapi::post(&[perch_proto::Msg::Theme(t)]);
+        });
+    }
+    Ok(next)
 }
 
 /// A theme in full (a built-in or one of yours), for the editor.
