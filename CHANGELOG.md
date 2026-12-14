@@ -47,6 +47,9 @@ commits that shipped them.
   whatever the theme's family.
 
 ### Fixed
+- Phosphor draws faster on the Car Thing: the CRT glass redoes only the patches of the screen that
+  changed (not whole rows), with shifts instead of divisions, and the dither's tone curve is a
+  table. The agent screen runs at about 25 to 40 frames a second while it moves.
 - Perch for Mac: Buttons opens on Button 1, and picking Button 5 no longer resizes the page. The
   Overview's Modules card lists the same modules as the Modules page; Claude's three connections
   (Claude Code's permission prompts, Claude Code and the desktop app asking questions) show on the

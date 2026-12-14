@@ -20,7 +20,7 @@ use crate::fx;
 use crate::np::{dither, ell, frame, tw, tx, tx_center, tx_right, wrap, zone};
 use crate::state::{Ui, VoiceUi};
 use crate::text::{Fonts, SANS};
-use crate::theme::{mix, parse_hex, Theme};
+use crate::theme::{mix, parse_hex, Rgb, Theme};
 use crate::{H, W};
 
 /// Whether the theme has its own agent screen.
@@ -229,16 +229,30 @@ fn portrait(ui: &Ui, w: &Widget, st: &str, pm: &mut Pixmap, ph: f32) {
     match ui.images.get(&w.image) {
         Some(i) => fx::art(pm, &i.pm, z[0], z[1], z[2], z[3], 0.0),
         None => {
-            let Some(mut win) = Pixmap::new(z[2] as u32, z[3] as u32) else { return };
-            let bg = mix(t.bg, t.surface, 0.5);
-            win.fill(tiny_skia::Color::from_rgba8(bg[0], bg[1], bg[2], 255));
             let c = parse_hex(&w.tone).unwrap_or(t.accent);
+            let (cx, cy, rad) = (z[2] / 2.0, z[3] / 2.0 + 4.0, 70.0);
+            let bg = mix(t.bg, t.surface, 0.5);
+            thread_local! {
+                static GROUND: std::cell::RefCell<Option<((Rgb, Rgb), Pixmap)>> = const { std::cell::RefCell::new(None) };
+            }
+            let Some(mut win) = GROUND.with(|g| {
+                let mut g = g.borrow_mut();
+                if g.as_ref().is_none_or(|(k, _)| *k != (c, bg)) {
+                    let mut p = Pixmap::new(z[2] as u32, z[3] as u32)?;
+                    p.fill(tiny_skia::Color::from_rgba8(bg[0], bg[1], bg[2], 255));
+                    glow(&mut p, cx - rad - 10.0, cy - rad - 10.0, rad * 2.0 + 20.0, rad * 2.0 + 20.0, rad + 10.0, c, 0.35);
+                    *g = Some(((c, bg), p));
+                }
+                g.as_ref().map(|(_, p)| p.clone())
+            }) else {
+                return;
+            };
             let mut shown = w.clone();
             shown.state = match st {
                 "hearing" => "thinking".into(),
                 s => s.into(),
             };
-            crate::bot::face(&mut win, t, &shown, c, z[2] / 2.0, z[3] / 2.0 + 4.0, 70.0, ph);
+            crate::bot::face_only(&mut win, t, &shown, c, cx, cy, rad, ph);
             pm.draw_pixmap(z[0] as i32, z[1] as i32, win.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
         }
     }

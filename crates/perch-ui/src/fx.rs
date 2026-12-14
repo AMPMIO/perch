@@ -337,8 +337,8 @@ struct CrtLut {
     key: u64,
     /// per output pixel: the top-left source pixel it reads (the bulge) and the bilinear weights
     from: Vec<u32>,
-    wx: Vec<u8>,
-    wy: Vec<u8>,
+    wx: Vec<u16>,
+    wy: Vec<u16>,
     /// scanline x vignette, per pixel, in 1/256ths
     mul: Vec<u16>,
     /// glow added for a blurred level 0..255, per channel (g squared x glow x tint)
@@ -346,6 +346,8 @@ struct CrtLut {
     /// the last frame before and after the glass, so unchanged rows are copied, not recomputed
     prev_src: Vec<u8>,
     prev_out: Vec<u8>,
+    /// last-but-one frame's buffer, reused for the next
+    spare: Vec<u8>,
 }
 
 thread_local! {
@@ -358,6 +360,7 @@ fn blur_u8(a: &mut [u8], w: usize, h: usize, sigma: f32) {
     for b in boxes(sigma) {
         let r = (b - 1) / 2;
         let k = (2 * r + 1) as u32;
+        let inv = (65536 + k / 2) / k;
         // across into tmp, then down back into a
         for horizontal in [true, false] {
             let (len, lines) = if horizontal { (w, h) } else { (h, w) };
@@ -366,7 +369,7 @@ fn blur_u8(a: &mut [u8], w: usize, h: usize, sigma: f32) {
                 let (s, d): (&[u8], &mut [u8]) = if horizontal { (&*a, &mut tmp[..]) } else { (&tmp[..], &mut *a) };
                 let mut acc: u32 = (0..=r.min(len - 1)).map(|i| s[at(i)] as u32).sum();
                 for i in 0..len {
-                    d[at(i)] = (acc / k) as u8;
+                    d[at(i)] = ((acc * inv + 32768) >> 16).min(255) as u8;
                     if i + r + 1 < len {
                         acc += s[at(i + r + 1)] as u32;
                     }
@@ -404,8 +407,8 @@ pub fn crt(pm: &mut Pixmap, tint: Rgb, pitch: f32, depth: f32, glow: f32, vig: f
                     let sy = ((0.5 + cv * k) * h as f32 - 0.5).clamp(0.0, (h - 1) as f32);
                     let (x0, y0) = (sx.floor() as usize, sy.floor() as usize);
                     from.push((y0 * w + x0) as u32);
-                    wx.push(((sx - x0 as f32) * 255.0).round() as u8);
-                    wy.push(((sy - y0 as f32) * 255.0).round() as u8);
+                    wx.push(((sx - x0 as f32) * 256.0).round() as u16);
+                    wy.push(((sy - y0 as f32) * 256.0).round() as u16);
                     mul.push((scan * (1.0 - vig * (cu * cu + cv * cv) * 2.4).max(0.0) * 256.0).round() as u16);
                 }
             }
@@ -416,93 +419,157 @@ pub fn crt(pm: &mut Pixmap, tint: Rgb, pitch: f32, depth: f32, glow: f32, vig: f
                     *v = (gf * gf * glow * tint[ch] as f32).round() as u16;
                 }
             }
-            *c = Some(CrtLut { key, from, wx, wy, mul, bloom, prev_src: Vec::new(), prev_out: Vec::new() });
+            *c = Some(CrtLut { key, from, wx, wy, mul, bloom, prev_src: Vec::new(), prev_out: Vec::new(), spare: Vec::new() });
         }
         let Some(lut) = c.as_mut() else { return };
-        let src = pm.data().to_vec();
         let row = w * 4;
-        // which rows changed since the last frame; the glass reaches ~20 px (bloom and bulge)
+        // this frame, plus a spare row and pixel for the sampler's neighbours (reusing a buffer:
+        // the frame is 1.5 MB, and allocating that each frame is slow on the device)
+        let mut src = std::mem::take(&mut lut.spare);
+        src.clear();
+        src.extend_from_slice(pm.data());
+        src.resize(src.len() + row + 8, 0);
+        // which 8 px blocks changed since the last frame; the glass reaches ~20 px (bloom and
+        // bulge), so a change redoes every block within REACH of it
+        const B: usize = 8;
+        const REACH: usize = 3; // blocks
+        let (bw, bh) = (w.div_ceil(B), h.div_ceil(B));
         let fresh = lut.prev_src.len() != src.len();
-        let mut need = vec![fresh; h];
+        let mut changed = vec![fresh; bw * bh];
         if !fresh {
-            const REACH: usize = 24;
             for y in 0..h {
-                if src[y * row..(y + 1) * row] != lut.prev_src[y * row..(y + 1) * row] {
-                    for n in need.iter_mut().take((y + REACH + 1).min(h)).skip(y.saturating_sub(REACH)) {
-                        *n = true;
+                let (a, b) = (&src[y * row..(y + 1) * row], &lut.prev_src[y * row..(y + 1) * row]);
+                if a == b {
+                    continue;
+                }
+                for bx in 0..bw {
+                    let (x0, x1) = (bx * B * 4, ((bx + 1) * B).min(w) * 4);
+                    if a[x0..x1] != b[x0..x1] {
+                        changed[(y / B) * bw + bx] = true;
                     }
                 }
             }
-            if !need.iter().any(|n| *n) {
+            if !changed.iter().any(|c| *c) {
                 pm.data_mut().copy_from_slice(&lut.prev_out);
+                lut.spare = src;
                 return;
             }
         }
-        let mut out = if fresh { vec![0u8; src.len()] } else { std::mem::take(&mut lut.prev_out) };
-        let (hw, hh) = (w / 2, h / 2);
-        let mut y = 0;
-        while y < h {
-            if !need[y] {
-                y += 1;
+        // grow each change by REACH blocks, across then down
+        let mut wide = vec![false; bw * bh];
+        for by in 0..bh {
+            for bx in (0..bw).filter(|bx| changed[by * bw + bx]) {
+                for x in bx.saturating_sub(REACH)..(bx + REACH + 1).min(bw) {
+                    wide[by * bw + x] = true;
+                }
+            }
+        }
+        let mut need = vec![false; bw * bh];
+        for by in 0..bh {
+            for bx in (0..bw).filter(|bx| wide[by * bw + bx]) {
+                for y in by.saturating_sub(REACH)..(by + REACH + 1).min(bh) {
+                    need[y * bw + bx] = true;
+                }
+            }
+        }
+        // one patch per connected group of blocks: its bounding box
+        let mut seen = vec![false; bw * bh];
+        let mut patches = Vec::new();
+        for i0 in 0..bw * bh {
+            if !need[i0] || seen[i0] {
                 continue;
             }
-            let start = y;
-            while y < h && need[y] {
-                y += 1;
+            let (mut x0, mut y0, mut x1, mut y1) = (bw, bh, 0, 0);
+            let mut stack = vec![i0];
+            seen[i0] = true;
+            while let Some(i) = stack.pop() {
+                let (bx, by) = (i % bw, i / bw);
+                (x0, y0, x1, y1) = (x0.min(bx), y0.min(by), x1.max(bx + 1), y1.max(by + 1));
+                let mut go = |j: usize| {
+                    if need[j] && !seen[j] {
+                        seen[j] = true;
+                        stack.push(j);
+                    }
+                };
+                if bx > 0 {
+                    go(i - 1);
+                }
+                if bx + 1 < bw {
+                    go(i + 1);
+                }
+                if by > 0 {
+                    go(i - bw);
+                }
+                if by + 1 < bh {
+                    go(i + bw);
+                }
             }
-            crt_rows(lut, &src, &mut out, w, h, hw, hh, start, y);
+            patches.push(((y0 * B, (y1 * B).min(h)), (x0 * B, (x1 * B).min(w))));
+        }
+        let mut out = if fresh { vec![0u8; w * h * 4] } else { std::mem::take(&mut lut.prev_out) };
+        let (hw, hh) = (w / 2, h / 2);
+        for (rows, cols) in patches {
+            crt_rows(lut, &src, &mut out, w, h, hw, hh, rows, cols);
         }
         pm.data_mut().copy_from_slice(&out);
         lut.prev_out = out;
-        lut.prev_src = src;
+        lut.spare = std::mem::replace(&mut lut.prev_src, src);
     });
 }
 
-/// The glass for output rows `y0..y1`: a blurred half-size copy of the band (with room for the
-/// blur to reach in), then bulge, bloom, scanlines and vignette per pixel, in integers.
+/// The glass for output rows `y0..y1`, columns `x0..x1`: a blurred half-size copy of the patch
+/// (with room for the blur to reach in), then bulge, bloom, scanlines and vignette per pixel, in
+/// integers.
 #[allow(clippy::too_many_arguments)]
-fn crt_rows(lut: &CrtLut, src: &[u8], out: &mut [u8], w: usize, h: usize, hw: usize, hh: usize, y0: usize, y1: usize) {
+fn crt_rows(lut: &CrtLut, src: &[u8], out: &mut [u8], w: usize, h: usize, hw: usize, hh: usize, (y0, y1): (usize, usize), (x0, x1): (usize, usize)) {
     const PAD: usize = 12;
     let (ha, hb) = ((y0 / 2).saturating_sub(PAD), ((y1 + 1) / 2 + PAD).min(hh));
-    let rows = hb - ha;
-    let mut half = [vec![0u8; hw * rows], vec![0u8; hw * rows], vec![0u8; hw * rows]];
+    let (hx0, hx1) = ((x0 / 2).saturating_sub(PAD), ((x1 + 1) / 2 + PAD).min(hw));
+    let (rows, cols) = (hb - ha, hx1 - hx0);
+    let mut half = [vec![0u8; cols * rows], vec![0u8; cols * rows], vec![0u8; cols * rows]];
     for hy in 0..rows {
         let sy = (ha + hy) * 2;
         let (r0, r1) = (sy * w * 4, (sy + 1).min(h - 1) * w * 4);
-        for x in 0..hw {
+        for x in hx0..hx1 {
             let (a, b) = (r0 + 8 * x, r1 + 8 * x);
             for (ch, buf) in half.iter_mut().enumerate() {
                 let v = src[a + ch] as u32 + src[a + 4 + ch] as u32 + src[b + ch] as u32 + src[b + 4 + ch] as u32;
-                buf[hy * hw + x] = ((v + 2) / 4) as u8;
+                buf[hy * cols + x - hx0] = ((v + 2) / 4) as u8;
             }
         }
     }
     // the bloom: a 7 px disc is a Gaussian of about 3.5 px, 1.75 at half size
     for buf in half.iter_mut() {
-        blur_u8(buf, hw, rows, 1.75);
+        blur_u8(buf, cols, rows, 1.75);
     }
     let row = w * 4;
+    // `src` has a spare row (and a pixel) past the end, so the right and lower neighbours can
+    // always be read: where there is none, its weight is 0
+    let px = |p: usize| u32::from_le_bytes(src[p..p + 4].try_into().unwrap_or([0; 4]));
+    // red and blue side by side in one word, green on its own: weights in 1/256ths
+    let lerp = |a: u32, b: u32, f: u32| {
+        let i = 256 - f;
+        let rb = (((a & 0x00FF_00FF) * i + (b & 0x00FF_00FF) * f) >> 8) & 0x00FF_00FF;
+        let g = (((a >> 8) & 0xFF) * i + ((b >> 8) & 0xFF) * f) >> 8;
+        (rb, g)
+    };
     for y in y0..y1 {
-        let hrow = ((y / 2).clamp(ha, hb - 1) - ha) * hw;
-        for x in 0..w {
-            let i = y * w + x;
-            let p0 = lut.from[i] as usize * 4;
-            let sx0 = lut.from[i] as usize % w;
-            let p1 = if sx0 + 1 < w { p0 + 4 } else { p0 };
-            let p2 = if p0 + row < src.len() { p0 + row } else { p0 };
-            let p3 = if sx0 + 1 < w { p2 + 4 } else { p2 };
-            let (fx, fy) = (lut.wx[i] as u32, lut.wy[i] as u32);
-            let (ix, iy) = (255 - fx, 255 - fy);
-            let hi = hrow + (x / 2).min(hw - 1);
-            let m = lut.mul[i] as u32;
-            for ch in 0..3 {
-                let top = src[p0 + ch] as u32 * ix + src[p1 + ch] as u32 * fx;
-                let bot = src[p2 + ch] as u32 * ix + src[p3 + ch] as u32 * fx;
-                let col = (top * iy + bot * fy) / (255 * 255);
-                let v = (col + lut.bloom[ch][half[ch][hi] as usize] as u32) * m >> 8;
-                out[i * 4 + ch] = v.min(255) as u8;
-            }
-            out[i * 4 + 3] = 255;
+        let hrow = ((y / 2).clamp(ha, hb - 1) - ha) * cols;
+        let (a, b) = (y * w + x0, y * w + x1);
+        let lanes = lut.from[a..b].iter().zip(&lut.wx[a..b]).zip(&lut.wy[a..b]).zip(&lut.mul[a..b]);
+        for (k, (((&from, &fx), &fy), &m)) in lanes.enumerate() {
+            let x = x0 + k;
+            let p0 = from as usize * 4;
+            let (fx, fy, m) = (fx as u32, fy as u32, m as u32);
+            let (t_rb, t_g) = lerp(px(p0), px(p0 + 4), fx);
+            let (b_rb, b_g) = lerp(px(p0 + row), px(p0 + row + 4), fx);
+            let rb = ((t_rb * (256 - fy) + b_rb * fy) >> 8) & 0x00FF_00FF;
+            let g = (t_g * (256 - fy) + b_g * fy) >> 8;
+            let hi = hrow + (x / 2).clamp(hx0, hx1 - 1) - hx0;
+            let glass = |col: u32, ch: usize| ((col + lut.bloom[ch][half[ch][hi] as usize] as u32) * m >> 8).min(255);
+            let v = glass(rb & 0xFF, 0) | glass(g, 1) << 8 | glass(rb >> 16, 2) << 16 | 0xFF00_0000;
+            let o = (y * w + x) * 4;
+            out[o..o + 4].copy_from_slice(&v.to_le_bytes());
         }
     }
 }
@@ -533,5 +600,41 @@ pub fn warm(pm: &mut Pixmap) {
             px[1] = lut[1][px[1] as usize];
             px[2] = lut[2][px[2] as usize];
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pattern(seed: u32) -> Pixmap {
+        let mut pm = Pixmap::new(800, 480).unwrap();
+        let mut s = seed;
+        for px in pm.data_mut().chunks_exact_mut(4) {
+            s = s.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            px.copy_from_slice(&[(s >> 16) as u8, (s >> 8) as u8, (s >> 24) as u8, 255]);
+        }
+        pm
+    }
+
+    #[test]
+    fn the_crt_only_redoes_what_changed_and_gets_the_same_picture() {
+        let glass = |pm: &mut Pixmap| crt(pm, [124, 255, 138], 3.0, 0.5, 0.9, 0.45, 0.12);
+        let before = pattern(1);
+        let mut after = before.clone();
+        // a small patch changes, as an animated face in a window would
+        let other = pattern(2);
+        for y in 52..264 {
+            let i = (y * 800 + 30) * 4;
+            after.data_mut()[i..i + 212 * 4].copy_from_slice(&other.data()[i..i + 212 * 4]);
+        }
+        glass(&mut before.clone());
+        let mut quick = after.clone();
+        glass(&mut quick);
+        // forget the last frame, then the whole glass from scratch
+        glass(&mut Pixmap::new(8, 8).unwrap());
+        let mut whole = after.clone();
+        glass(&mut whole);
+        assert!(quick.data() == whole.data());
     }
 }

@@ -737,6 +737,9 @@ const RADIO_KEYS: [(&str, [f32; 4]); 7] = [
 /// Pen's ordered dither (shaders/dither.glsl): 2 px cells, four shades between `dark` and `light`
 /// picked by a 4x4 Bayer threshold, so the record cover reads like a picture on a radio's CRT.
 pub(crate) fn dither(pm: &mut Pixmap, z: [f32; 4], dark: Rgb, light: Rgb) {
+    // the shader's tone(): brightness 1.3 (a gamma), contrast 1.15, for each level
+    static TONE_LUT: std::sync::OnceLock<[f32; 256]> = std::sync::OnceLock::new();
+    let tone_lut = TONE_LUT.get_or_init(|| std::array::from_fn(|v| (((v as f32 / 255.0).powf(1.0 / 1.3) - 0.5) * 1.15 + 0.5).clamp(0.0, 1.0)));
     let bayer2 = |x: f32, y: f32| ((x.floor() * 0.5 + y.floor() * y.floor() * 0.75) % 1.0 + 1.0) % 1.0;
     let bayer4 = |x: f32, y: f32| bayer2(x * 0.5, y * 0.5) * 0.25 + bayer2(x, y);
     let (x0, y0) = (z[0].max(0.0) as usize, z[1].max(0.0) as usize);
@@ -759,8 +762,7 @@ pub(crate) fn dither(pm: &mut Pixmap, z: [f32; 4], dark: Rgb, light: Rgb) {
                     n += 1.0;
                 }
             }
-            // the shader's tone(): brightness 1.3 (a gamma), contrast 1.15
-            let tone = |v: f32| (((v / n / 255.0).clamp(0.0, 1.0).powf(1.0 / 1.3) - 0.5) * 1.15 + 0.5).clamp(0.0, 1.0);
+            let tone = |v: f32| tone_lut[((v / n) as usize).min(255)];
             let lum = 0.299 * tone(rgb[0]) + 0.587 * tone(rgb[1]) + 0.114 * tone(rgb[2]);
             let v = lum * levels;
             let th = bayer4(((cx - x0) / 2) as f32, ((y1 - cy) / 2) as f32);

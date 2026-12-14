@@ -160,10 +160,17 @@ pub fn draw(f: &mut Fonts, ui: &Ui, w: &Widget, r: [f32; 4], pm: &mut Pixmap, no
 /// while it listens, dots chasing round it while it thinks, a bounce while it talks.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn face(pm: &mut Pixmap, t: &Theme, w: &Widget, c: Rgb, cx: f32, cy: f32, rad: f32, ph: f32) {
+    let bounce = if w.state == "talking" { (ph * 9.0).sin().abs() * 3.0 } else { 0.0 };
+    glow(pm, cx - rad - 10.0, cy - bounce - rad - 10.0, rad * 2.0 + 20.0, rad * 2.0 + 20.0, rad + 10.0, c, 0.35);
+    face_only(pm, t, w, c, cx, cy, rad, ph);
+}
+
+/// The face without its glow (for a caller that keeps the glow on a ground it reuses).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn face_only(pm: &mut Pixmap, t: &Theme, w: &Widget, c: Rgb, cx: f32, cy: f32, rad: f32, ph: f32) {
     let state = w.state.as_str();
     let bounce = if state == "talking" { (ph * 9.0).sin().abs() * 3.0 } else { 0.0 };
     let cy = cy - bounce;
-    glow(pm, cx - rad - 10.0, cy - rad - 10.0, rad * 2.0 + 20.0, rad * 2.0 + 20.0, rad + 10.0, c, 0.35);
     if state == "listening" {
         for k in 0..2 {
             let p = ((ph / 1.3) + k as f32 * 0.5).fract();
