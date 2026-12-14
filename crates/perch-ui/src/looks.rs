@@ -34,11 +34,11 @@ const WHITE: Rgb = [255, 255, 255];
 
 /// Whether a Now Playing style is one of these looks.
 pub fn is(style: &str) -> bool {
-    matches!(style, "glass" | "waveform" | "jukebox")
+    matches!(style, "glass" | "waveform" | "jukebox") || FORMATS.contains(&style)
 }
 
 /// The looks in the order the Style key goes through them (the module keeps the choice).
-pub const ORDER: [&str; 5] = ["modern", "glass", "waveform", "jukebox", "retro"];
+pub const ORDER: [&str; 10] = ["modern", "glass", "waveform", "jukebox", "vinyl", "cassette", "reel", "cd", "minidisc", "retro"];
 
 fn keys_row(y: f32, h: f32, x0: f32, x1: f32) -> Vec<(&'static str, [f32; 4])> {
     let names = ["library", "shuffle", "prev", "toggle", "next", "repeat", "style"];
@@ -57,6 +57,7 @@ pub fn zones(w: &Widget) -> Vec<(&'static str, [f32; 4])> {
             z.push(("next", [550.0, 60.0, 186.0, 280.0]));
             (z, [CX - CW / 2.0, 24.0 + CH - 40.0, CW, 56.0])
         }
+        s if FORMATS.contains(&s) => (keys_row(412.0, 64.0, 120.0, 680.0), [120.0, 368.0, 560.0, 42.0]),
         _ => (keys_row(380.0, 84.0, 24.0, 776.0), WAVE_AREA),
     };
     z.retain(|(n, _)| offers(w, n));
@@ -71,6 +72,7 @@ pub fn draw(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, pm: &mut Pixmap, now:
     match w.style.as_str() {
         "glass" => glass(f, ui, w, &d, pm),
         "jukebox" => jukebox(f, ui, w, &d, pm, now),
+        s if FORMATS.contains(&s) => formats(f, ui, w, &d, pm),
         _ => waveform(f, ui, w, &d, pm, now),
     }
 }
@@ -737,6 +739,381 @@ fn jukebox(f: &mut Fonts, ui: &Ui, w: &Widget, d: &Track, pm: &mut Pixmap, now: 
     }
 }
 
+// ---------------------------------------------------------------- formats
+//
+// The song as the thing it might once have come on: a record, a cassette, a tape on reels, a CD,
+// a MiniDisc. Each turns while it plays, at the speed the real one would, wears your cover where
+// its label goes and takes its colours from it. Original drawings: no makers, no logos.
+
+pub const FORMATS: [&str; 5] = ["vinyl", "cassette", "reel", "cd", "minidisc"];
+
+thread_local! {
+    /// The cover cut to a circle (a record's or a disc's label), by cover and size.
+    static LABEL: RefCell<Option<(u64, Pixmap)>> = const { RefCell::new(None) };
+    /// The record's grooves and sheen: they don't move, so they're drawn once.
+    static GROOVES: RefCell<Option<Pixmap>> = const { RefCell::new(None) };
+}
+
+/// How far round it has turned: from where the song is, so it stops when the music does.
+fn turn(d: &Track, rpm: f32) -> f32 {
+    (d.pos * rpm * 6.0) % 360.0
+}
+
+/// The cover cut to a circle `r` round, turned `deg` about (cx, cy).
+fn spin_label(pm: &mut Pixmap, src: Option<&Pixmap>, cx: f32, cy: f32, r: f32, deg: f32, fallback: Rgb) {
+    let Some(src) = src else {
+        circle(pm, cx, cy, r, fallback, 255);
+        return;
+    };
+    let key = fx::image_id(src) ^ (r as u64).wrapping_mul(0x9e37_79b9);
+    LABEL.with(|l| {
+        let mut l = l.borrow_mut();
+        if l.as_ref().is_none_or(|(k, _)| *k != key) {
+            let d = (r * 2.0).ceil() as u32;
+            let Some(mut lp) = Pixmap::new(d, d) else { return };
+            fx::art(&mut lp, src, 0.0, 0.0, d as f32, d as f32, d as f32 / 2.0);
+            *l = Some((key, lp));
+        }
+        if let Some((_, lp)) = l.as_ref() {
+            let paint = PixmapPaint { quality: FilterQuality::Bilinear, ..PixmapPaint::default() };
+            let t = Transform::from_translate(-r, -r).post_rotate(deg).post_translate(cx, cy);
+            pm.draw_pixmap(0, 0, lp.as_ref(), &paint, t, None);
+        }
+    });
+}
+
+/// An annular slice between radii r0..r1 and angles a0..a1 (degrees, screen: clockwise).
+fn slice(cx: f32, cy: f32, r0: f32, r1: f32, a0: f32, a1: f32) -> Option<tiny_skia::Path> {
+    let n = (((a1 - a0).abs() / 6.0).ceil() as usize).max(2);
+    let at = |r: f32, a: f32| {
+        let t = a.to_radians();
+        (cx + r * t.cos(), cy + r * t.sin())
+    };
+    let mut pts: Vec<(f32, f32)> = (0..=n).map(|i| at(r1, a0 + (a1 - a0) * i as f32 / n as f32)).collect();
+    pts.extend((0..=n).rev().map(|i| at(r0, a0 + (a1 - a0) * i as f32 / n as f32)));
+    polyline(&pts)
+}
+
+/// Title, artist and album on the right, in white on the room.
+fn info(f: &mut Fonts, pm: &mut Pixmap, d: &Track, x: f32, y: f32, maxw: f32) {
+    let src = if d.app.is_empty() { "NOW PLAYING".to_string() } else { d.app.to_uppercase() };
+    let s = ell(f, SEMI, 12.0, 1.4, &src, maxw);
+    tx(f, pm, SEMI, 12.0, 1.4, &s, x, y, mix(WHITE, [0, 0, 0], 0.18));
+    let mut yy = y + 20.0;
+    let lines = wrap(f, XBOLD, 30.0, -0.6, d.title, maxw);
+    for (i, l) in lines.iter().take(3).enumerate() {
+        let l = if i == 2 && lines.len() > 3 { ell(f, XBOLD, 30.0, -0.6, &format!("{l}…"), maxw) } else { l.clone() };
+        tx(f, pm, XBOLD, 30.0, -0.6, &l, x, yy, WHITE);
+        yy += 34.0;
+    }
+    let s = ell(f, BOLD, 18.0, 0.0, d.artist, maxw);
+    tx(f, pm, BOLD, 18.0, 0.0, &s, x, yy + 6.0, mix(WHITE, [0, 0, 0], 0.15));
+    let album = if d.year.is_empty() { d.album.to_string() } else { format!("{} · {}", d.album, d.year) };
+    let s = ell(f, MED, 15.0, 0.0, &album, maxw);
+    tx(f, pm, MED, 15.0, 0.0, &s, x, yy + 32.0, mix(WHITE, [0, 0, 0], 0.22));
+}
+
+/// The song's progress as a hairline over the keys, with its times; and the quiet keys.
+fn format_foot(f: &mut Fonts, pm: &mut Pixmap, w: &Widget, d: &Track) {
+    if d.dur > 0.0 {
+        let (x0, x1, y) = (128.0, 672.0, 392.0);
+        rect(pm, x0, y, x1 - x0, 2.0, WHITE, 0x38);
+        rect(pm, x0, y, (x1 - x0) * d.frac, 2.0, WHITE, 0xe8);
+        circle(pm, x0 + (x1 - x0) * d.frac, y + 1.0, 4.0, WHITE, 255);
+        tx_right(f, pm, SEMI, 12.0, 0.0, &fmt_time(d.pos), x0 - 10.0, y - 7.0, mix(WHITE, [0, 0, 0], 0.35));
+        tx(f, pm, SEMI, 12.0, 0.0, &fmt_time(d.dur), x1 + 10.0, y - 7.0, mix(WHITE, [0, 0, 0], 0.35));
+    }
+    quiet_keys(pm, w, d);
+}
+
+fn quiet_keys(pm: &mut Pixmap, w: &Widget, d: &Track) {
+    for (name, z) in zones(w).into_iter().filter(|(n, z)| !matches!(*n, "seek") && z[1] > 400.0) {
+        let (kx, ky) = (z[0] + z[2] / 2.0, z[1] + z[3] / 2.0);
+        let on = active(w, name);
+        let play = name == "toggle";
+        let a = if play || on { 255 } else { 0xa8 };
+        icons::centered(pm, icon_for(w, name, d.playing), kx, ky, if play { 30.0 } else { 22.0 }, WHITE, a);
+        if on {
+            circle(pm, kx, ky + 19.0, 2.0, WHITE, 255);
+        }
+    }
+}
+
+fn formats(f: &mut Fonts, ui: &Ui, w: &Widget, d: &Track, pm: &mut Pixmap) {
+    let cover = ui.images.get(&w.image).map(|i| &i.pm);
+    let tint = cover_tint(cover);
+    room(pm, tint);
+    match w.style.as_str() {
+        "vinyl" => vinyl(pm, cover, d, tint),
+        "cassette" => cassette(f, pm, cover, d, tint),
+        "reel" => reel(pm, cover, d, tint, w),
+        "cd" => cd(pm, cover, d),
+        _ => minidisc(f, pm, cover, d, tint),
+    }
+    info(f, pm, d, 500.0, 92.0, 220.0);
+    format_foot(f, pm, w, d);
+}
+
+// A record on a platter, the tonearm riding in as the song goes on.
+fn vinyl(pm: &mut Pixmap, cover: Option<&Pixmap>, d: &Track, tint: Rgb) {
+    let (cx, cy, r) = (250.0, 196.0, 172.0);
+    fx::shadow(pm, cx - r, cy - r, r * 2.0, r * 2.0, r, 0.0, 14.0, 30.0, 0.0, [0, 0, 0, 0xa0]);
+    GROOVES.with(|g| {
+        let mut g = g.borrow_mut();
+        if g.is_none() {
+            let d2 = (r * 2.0) as u32 + 2;
+            let Some(mut s) = Pixmap::new(d2, d2) else { return };
+            let c = r + 1.0;
+            circle(&mut s, c, c, r, [14, 14, 16], 255);
+            for i in 0..44 {
+                let rr = 66.0 + i as f32 * 2.3;
+                if let Some(p) = arc_path(c, c, rr, 0.0, 360.0) {
+                    stroke(&mut s, &p, if i % 2 == 0 { [34, 34, 38] } else { [22, 22, 25] }, 255, 1.0, false);
+                }
+            }
+            // the gap between tracks
+            for rr in [110.0, 142.0] {
+                if let Some(p) = arc_path(c, c, rr, 0.0, 360.0) {
+                    stroke(&mut s, &p, [8, 8, 9], 255, 2.0, false);
+                }
+            }
+            // the light lying across it: it doesn't turn with the record
+            for (a0, a1) in [(-60.0, -30.0), (120.0, 150.0)] {
+                if let Some(p) = slice(c, c, 62.0, r - 2.0, a0, a1) {
+                    fill(&mut s, &p, WHITE, 0x12);
+                }
+            }
+            *g = Some(s);
+        }
+        if let Some(s) = g.as_ref() {
+            pm.draw_pixmap((cx - r - 1.0) as i32, (cy - r - 1.0) as i32, s.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+        }
+    });
+    spin_label(pm, cover, cx, cy, 60.0, turn(d, 33.3), mix(tint, [0, 0, 0], 0.3));
+    circle(pm, cx, cy, 5.0, [200, 200, 206], 255);
+    // the tonearm: from its pivot at the top right onto the record, riding inward as the song
+    // plays; at rest beside the record when nothing is
+    let (px, py) = (456.0, 40.0);
+    let (sx, sy) = if d.live {
+        let rad = 160.0 - 92.0 * d.frac;
+        let th = (-38.0f32).to_radians();
+        (cx + rad * th.cos(), cy + rad * th.sin())
+    } else {
+        (px - 8.0, py + 210.0)
+    };
+    let (ex, ey) = (sx + (px - sx) * 0.18, sy + (py - sy) * 0.18);
+    circle(pm, px, py, 22.0, [60, 60, 66], 255);
+    circle(pm, px, py, 13.0, [150, 150, 158], 255);
+    if let Some(p) = polyline(&[(px, py), (ex, ey)]) {
+        stroke(pm, &p, [196, 196, 204], 255, 6.0, true);
+    }
+    if let Some(p) = polyline(&[(ex, ey), (sx, sy)]) {
+        stroke(pm, &p, [92, 92, 98], 255, 14.0, true);
+    }
+    circle(pm, px - 30.0, py - 18.0, 12.0, [110, 110, 118], 255);
+}
+
+// A cassette: your cover on the label, the tape winding from one reel to the other.
+fn cassette(f: &mut Fonts, pm: &mut Pixmap, cover: Option<&Pixmap>, d: &Track, tint: Rgb) {
+    let (x, y, w, h) = (36.0, 56.0, 430.0, 272.0);
+    let body = mix(tint, [24, 22, 24], 0.6);
+    fx::shadow(pm, x, y, w, h, 16.0, 0.0, 12.0, 26.0, 0.0, [0, 0, 0, 0x99]);
+    fill_rrect(pm, x, y, w, h, 16.0, body, 255);
+    stroke_rrect(pm, x + 0.5, y + 0.5, w - 1.0, h - 1.0, 15.5, WHITE, 0x22, 1.0);
+    for (sx, sy) in [(x + 16.0, y + 16.0), (x + w - 16.0, y + 16.0), (x + 16.0, y + h - 16.0), (x + w - 16.0, y + h - 16.0)] {
+        circle(pm, sx, sy, 5.0, mix(body, [0, 0, 0], 0.4), 255);
+        circle(pm, sx, sy, 2.0, mix(body, WHITE, 0.3), 255);
+    }
+    // the label: paper, a coloured band, your cover at the left, ruled lines with the song
+    let (lx, ly, lw, lh) = (x + 26.0, y + 22.0, w - 52.0, 150.0);
+    fill_rrect(pm, lx, ly, lw, lh, 6.0, [240, 232, 214], 255);
+    rect(pm, lx, ly + lh - 40.0, lw, 14.0, mix(tint, WHITE, 0.15), 255);
+    match cover {
+        Some(c) => fx::art(pm, c, lx + 10.0, ly + 10.0, 100.0, 100.0, 4.0),
+        None => fill_rrect(pm, lx + 10.0, ly + 10.0, 100.0, 100.0, 4.0, mix(tint, WHITE, 0.3), 255),
+    }
+    for i in 0..3 {
+        rect(pm, lx + 124.0, ly + 38.0 + i as f32 * 26.0, lw - 136.0, 1.0, [190, 178, 160], 255);
+    }
+    let t = ell(f, BOLD, 16.0, 0.0, d.title, lw - 140.0);
+    tx(f, pm, BOLD, 16.0, 0.0, &t, lx + 126.0, ly + 18.0, [40, 32, 28]);
+    let a = ell(f, MED, 14.0, 0.0, d.artist, lw - 140.0);
+    tx(f, pm, MED, 14.0, 0.0, &a, lx + 126.0, ly + 46.0, [96, 84, 74]);
+    tx(f, pm, XBOLD, 22.0, 0.0, "A", lx + lw - 26.0, ly + 72.0, [150, 136, 120]);
+    // the window and the reels: the tape leaves one and gathers on the other
+    let (wx, wy, ww, wh) = (x + 120.0, y + 186.0, 190.0, 58.0);
+    fill_rrect(pm, wx, wy, ww, wh, 8.0, [18, 16, 18], 255);
+    let spin = turn(d, 60.0);
+    for (i, cxr) in [wx + 44.0, wx + ww - 44.0].into_iter().enumerate() {
+        let left = if i == 0 { 1.0 - d.frac } else { d.frac };
+        let pack = 15.0 + 22.0 * left;
+        circle(pm, cxr, wy + wh / 2.0, pack.min(wh / 2.0 + 6.0), [128, 80, 48], 255);
+        circle(pm, cxr, wy + wh / 2.0, 14.0, [236, 232, 224], 255);
+        for k in 0..6 {
+            let t = (spin + k as f32 * 60.0).to_radians();
+            let c0 = (cxr + 6.0 * t.cos(), wy + wh / 2.0 + 6.0 * t.sin());
+            let c1 = (cxr + 12.0 * t.cos(), wy + wh / 2.0 + 12.0 * t.sin());
+            if let Some(p) = polyline(&[c0, c1]) {
+                stroke(pm, &p, [120, 116, 110], 255, 2.5, true);
+            }
+        }
+        circle(pm, cxr, wy + wh / 2.0, 4.0, [60, 56, 52], 255);
+    }
+    stroke_rrect(pm, wx + 0.5, wy + 0.5, ww - 1.0, wh - 1.0, 7.5, WHITE, 0x30, 1.0);
+    // the bottom edge where the heads go in
+    if let Some(p) = polyline(&[(x + 96.0, y + h), (x + 120.0, y + h - 22.0), (x + w - 120.0, y + h - 22.0), (x + w - 96.0, y + h)]) {
+        fill(pm, &p, mix(body, [0, 0, 0], 0.25), 255);
+    }
+    for hx in [x + 150.0, x + w / 2.0, x + w - 150.0] {
+        circle(pm, hx, y + h - 11.0, 4.0, [10, 10, 12], 255);
+    }
+}
+
+// A tape on reels: two big reels on a brushed deck, the tape running past the heads.
+fn reel(pm: &mut Pixmap, cover: Option<&Pixmap>, d: &Track, tint: Rgb, w: &Widget) {
+    let (x, y, dw, dh) = (24.0, 24.0, 456.0, 336.0);
+    fx::shadow(pm, x, y, dw, dh, 14.0, 0.0, 10.0, 24.0, 0.0, [0, 0, 0, 0x90]);
+    fill_rrect(pm, x, y, dw, dh, 14.0, [58, 58, 62], 255);
+    for i in 0..((dh / 3.0) as usize) {
+        rect(pm, x + 6.0, y + 4.0 + i as f32 * 3.0, dw - 12.0, 1.0, if i % 2 == 0 { [66, 66, 70] } else { [54, 54, 58] }, 255);
+    }
+    stroke_rrect(pm, x + 0.5, y + 0.5, dw - 1.0, dh - 1.0, 13.5, WHITE, 0x22, 1.0);
+    let spin = turn(d, 40.0);
+    let (ry, rr) = (y + 118.0, 98.0);
+    let heads = (x + dw / 2.0, y + 262.0);
+    for (i, rx) in [x + 120.0, x + dw - 120.0].into_iter().enumerate() {
+        let left = if i == 0 { 1.0 - d.frac } else { d.frac };
+        let pack = 34.0 + 56.0 * left;
+        // the tape to the heads
+        if let Some(p) = polyline(&[(rx + if i == 0 { -pack * 0.2 } else { pack * 0.2 }, ry + pack), (heads.0 + if i == 0 { -40.0 } else { 40.0 }, heads.1)]) {
+            stroke(pm, &p, [70, 44, 30], 255, 3.0, false);
+        }
+        fx::shadow(pm, rx - rr, ry - rr, rr * 2.0, rr * 2.0, rr, 0.0, 6.0, 14.0, 0.0, [0, 0, 0, 0x80]);
+        circle(pm, rx, ry, rr, [196, 198, 204], 255);
+        circle(pm, rx, ry, rr - 4.0, [178, 180, 188], 255);
+        // three windows in the flange, the tape pack showing through
+        for k in 0..3 {
+            let a0 = spin + k as f32 * 120.0 + 18.0;
+            if let Some(p) = slice(rx, ry, 26.0, rr - 12.0, a0, a0 + 78.0) {
+                fill(pm, &p, [26, 24, 26], 255);
+            }
+            if let Some(p) = slice(rx, ry, 26.0, pack.min(rr - 12.0), a0, a0 + 78.0) {
+                fill(pm, &p, [86, 56, 38], 255);
+            }
+        }
+        circle(pm, rx, ry, 18.0, [140, 142, 150], 255);
+        circle(pm, rx, ry, 6.0, [40, 40, 44], 255);
+    }
+    // the heads block, and your cover on the deck's lid
+    fill_rrect(pm, heads.0 - 52.0, heads.1 - 10.0, 104.0, 40.0, 6.0, [34, 34, 38], 255);
+    for k in 0..3 {
+        fill_rrect(pm, heads.0 - 38.0 + k as f32 * 30.0, heads.1 - 16.0, 16.0, 14.0, 3.0, [150, 150, 158], 255);
+    }
+    match cover {
+        Some(c) => fx::art(pm, c, x + 18.0, y + dh - 74.0, 56.0, 56.0, 4.0),
+        None => fill_rrect(pm, x + 18.0, y + dh - 74.0, 56.0, 56.0, 4.0, tint, 255),
+    }
+    // two level meters, their needles on the music
+    for (k, mx) in [x + dw - 150.0, x + dw - 76.0].into_iter().enumerate() {
+        let my = y + dh - 76.0;
+        fill_rrect(pm, mx, my, 62.0, 52.0, 6.0, [236, 220, 180], 255);
+        let lv = if w.values.is_empty() { 0.3 } else { crate::render::band(&w.values, k * 4 + 2, 8) };
+        let lv = if d.playing { lv } else { 0.0 };
+        let a = (-150.0f32 + 120.0 * lv).to_radians();
+        if let Some(p) = polyline(&[(mx + 31.0, my + 46.0), (mx + 31.0 + 34.0 * a.cos(), my + 46.0 + 34.0 * a.sin())]) {
+            stroke(pm, &p, [40, 30, 26], 255, 2.0, true);
+        }
+        rect(pm, mx + 8.0, my + 12.0, 46.0, 1.0, [180, 60, 40], 255);
+    }
+}
+
+// A CD, half out of its case: your cover in the case, the disc turning beside it.
+fn cd(pm: &mut Pixmap, cover: Option<&Pixmap>, d: &Track) {
+    let (dx, dy, r) = (330.0, 196.0, 140.0);
+    let spin = turn(d, 200.0);
+    fx::shadow(pm, dx - r, dy - r, r * 2.0, r * 2.0, r, 0.0, 10.0, 24.0, 0.0, [0, 0, 0, 0x90]);
+    circle(pm, dx, dy, r, [200, 202, 210], 255);
+    // the rainbow in the data side, turning with it
+    for k in 0..36 {
+        let a0 = k as f32 * 10.0;
+        let hue = (a0 * 2.0 + spin) % 360.0;
+        if let Some(p) = slice(dx, dy, 46.0, r - 4.0, a0 + spin, a0 + spin + 10.3) {
+            fill(pm, &p, hsv(hue, 0.45, 1.0), 0x58);
+        }
+    }
+    for (a0, a1) in [(-70.0, -40.0), (110.0, 140.0)] {
+        if let Some(p) = slice(dx, dy, 46.0, r - 4.0, a0, a1) {
+            fill(pm, &p, WHITE, 0x40);
+        }
+    }
+    circle(pm, dx, dy, 44.0, [220, 224, 230], 200);
+    circle(pm, dx, dy, 34.0, [170, 174, 182], 255);
+    circle(pm, dx, dy, 11.0, [24, 22, 26], 255);
+    // the case
+    let (cx, cy, cs) = (36.0, 66.0, 260.0);
+    fx::shadow(pm, cx, cy, cs, cs, 6.0, 0.0, 12.0, 26.0, 0.0, [0, 0, 0, 0xa0]);
+    fill_rrect(pm, cx, cy, cs, cs, 6.0, [30, 30, 34], 255);
+    match cover {
+        Some(c) => fx::art(pm, c, cx + 16.0, cy + 8.0, cs - 24.0, cs - 16.0, 2.0),
+        None => fill_rrect(pm, cx + 16.0, cy + 8.0, cs - 24.0, cs - 16.0, 2.0, [80, 80, 90], 255),
+    }
+    rect(pm, cx + 4.0, cy + 4.0, 8.0, cs - 8.0, [60, 60, 66], 255);
+    // the plastic's gloss
+    if let Some(p) = polyline(&[(cx + 16.0, cy + 8.0), (cx + 120.0, cy + 8.0), (cx + 16.0, cy + 140.0)]) {
+        fill(pm, &p, WHITE, 0x18);
+    }
+    stroke_rrect(pm, cx + 0.5, cy + 0.5, cs - 1.0, cs - 1.0, 5.5, WHITE, 0x40, 1.0);
+}
+
+// A MiniDisc: the cartridge in the cover's colour, your cover on its label, the disc turning
+// behind the window.
+fn minidisc(f: &mut Fonts, pm: &mut Pixmap, cover: Option<&Pixmap>, d: &Track, tint: Rgb) {
+    let (x, y, w, h) = (70.0, 34.0, 330.0, 344.0);
+    let body = mix(tint, [20, 20, 24], 0.45);
+    let shape = polyline(&[(x, y), (x + w - 34.0, y), (x + w, y + 34.0), (x + w, y + h), (x, y + h)]);
+    fx::shadow(pm, x, y, w, h, 10.0, 0.0, 12.0, 26.0, 0.0, [0, 0, 0, 0xa0]);
+    if let Some(p) = &shape {
+        fill(pm, p, body, 255);
+        stroke(pm, p, mix(body, WHITE, 0.25), 255, 1.0, false);
+    }
+    // the label
+    let (lx, ly, lw, lh) = (x + 22.0, y + 22.0, w - 66.0, 178.0);
+    fill_rrect(pm, lx, ly, lw, lh, 4.0, [244, 240, 232], 255);
+    match cover {
+        Some(c) => fx::art(pm, c, lx + 10.0, ly + 10.0, 120.0, 120.0, 3.0),
+        None => fill_rrect(pm, lx + 10.0, ly + 10.0, 120.0, 120.0, 3.0, tint, 255),
+    }
+    // the song in your hand on the right of the label, the disc's colour along the bottom
+    let tw = lw - 150.0;
+    let mut ty = ly + 14.0;
+    for l in wrap(f, BOLD, 15.0, 0.0, d.title, tw).iter().take(3) {
+        tx(f, pm, BOLD, 15.0, 0.0, l, lx + 142.0, ty, [36, 32, 30]);
+        ty += 19.0;
+    }
+    let a = ell(f, MED, 13.0, 0.0, d.artist, tw);
+    tx(f, pm, MED, 13.0, 0.0, &a, lx + 142.0, ty + 4.0, [110, 100, 92]);
+    rect(pm, lx, ly + lh - 30.0, lw, 18.0, mix(tint, WHITE, 0.1), 255);
+    for i in 0..2 {
+        rect(pm, lx + 142.0, ly + 96.0 + i as f32 * 20.0, tw, 1.0, [200, 190, 176], 255);
+    }
+    // the shutter, and through the slot beside it the disc going round
+    let (sx, sy, sw, sh) = (x + 22.0, y + 222.0, w - 44.0, 100.0);
+    let (wx, wy, ww, wh) = (sx + 20.0, sy + 18.0, sw - 120.0, 64.0);
+    fill_rrect(pm, sx, sy, sw, sh, 6.0, [176, 180, 188], 255);
+    for i in 0..6 {
+        rect(pm, sx + sw - 90.0 + i as f32 * 12.0, sy + 14.0, 2.0, sh - 28.0, [150, 154, 162], 255);
+    }
+    fill_rrect(pm, wx, wy, ww, wh, 4.0, [30, 30, 36], 255);
+    let spin = turn(d, 400.0);
+    for k in 0..7 {
+        let off = (spin * 0.6 + k as f32 * 37.0) % ww;
+        rect(pm, wx + off, wy + 4.0, 3.0, wh - 8.0, hsv(200.0 + k as f32 * 20.0, 0.25, 1.0), 0x50);
+    }
+    stroke_rrect(pm, wx + 0.5, wy + 0.5, ww - 1.0, wh - 1.0, 3.5, WHITE, 0x30, 1.0);
+    // the write-protect tab
+    fill_rrect(pm, x + w - 40.0, y + h - 30.0, 18.0, 12.0, 2.0, mix(body, [0, 0, 0], 0.4), 255);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -751,7 +1128,7 @@ mod tests {
 
     #[test]
     fn keys_are_fingertip_sized() {
-        for style in ["glass", "waveform", "jukebox"] {
+        for style in ["glass", "waveform", "jukebox", "vinyl", "cassette", "reel", "cd", "minidisc"] {
             let w = Widget { kind: "nowplaying".into(), style: style.into(), controls: vec!["shuffle".into(), "repeat".into(), "library".into(), "style".into()], max: Some(200.0), ..Default::default() };
             let z = zones(&w);
             assert!(z.len() >= 8);

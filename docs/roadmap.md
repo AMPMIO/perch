@@ -10,8 +10,6 @@ Next, in this order:
 
 * **Posture**: a webcam and a small local model noticing when you slump (opt in, nothing leaves
   the Mac)
-* **More Now Playing looks**: physical formats (vinyl, cassette, reel-to-reel, CD, MiniDisc) with your cover on the label and
-  the disc in its colours
 * **Library**: open an album or playlist to pick a song, with Play Album on top
 * **Second Impact, part three**: the quick menu and the other standby faces in its style
 * **Gaming, part two**: perch-hub on Windows for frame rates (PresentMon), and live game data

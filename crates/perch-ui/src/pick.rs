@@ -86,6 +86,11 @@ pub fn name(id: &str) -> &'static str {
         "waveform" => "Waveform",
         "jukebox" => "Jukebox",
         "retro" => "Retro",
+        "vinyl" => "Vinyl",
+        "cassette" => "Cassette",
+        "reel" => "Reel to reel",
+        "cd" => "CD",
+        "minidisc" => "MiniDisc",
         _ => "Look",
     }
 }
@@ -97,6 +102,11 @@ fn about(id: &str) -> &'static str {
         "waveform" => "Scrub along the song's waveform",
         "jukebox" => "A row of covers: swipe for the next song",
         "retro" => "The classic player, or your own skin",
+        "vinyl" => "Your cover on the label, the arm riding in",
+        "cassette" => "The tape winding from reel to reel",
+        "reel" => "Two big reels, the meters on the music",
+        "cd" => "The disc out of its case, turning",
+        "minidisc" => "The cartridge in your cover's colour",
         _ => "",
     }
 }
@@ -104,10 +114,15 @@ fn about(id: &str) -> &'static str {
 fn icon(id: &str) -> &'static str {
     match id {
         "modern" => "sparkles",
-        "glass" => "disc-3",
+        "glass" => "square",
         "waveform" => "audio-lines",
         "jukebox" => "library-big",
         "retro" => "radio",
+        "vinyl" => "disc-3",
+        "cassette" => "cassette-tape",
+        "reel" => "film",
+        "cd" => "disc-album",
+        "minidisc" => "disc-2",
         _ => "music-2",
     }
 }

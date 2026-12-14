@@ -24,6 +24,7 @@ ICONS = [
     "moon", "sun", "bot", "terminal", "cpu", "wifi", "list-music", "radio", "sparkles",
     "scroll-text", "message-square-plus", "chevron-left", "chevron-right", "square", "chevron-up",
     "circle-x", "phone", "phone-off", "mic-off", "audio-lines", "globe", "podcast",
+    "cassette-tape", "disc", "disc-2", "disc-album", "film",
 ]
 
 

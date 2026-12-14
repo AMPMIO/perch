@@ -6,11 +6,16 @@ use serde_json::{json, Value};
 
 use crate::paths;
 
-pub const ALL: [(&str, &str, &str); 5] = [
+pub const ALL: [(&str, &str, &str); 10] = [
     ("modern", "The theme's own", "Now Playing as each theme draws it. Changes with the theme."),
     ("glass", "Glass", "The cover blurred behind everything, a small sharp cover, frosted keys."),
     ("waveform", "Waveform", "The song as a waveform in the cover's colours. Drag along it to scrub."),
     ("jukebox", "Jukebox", "A row of covers: what just played, what's on, what's next. Swipe for the next song."),
+    ("vinyl", "Vinyl", "Your cover on the record's label, turning at 33, the arm riding in as the song plays."),
+    ("cassette", "Cassette", "Your cover on the label, the tape winding from one reel to the other."),
+    ("reel", "Reel to reel", "Two big reels on a brushed deck, the level meters on the music."),
+    ("cd", "CD", "Your cover in the case, the disc out beside it, turning."),
+    ("minidisc", "MiniDisc", "The cartridge in your cover's colour, the disc turning behind the window."),
     ("retro", "Retro", "The classic player, or a Winamp skin you add below."),
 ];
 

@@ -479,7 +479,7 @@ def set_volume(v):
     control(f"set sound volume to {int(cur['vol'] * 100)}")
 
 
-LOOKS = ["modern", "glass", "waveform", "jukebox", "retro"]
+LOOKS = ["modern", "glass", "waveform", "jukebox", "vinyl", "cassette", "reel", "cd", "minidisc", "retro"]
 
 
 def looks_on():

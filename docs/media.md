@@ -49,7 +49,7 @@ the site or the app. `PERCH_MEDIA_ANY=off` keeps Now Playing to Spotify and Musi
 
 ### Looks
 
-The player's **Style** key steps through five looks, whatever the theme:
+Now Playing has ten looks, whatever the theme:
 
 | Look | What it is |
 |---|---|
@@ -57,13 +57,23 @@ The player's **Style** key steps through five looks, whatever the theme:
 | Glass | The cover blurred behind everything, a small sharp cover, the keys on one frosted pill |
 | Waveform | The track as a waveform you tap to seek, the playhead moving through it, live levels where it plays |
 | Jukebox | The covers in a row: the two songs that just played on the left, the one playing in the middle (it slides in when the song changes), the next two on the right (with Spotify connected). The room takes the cover's colour; the keys stay quiet. Tap a side card to go back or on |
+| Vinyl | A record on a platter: your cover on the label, turning at 33, the arm riding in as the song plays |
+| Cassette | Your cover on the label, the tape winding from one reel to the other |
+| Reel to reel | Two big reels on a brushed deck, the level meters on the music |
+| CD | Your cover in the case, the disc out beside it, turning |
+| MiniDisc | The cartridge in your cover's colour, the disc turning behind the window |
 | Retro | The Winamp-style player (wear your own `.wsz` skin, below) |
+
+The formats are original drawings: no makers, no logos. Each turns at the speed the real thing
+would, and stops when the music does.
 
 Perch remembers the one you picked. On the Mac app's Music page you see them all: click one to
 wear it, and switch on the ones you want close at hand. Then **Style** on the Car Thing opens a
 wheel of them round the knob: turn it and press, or tap one.
 
 ![Glass, Waveform, Jukebox and Retro](img/screens/looks.png)
+
+![Vinyl, Cassette, Reel to reel, CD and MiniDisc](img/screens/formats.png)
 
 ### Skins
 

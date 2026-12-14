@@ -6,6 +6,7 @@ commits that shipped them.
 ## Unreleased
 
 ### Added
+- Five more Now Playing looks, the music as the thing it might once have come on: Vinyl (your cover on the label, turning at 33, the arm riding in), Cassette (the tape winding from reel to reel), Reel to reel (with level meters on the music), CD (the disc out of its case) and MiniDisc. Original drawings, in your cover's colours; each turns while the music plays. In the picker and on the Music page.
 - Now Playing for anything else playing on the Mac: a YouTube tab, a podcast app, whatever Control Center shows. Play, pause, next, previous and seeking go to it, and the knob turns the Mac's volume. Read from macOS (MediaRemote, through osascript), nothing from the site. `PERCH_MEDIA_ANY=off` keeps to Spotify and Music.
 - The look picker: Style on Now Playing opens a wheel of the looks you switched on, round the knob. Turn and press, or tap one. The Mac app's Music page now opens with every look and a live preview: click one to wear it, switch on the ones the picker offers.
 - Jukebox: swipe (or tap a side card) and the row slides along to the next or previous song, following your finger; it remembers what played across restarts (or asks Spotify what you played last).
