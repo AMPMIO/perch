@@ -10,6 +10,7 @@ mod config;
 mod connect;
 mod hubapi;
 mod jobs;
+mod looks;
 mod paths;
 mod privacy;
 mod skins;
@@ -564,6 +565,34 @@ fn theme_save(name: String, theme: perch_proto::Theme) -> Result<String, String>
     Ok(slug)
 }
 
+/// Now Playing's looks: the one on, and which the Car Thing's picker offers.
+#[tauri::command]
+fn looks_state() -> looks::Looks {
+    looks::state()
+}
+
+#[tauri::command]
+fn set_looks(style: Option<String>, on: Option<Vec<String>>) -> Result<looks::Looks, String> {
+    looks::set(style, on)
+}
+
+/// Now Playing in look `name`, as it is right now (the current theme).
+#[tauri::command(async)]
+fn look_preview(state: State<'_, AppState>, name: String) -> Result<String, String> {
+    let mut snap = snapshot(&state, Duration::from_millis(1500))?;
+    let ov = builder::load_overrides();
+    let id = snap.status.screens.iter().find(|s| s.widgets.len() == 1 && s.widgets[0].kind == "nowplaying").map(|s| s.id.clone()).ok_or("Now Playing isn't running")?;
+    for s in &mut snap.status.screens {
+        for w in &mut s.widgets {
+            if w.kind == "nowplaying" {
+                w.style = name.clone();
+            }
+        }
+    }
+    let mut r = state.renderer.lock().map_err(|e| e.to_string())?;
+    builder::render_png(&mut r, &snap, &ov, &id, false)
+}
+
 /// A theme's preview shows the theme's own Now Playing, whichever look the player is set to.
 fn own_player(snap: &mut hubapi::Snapshot) {
     for s in &mut snap.status.screens {
@@ -926,6 +955,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             overview,
             privacy,
+            looks_state,
+            set_looks,
+            look_preview,
             waiting,
             answer,
             agents_now,

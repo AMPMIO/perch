@@ -1124,6 +1124,37 @@ pages.music = async () => {
       h('div', { class: 'card' }, h('div', { class: 'spread' }, h('h2', {}, 'Apple Music'), pill('no login needed', 'ok')),
         h('p', {}, 'Perch controls the Music app on this Mac: now playing, shuffle, repeat one/all, your playlists and voice search in your library. macOS asks once for permission (Privacy & Security → Automation → perch-hub).')));
   };
+  // the looks first: what Now Playing wears, and what the Style key's picker offers
+  const looksBox = h('section', {});
+  main.insertBefore(looksBox, grid);
+  const previews = {};
+  const drawLooks = async () => {
+    const st = await invoke('looks_state').catch(() => null);
+    if (!st) return;
+    const cards = h('div', { class: 'themes looks-grid' });
+    for (const l of st.looks) {
+      const img = h('img', { alt: '' });
+      if (previews[l.id]) img.src = previews[l.id];
+      invoke('look_preview', { name: l.id }).then((src) => { previews[l.id] = src; img.src = src; }).catch(() => {});
+      const using = st.style === l.id;
+      const toggle = sw(l.on || using, (on) => {
+        const list = st.looks.filter((x) => (x.id === l.id ? on : x.on)).map((x) => x.id);
+        invoke('set_looks', { on: list }).then(() => toast(on ? `${l.name} is in the picker` : `${l.name} left the picker`)).then(drawLooks).catch((e) => toast(String(e), true));
+      });
+      if (using) toggle.querySelector('input').disabled = true;
+      cards.append(h('div', { class: 'theme-tile' + (using ? ' on' : ''), onclick: (e) => {
+        if (e.target.closest('.switch')) return;
+        invoke('set_looks', { style: l.id }).then(() => toast(`Now Playing wears ${l.name}`)).then(drawLooks).catch((e2) => toast(String(e2), true));
+      } },
+        img, h('b', {}, l.name), h('div', { class: 'small muted' }, l.about),
+        h('label', { class: 'row small', style: { marginTop: '8px', gap: '8px' } }, toggle, using ? 'Wearing it' : 'In the picker')));
+    }
+    looksBox.replaceChildren(h('div', { class: 'card' },
+      h('h2', {}, 'Now Playing looks'),
+      h('p', { class: 'small muted' }, 'Click one to wear it. Switch on the ones you want close at hand: Style on the Car Thing opens a wheel of them round the knob. Turn it and press, or tap one.'),
+      cards));
+  };
+  await drawLooks();
   await draw();
   const skins = h('section', { id: 'skins' });
   main.append(skins);

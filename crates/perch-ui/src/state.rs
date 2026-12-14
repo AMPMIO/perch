@@ -322,6 +322,8 @@ pub struct Ui {
     pub(crate) note_seq: u64,
     /// The quick menu (hold button 5, above the knob), when open.
     pub radial: Option<crate::radial::Radial>,
+    /// Now Playing's look picker, while it's open.
+    pub look_pick: Option<crate::pick::LookPick>,
     pub(crate) radial_last: usize,
     /// "Quiet for 1 hour": do not disturb ends by itself at this time.
     pub dnd_until: Option<Instant>,
@@ -368,7 +370,45 @@ impl Default for Ui {
     }
 }
 
+pub(crate) fn input_out(screen: &str, kind: &str, widget: &str, value: i32) -> Out {
+    input(screen, kind, widget, value)
+}
+
 impl Ui {
+    /// The look picker has the controls: the knob turns it, press or a tap on one wears it,
+    /// Back (or a tap anywhere else, or a top button) leaves it.
+    fn look_pick_key(&mut self, k: Key, now: Instant) -> Vec<Out> {
+        let Some(mut p) = self.look_pick.take() else { return Vec::new() };
+        let wear = |ui: &mut Ui, p: &crate::pick::LookPick| {
+            // show it straight away; the module confirms
+            let look = p.options[p.sel].clone();
+            if let Some(w) = ui.screens.get_mut(&p.screen).and_then(|s| s.widgets.iter_mut().find(|w| w.id == p.widget)) {
+                w.style = look;
+            }
+            vec![p.choose()]
+        };
+        match k {
+            Key::Knob(d) => {
+                p.turn(d.signum(), now);
+                self.look_pick = Some(p);
+                Vec::new()
+            }
+            Key::Press => wear(self, &p),
+            Key::Tap(x, y) => match p.hit(self, x, y, now) {
+                Some(i) => {
+                    p.sel = i;
+                    wear(self, &p)
+                }
+                None => Vec::new(),
+            },
+            Key::Swipe(_) | Key::SwipeV(_) => {
+                self.look_pick = Some(p);
+                Vec::new()
+            }
+            _ => Vec::new(),
+        }
+    }
+
     /// A Now Playing look that takes the finger itself (the waveform scrubs, the row of covers
     /// changes song), when the swipe began on it: its widget.
     fn look_gesture(&self, cur: &str) -> Option<perch_proto::Widget> {
@@ -454,6 +494,7 @@ impl Ui {
             inbox_at: Instant::now(),
             note_seq: 0,
             radial: None,
+            look_pick: None,
             radial_last: 0,
             dnd_until: None,
             frames: HashMap::new(),
@@ -588,7 +629,7 @@ impl Ui {
         if !self.requests.is_empty() || self.toast.is_some() || self.touch.is_some() || crate::looks::moving(now) {
             return Anim::Active;
         }
-        if self.radial.as_ref().is_some_and(|r| r.moving(now)) {
+        if self.radial.as_ref().is_some_and(|r| r.moving(now)) || self.look_pick.as_ref().is_some_and(|p| p.moving(now)) {
             return Anim::Active;
         }
         match &self.voice {
@@ -1033,6 +1074,9 @@ impl Ui {
         if self.game.is_some() && self.requests.is_empty() && self.game_key(k, now) {
             return Vec::new();
         }
+        if self.look_pick.is_some() {
+            return self.look_pick_key(k, now);
+        }
         if self.radial.is_some() {
             return self.radial_key(k, now);
         }
@@ -1229,6 +1273,11 @@ impl Ui {
                 };
                 match zones.iter().find(|(_, z)| inside(z)) {
                     Some((name, z)) => {
+                        // Style opens the picker of the looks you switched on
+                        if *name == "style" && w.looks.len() > 1 {
+                            self.look_pick = Some(crate::pick::LookPick::new(cur, &w.id, w.looks.clone(), &w.style, Instant::now()));
+                            return Vec::new();
+                        }
                         if w.style == "jukebox" && matches!(*name, "prev" | "next") {
                             crate::looks::shift(if *name == "next" { 1 } else { -1 }, Instant::now());
                         }

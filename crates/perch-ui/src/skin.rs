@@ -272,7 +272,7 @@ pub fn draw(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, r: [f32; 4], pm: &mut
             _ => "REPEAT",
         },
         "LIBRARY",
-        "MODERN",
+        "STYLE",
     ];
     let on = [matches!(w.shuffle.as_str(), "on" | "smart"), matches!(w.repeat.as_str(), "one" | "all"), false, false];
     let bw = (bar[2] - 3.0 * 8.0) / 4.0;

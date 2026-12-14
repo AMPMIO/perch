@@ -184,6 +184,7 @@ pre.log:empty { display: none; }
 button.mini { padding: 2px 9px; min-width: 0; }
 
 /* themes */
+.looks-grid { grid-template-columns: repeat(5, minmax(0, 1fr)) !important; }
 .themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; margin: 8px 0 4px; }
 .theme-tile { border: 1px solid var(--line); border-radius: 12px; padding: 8px; cursor: pointer; display: flex; flex-direction: column; gap: 4px; background: var(--surface); }
 .theme-tile:hover { border-color: var(--dim); }

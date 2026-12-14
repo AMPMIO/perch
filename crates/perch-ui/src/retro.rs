@@ -323,7 +323,7 @@ pub fn draw(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, r: [f32; 4], pm: &mut
             _ => "REPEAT",
         },
         "LIBRARY",
-        "MODERN",
+        "STYLE",
     ];
     let ls = (5.5 * u).round();
     for (i, l) in labels.iter().enumerate() {

@@ -133,6 +133,7 @@ def save_prefs(d):
     os.makedirs(os.path.dirname(PREFS), exist_ok=True)
     with open(PREFS, "w") as fh:
         json.dump(d, fh)
+    cur["prefs_at"] = os.path.getmtime(PREFS)  # our own write isn't news
 
 
 p = Perch("media")
@@ -321,14 +322,14 @@ def fetch_extra(key, s):
 def widget(s):
     if not s:
         return w.nowplaying("np", source=f"{host}", style=style, playing=False, controls=CONTROLS,
-                            shuffle="off", repeat="off")
+                            shuffle="off", repeat="off", looks=looks_on())
     ex = extra.get((s["app"], s["id"]), {})
     return w.nowplaying("np", title=s["title"], artist=s["artist"], album=s["album"],
                         source=f"{s['app']} · {host}", image="art", position=round(pos_now(s), 1),
                         duration=s["dur"], playing=s["playing"], level=s["vol"], style=style,
                         controls=CONTROLS, shuffle=cur["shuffle"], repeat=cur["repeat"],
                         year=ex.get("year") or s.get("year"), track=ex.get("n") or s.get("n"),
-                        tracks=ex.get("of") or s.get("of"), next=ex.get("next"), played=played)
+                        tracks=ex.get("of") or s.get("of"), next=ex.get("next"), played=played, looks=looks_on())
 
 
 def control(cmd):
@@ -396,12 +397,39 @@ def set_volume(v):
     control(f"set sound volume to {int(cur['vol'] * 100)}")
 
 
+LOOKS = ["modern", "glass", "waveform", "jukebox", "retro"]
+
+
+def looks_on():
+    """The looks switched on for the Style key's picker (Perch for Mac's Music page)."""
+    on = [x for x in (prefs.get("looks") or LOOKS) if x in LOOKS]
+    return on or ["modern"]
+
+
 def set_style(new):
     global style
     style = new
     prefs["style"] = style
     save_prefs(prefs)
-    p.patch("now", {"id": "np", "style": style})
+    p.patch("now", {"id": "np", "style": style, "looks": looks_on()})
+
+
+def reload_prefs():
+    """The Mac app changed media.json (the look, or which ones the picker offers)."""
+    global prefs, style
+    try:
+        at = os.path.getmtime(PREFS)
+    except OSError:
+        return
+    if at == cur.get("prefs_at"):
+        return
+    first = cur.get("prefs_at") is None
+    cur["prefs_at"] = at
+    if first:
+        return
+    prefs = load_prefs()
+    style = prefs.get("style") or style
+    p.patch("now", {"id": "np", "style": style, "looks": looks_on()})
 
 
 # ---------------------------------------------------------------------------- library
@@ -598,10 +626,14 @@ def on_input(ev):
         later(set_volume, val / 1000)
     elif zone == "library":
         open_library()
+    elif zone.startswith("look:"):
+        # picked on the device's look picker
+        if zone[5:] in LOOKS:
+            set_style(zone[5:])
     elif zone == "style":
-        # the theme's own player, then Glass, Waveform and the retro one, round again
-        order = ["modern", "glass", "waveform", "jukebox", "retro"]
-        set_style(order[(order.index(style) + 1) % len(order)] if style in order else "modern")
+        # one look or none switched on: step through them all
+        order = looks_on() if len(looks_on()) > 1 else LOOKS
+        set_style(order[(order.index(style) + 1) % len(order)] if style in order else order[0])
     cur["sent_at"] = 0
 
 
@@ -677,6 +709,7 @@ while not p.closed:
         cur.update(track=None, state=None, s=None)
         p.patch("now", widget(None))
     vis.want(bool(cur["s"] and cur["s"]["playing"]) and p.is_visible("now"))
+    reload_prefs()
     wake.wait(1.0 if p.is_visible("now") else 3.0)
     wake.clear()
 vis.stop()

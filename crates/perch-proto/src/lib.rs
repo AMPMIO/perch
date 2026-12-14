@@ -332,6 +332,10 @@ pub struct Widget {
     /// `nowplaying`: extra buttons to show: "shuffle", "repeat", "library", "style".
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub controls: Vec<String>,
+    /// Now Playing: the looks you switched on, for the Style key's picker (modern, glass,
+    /// waveform, jukebox, retro). Fewer than two: Style steps through them as before.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub looks: Vec<String>,
     /// `menu`: tab labels across the top; `tab` is the active one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tabs: Vec<String>,
