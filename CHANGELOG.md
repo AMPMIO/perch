@@ -6,6 +6,11 @@ commits that shipped them.
 ## Unreleased
 
 ### Added
+- **A question screen in every theme.** When an agent asks, Object, Sleeve, Daylight, Nightfall,
+  Nocturnal, Phosphor and Swiss give the question the whole screen, to new Pen designs: the four
+  buttons above the screen labelled along the top, who's asking, the question, the detail in a
+  well you scroll with the knob, and the answers where the theme puts its biggest keys (round
+  keys in Object, the spine in Sleeve, tiles, radio keys, plain boxes in Swiss).
 - **An agent screen in every theme.** Object, Sleeve, Daylight, Nightfall, Nocturnal and Swiss
   draw the Bots screen to their own Pen designs, in Now Playing's places: the face where the
   cover goes, the name as the title, the answer under it, and the keys in the same slots (TALK

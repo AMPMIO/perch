@@ -83,6 +83,8 @@ pub fn layout(s: &Screen, t: &Theme) -> Vec<(usize, [f32; 4])> {
 pub fn answer_zones(t: &Theme, n: usize) -> Vec<[f32; 4]> {
     if t.mode == "overhaul" {
         crate::si::answers(n)
+    } else if crate::ask::designed(t) {
+        crate::ask::zones(t, n)
     } else {
         request_buttons(n)
     }
@@ -172,7 +174,8 @@ impl Renderer {
             return;
         }
         // Second Impact asks its questions full screen: nothing else is drawn under them
-        let si_req = crate::overhaul::on(ui) && !ui.requests.is_empty();
+        // a question gets the whole screen in Second Impact and in every theme with its own look
+        let si_req = !ui.requests.is_empty() && (crate::overhaul::on(ui) || crate::ask::designed(&ui.theme));
         if crate::overhaul::on(ui) && !si_req {
             crate::overhaul::backdrop(ui, pm, now);
         }
@@ -182,7 +185,8 @@ impl Renderer {
             .filter(|k| *k < 1.0);
         let full = ui.full_video().cloned();
         match (ui.current_screen(), trans) {
-            _ if si_req => crate::si::request(&mut self.fonts, ui, pm, now),
+            _ if si_req && crate::overhaul::on(ui) => crate::si::request(&mut self.fonts, ui, pm, now),
+            _ if si_req => crate::ask::draw(&mut self.fonts, ui, pm, now),
             (Some(_), None) if full.is_some() => {
                 if let Some(w) = &full {
                     video_w(&mut self.fonts, ui, w, [0.0, 0.0, W as f32, H as f32], pm, now, true);
