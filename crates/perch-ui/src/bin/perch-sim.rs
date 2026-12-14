@@ -2,6 +2,7 @@
 //!
 //! Reads a JSON-lines script: ordinary protocol messages plus simulator directives:
 //!   {"type":"sim.key","key":"knob","value":1}      knob | press | back | preset | tap | swipe
+//!   {"type":"sim.touch","x":400,"y":200}           a finger down (or moving); no x: lifted
 //!   {"type":"sim.wait","secs":0.5}                 advance the simulated clock
 //!   {"type":"sim.render","out":"docs/img/x.png"}   write the current frame
 //! `image.put` may use `"path"` to a local PNG.
@@ -58,6 +59,17 @@ fn main() {
             "sim.show" => {
                 let _ = ui.show(v.get("id").and_then(Value::as_str).unwrap_or(""), 1, now);
                 ui.nav_at = None;
+            }
+            // a finger on the screen (x, y) or lifted (no x): for drags in progress
+            "sim.touch" => {
+                let at = v.get("x").and_then(Value::as_f64).zip(v.get("y").and_then(Value::as_f64)).map(|(x, y)| (x as f32, y as f32));
+                if ui.touch.is_none() && at.is_some() {
+                    ui.touch_from = at;
+                }
+                if at.is_some() {
+                    ui.touch_last = at;
+                }
+                ui.touch = at;
             }
             "sim.key" => {
                 let val = v.get("value").and_then(Value::as_f64).unwrap_or(0.0);

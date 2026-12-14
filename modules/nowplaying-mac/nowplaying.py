@@ -195,6 +195,77 @@ def push_art(s):
         print(f"art: {e}", file=sys.stderr)
 
 
+HISTORY = os.path.expanduser("~/.config/perch/media-history")
+
+
+def save_history():
+    """What just played, with its covers, so the Jukebox look has it after a restart too."""
+    try:
+        os.makedirs(HISTORY, exist_ok=True)
+        rows = []
+        for i, (t, data) in enumerate(zip(played, played_art)):
+            name = f"cover-{i}.img"
+            if data:
+                with open(os.path.join(HISTORY, name), "wb") as fh:
+                    fh.write(data)
+            rows.append({"title": t[0], "artist": t[1], "cover": name if data else ""})
+        with open(os.path.join(HISTORY, "played.json"), "w") as fh:
+            json.dump(rows, fh)
+    except OSError as e:
+        print(f"history: {e}", file=sys.stderr)
+
+
+def load_history():
+    try:
+        with open(os.path.join(HISTORY, "played.json")) as fh:
+            rows = json.load(fh)
+    except (OSError, ValueError):
+        return
+    for r in rows[:5]:
+        data = None
+        if r.get("cover"):
+            try:
+                with open(os.path.join(HISTORY, r["cover"]), "rb") as fh:
+                    data = fh.read()
+            except OSError:
+                pass
+        played.append((r.get("title", ""), r.get("artist", "")))
+        played_art.append(data)
+
+
+def seed_history(now_title):
+    """Nothing remembered yet: what Spotify says you played last (with the Web API connected)."""
+    if played or not sp.ready:
+        return
+    try:
+        items = (sp.call("GET", "/me/player/recently-played", {"limit": 10}) or {}).get("items", [])
+    except Exception as e:  # best effort
+        print(f"history: {e}", file=sys.stderr)
+        return
+    for it in items:
+        t = it.get("track") or {}
+        row = (t.get("name") or "", ", ".join(a.get("name", "") for a in t.get("artists") or []))
+        if not row[0] or row[0] == now_title or row in played:
+            continue
+        imgs = (t.get("album") or {}).get("images") or []
+        data = None
+        if imgs:
+            try:
+                with urllib.request.urlopen((imgs[1] if len(imgs) > 1 else imgs[0])["url"], timeout=5) as r:
+                    data = r.read()
+            except Exception:
+                pass
+        played.append(row)
+        played_art.append(data)
+        if len(played) >= 2:
+            break
+    if played:
+        push_side("p", played_art)
+        save_history()
+        if cur["s"]:
+            p.patch("now", widget(cur["s"]))
+
+
 def push_side(prefix, covers):
     """The Jukebox look's neighbours: art-p1, art-p2 (just played), art-n1, art-n2 (next)."""
     for i in range(2):
@@ -535,6 +606,10 @@ def on_input(ev):
 
 
 p.screen("now", [widget(None)], title="Now Playing", cols=1, rows=1, knob="capture")
+load_history()
+if played:
+    push_side("p", played_art)
+
 while not p.closed:
     s = active()
     if s:
@@ -559,6 +634,7 @@ while not p.closed:
         if key != cur["track"]:
             # what just played, for the Jukebox look
             last = cur.get("last")
+            changed = False
             if last and last[0] and last[0] != s["title"]:
                 if last in played:
                     i = played.index(last)
@@ -566,8 +642,19 @@ while not p.closed:
                     played_art.pop(i)
                 played.insert(0, last)
                 played_art.insert(0, cur.get("art_data"))
-                del played[5:], played_art[5:]
+                changed = True
+            # going back to a song takes it out of what played
+            for i in reversed(range(len(played))):
+                if played[i][0] == s["title"]:
+                    played.pop(i)
+                    played_art.pop(i)
+                    changed = True
+            del played[5:], played_art[5:]
+            if changed:
                 push_side("p", played_art)
+                save_history()
+            elif not played:
+                later(seed_history, s["title"])
             cur["last"] = (s["title"], s["artist"])
             cur["track"] = key
             push_art(s)

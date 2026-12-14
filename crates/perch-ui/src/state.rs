@@ -282,6 +282,10 @@ pub struct Ui {
     pub clock: Option<(f64, Instant, i32)>,
     pub hub: bool,
     pub touch: Option<(f32, f32)>,
+    /// Where the finger on the screen came down (kept after it lifts, for the gesture it made).
+    pub touch_from: Option<(f32, f32)>,
+    /// Where it was last.
+    pub touch_last: Option<(f32, f32)>,
     pub started: Instant,
     /// When overhaul mode last switched on: its boot sequence plays from here.
     pub boot_at: Option<Instant>,
@@ -364,6 +368,33 @@ impl Default for Ui {
     }
 }
 
+impl Ui {
+    /// A Now Playing look that takes the finger itself (the waveform scrubs, the row of covers
+    /// changes song), when the swipe began on it: its widget.
+    fn look_gesture(&self, cur: &str) -> Option<perch_proto::Widget> {
+        let s = self.screens.get(cur)?;
+        let w = s.widgets.first().filter(|w| s.widgets.len() == 1 && w.kind == "nowplaying")?;
+        let area = crate::looks::gesture_area(w)?;
+        let (x, y) = self.touch_from?;
+        (x >= area[0] && x <= area[0] + area[2] && y >= area[1] && y <= area[1] + area[3]).then(|| w.clone())
+    }
+
+    fn look_swipe(&mut self, cur: &str, d: i32, now: Instant) -> Vec<Out> {
+        let Some(w) = self.look_gesture(cur) else { return Vec::new() };
+        if w.style == "waveform" {
+            // scrub: the song goes where the finger lifted
+            let Some(area) = crate::looks::gesture_area(&w) else { return Vec::new() };
+            let x = self.touch_last.map(|t| t.0).unwrap_or(area[0]).clamp(area[0], area[0] + area[2]);
+            let v = (((x - area[0]) / area[2]).clamp(0.0, 1.0) * 1000.0) as i32;
+            return vec![input(cur, "tap", &format!("{}#seek", w.id), v)];
+        }
+        // the row of covers: a swipe to the left brings the next song
+        let next = d < 0;
+        crate::looks::shift(if next { 1 } else { -1 }, now);
+        vec![input(cur, "tap", &format!("{}#{}", w.id, if next { "next" } else { "prev" }), 0)]
+    }
+}
+
 fn input(screen: &str, kind: &str, widget: &str, value: i32) -> Out {
     Out {
         to: None,
@@ -399,6 +430,8 @@ impl Ui {
             clock: None,
             hub: false,
             touch: None,
+            touch_from: None,
+            touch_last: None,
             started: Instant::now(),
             boot_at: None,
             want_screenshot: false,
@@ -552,7 +585,7 @@ impl Ui {
         if self.boot_at.as_ref().is_some_and(|b| recent(b, crate::overhaul::BOOT)) {
             return Anim::Active;
         }
-        if !self.requests.is_empty() || self.toast.is_some() || self.touch.is_some() {
+        if !self.requests.is_empty() || self.toast.is_some() || self.touch.is_some() || crate::looks::moving(now) {
             return Anim::Active;
         }
         if self.radial.as_ref().is_some_and(|r| r.moving(now)) {
@@ -1097,6 +1130,7 @@ impl Ui {
             }
             Key::Knob(d) if capture => vec![input(&cur, "knob", "", d)],
             Key::Knob(d) => self.step(d.signum(), now),
+            Key::Swipe(d) if self.look_gesture(&cur).is_some() => self.look_swipe(&cur, d, now),
             Key::Swipe(d) if swipes => vec![input(&cur, "swipe", "", -d.signum())],
             Key::Swipe(d) => self.step(-d.signum(), now),
             Key::SwipeV(d) => {
@@ -1195,6 +1229,9 @@ impl Ui {
                 };
                 match zones.iter().find(|(_, z)| inside(z)) {
                     Some((name, z)) => {
+                        if w.style == "jukebox" && matches!(*name, "prev" | "next") {
+                            crate::looks::shift(if *name == "next" { 1 } else { -1 }, Instant::now());
+                        }
                         let v = if matches!(*name, "seek" | "vol") { (((x - z[0]) / z[2]).clamp(0.0, 1.0) * 1000.0) as i32 } else { 0 };
                         vec![input(cur, "tap", &format!("{}#{}", w.id, name), v)]
                     }

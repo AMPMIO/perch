@@ -1,10 +1,11 @@
 //! Now Playing looks you pick apart from the theme (the player's Style key steps through them):
 //!
 //!   glass     the cover blurred behind everything, a small sharp cover, frosted pill keys
-//!   waveform  the track as a waveform you can tap to seek, the playhead moving through it,
-//!             live levels where it plays
+//!   waveform  the track as a waveform in the cover's colours: tap or drag along it to scrub, the
+//!             playhead glowing through it, live levels where it plays
 //!   jukebox   the covers in a row: the two that just played on the left, the one playing in
-//!             the middle (it slides in when the song changes), what's next on the right
+//!             the middle, what's next on the right; swipe (or tap a side card) and the row
+//!             slides along to the next or previous song
 //!
 //! Both set their own type (Figtree) and colours, whatever the theme; the theme's own player is
 //! "modern", and "retro" is the Winamp-style one (`retro`, `skin`).
@@ -56,7 +57,7 @@ pub fn zones(w: &Widget) -> Vec<(&'static str, [f32; 4])> {
             z.push(("next", [550.0, 60.0, 186.0, 280.0]));
             (z, [CX - CW / 2.0, 24.0 + CH - 40.0, CW, 56.0])
         }
-        _ => (keys_row(380.0, 84.0, 24.0, 776.0), [24.0, 120.0, 752.0, 220.0]),
+        _ => (keys_row(380.0, 84.0, 24.0, 776.0), WAVE_AREA),
     };
     z.retain(|(n, _)| offers(w, n));
     if w.max.unwrap_or(0.0) > 0.0 {
@@ -185,116 +186,33 @@ fn glass(f: &mut Fonts, ui: &Ui, w: &Widget, d: &Track, pm: &mut Pixmap) {
     }
 }
 
-// ---------------------------------------------------------------- waveform
+// ---------------------------------------------------------------- colour
 
-/// A waveform for the track: the same shape every time it plays (seeded by the title), smooth
-/// like a real one, louder in the middle.
-fn shape(title: &str, n: usize) -> Vec<f32> {
-    let mut seed: u64 = 1469598103934665603;
-    for b in title.bytes() {
-        seed = (seed ^ b as u64).wrapping_mul(1099511628211);
-    }
-    let mut rnd = || {
-        seed ^= seed << 13;
-        seed ^= seed >> 7;
-        seed ^= seed << 17;
-        (seed % 10_000) as f32 / 10_000.0
+fn hsv(h: f32, s: f32, v: f32) -> Rgb {
+    let h = h.rem_euclid(360.0) / 60.0;
+    let c = v * s;
+    let x = c * (1.0 - (h % 2.0 - 1.0).abs());
+    let (r, g, b) = match h as i32 {
+        0 => (c, x, 0.0),
+        1 => (x, c, 0.0),
+        2 => (0.0, c, x),
+        3 => (0.0, x, c),
+        4 => (x, 0.0, c),
+        _ => (c, 0.0, x),
     };
-    let raw: Vec<f32> = (0..n).map(|_| rnd()).collect();
-    (0..n)
-        .map(|i| {
-            let a = raw[i.saturating_sub(1)] * 0.25 + raw[i] * 0.5 + raw[(i + 1).min(n - 1)] * 0.25;
-            let pos = i as f32 / n as f32;
-            let body = 0.55 + 0.45 * (std::f32::consts::PI * pos).sin();
-            let fade = (pos * 14.0).min(1.0) * ((1.0 - pos) * 10.0).min(1.0);
-            (0.18 + 0.82 * a) * body * fade.max(0.08)
-        })
-        .collect()
+    let m = v - c;
+    [((r + m) * 255.0) as u8, ((g + m) * 255.0) as u8, ((b + m) * 255.0) as u8]
 }
 
-fn waveform(f: &mut Fonts, ui: &Ui, w: &Widget, d: &Track, pm: &mut Pixmap, now: Instant) {
-    let t = &ui.theme;
-    let bg: Rgb = [11, 11, 16];
-    let lit = mix(t.accent, WHITE, 0.1);
-    rect(pm, 0.0, 0.0, W as f32, H as f32, bg, 255);
-
-    // the track up top
-    let (ax, ay, a) = (24.0, 24.0, 64.0);
-    match ui.images.get(&w.image) {
-        Some(i) => fx::art(pm, &i.pm, ax, ay, a, a, 10.0),
-        None => fill_rrect(pm, ax, ay, a, a, 10.0, [36, 36, 46], 255),
+fn hue_of(c: Rgb) -> f32 {
+    let [r, g, b] = c.map(|v| v as f32 / 255.0);
+    let (mx, mn) = (r.max(g).max(b), r.min(g).min(b));
+    let d = mx - mn;
+    if d < 1e-4 {
+        return 20.0;
     }
-    let s = ell(f, XBOLD, 24.0, -0.3, d.title, 560.0);
-    tx(f, pm, XBOLD, 24.0, -0.3, &s, 104.0, 28.0, WHITE);
-    let sub = [d.artist, d.album].iter().filter(|x| !x.is_empty()).copied().collect::<Vec<_>>().join(" · ");
-    let s = ell(f, SEMI, 15.0, 0.0, &sub, 560.0);
-    tx(f, pm, SEMI, 15.0, 0.0, &s, 104.0, 62.0, [150, 152, 166]);
-
-    // the waveform: played in colour, the rest quiet, the bars at the playhead alive
-    let (x0, x1, mid, half) = (24.0, 776.0, 230.0, 96.0);
-    let step = 4.0;
-    let n = ((x1 - x0) / step) as usize;
-    let amp = shape(d.title, n);
-    let at = (d.frac * n as f32) as isize;
-    let secs = now.saturating_duration_since(ui.started).as_secs_f32();
-    for (i, v) in amp.iter().enumerate() {
-        let x = x0 + i as f32 * step;
-        let near = (i as isize - at).unsigned_abs() as f32;
-        let alive = if d.playing && near < 6.0 {
-            let live = if w.values.is_empty() { 0.5 + 0.5 * (secs * 9.0 + i as f32).sin() } else { crate::render::band(&w.values, i % 8, 8) };
-            1.0 + 0.35 * live * (1.0 - near / 6.0)
-        } else {
-            1.0
-        };
-        let h = (v * half * alive).max(2.0);
-        let played = (i as isize) < at;
-        let c = if played { lit } else { [70, 72, 86] };
-        rect(pm, x, mid - h, step - 1.5, h, c, 255);
-        rect(pm, x, mid + 2.0, step - 1.5, h * 0.55, c, if played { 0x90 } else { 0x70 });
-    }
-    if d.dur > 0.0 {
-        let px = x0 + (x1 - x0) * d.frac;
-        rect(pm, px - 1.0, mid - half - 12.0, 2.0, half * 1.55 + 24.0, WHITE, 255);
-        tx(f, pm, BOLD, 15.0, 0.0, &fmt_time(d.pos), x0, 348.0, WHITE);
-        tx_right(f, pm, BOLD, 15.0, 0.0, &fmt_time(d.dur), x1, 348.0, [150, 152, 166]);
-    }
-
-    // the keys, plain
-    for (name, z) in zones(w).into_iter().filter(|(n, _)| *n != "seek") {
-        let (kx, ky) = (z[0] + z[2] / 2.0, z[1] + z[3] / 2.0);
-        if name == "toggle" {
-            circle(pm, kx, ky, 32.0, lit, 255);
-            icons::centered(pm, icon_for(w, name, d.playing), kx, ky, 28.0, bg, 255);
-            continue;
-        }
-        let on = active(w, name);
-        icons::centered(pm, icon_for(w, name, d.playing), kx, ky, 24.0, if on { lit } else { [200, 202, 214] }, 255);
-        if on {
-            circle(pm, kx, ky + 22.0, 2.5, lit, 255);
-        }
-    }
-}
-
-// ---------------------------------------------------------------- jukebox
-
-/// One card: the cover with the song under it, on smoky glass. Made at the centre card's size;
-/// the side ones are the same picture, smaller and dimmer.
-const CW: f32 = 264.0;
-const CH: f32 = 336.0;
-const PAD: f32 = 24.0;
-/// Where the centre card sits.
-const CX: f32 = 400.0;
-const CY: f32 = 24.0 + CH / 2.0;
-/// Slots either side: (x offset, scale, dim).
-const SIDES: [(f32, f32, u8); 2] = [(192.0, 0.8, 0x58), (334.0, 0.64, 0x98)];
-
-thread_local! {
-    /// The background and the cards either side, made when any of them changes.
-    static SCENE: RefCell<Option<(u64, Pixmap)>> = const { RefCell::new(None) };
-    /// The centre card.
-    static CARD: RefCell<Option<(u64, Pixmap)>> = const { RefCell::new(None) };
-    /// The song on show and when it arrived, for the slide.
-    static SHOWN: RefCell<(String, Option<Instant>)> = const { RefCell::new((String::new(), None)) };
+    let h = if mx == r { ((g - b) / d).rem_euclid(6.0) } else if mx == g { (b - r) / d + 2.0 } else { (r - g) / d + 4.0 };
+    h * 60.0
 }
 
 /// The cover's colour, for the room around it: saturated pixels count most.
@@ -322,34 +240,309 @@ fn tint(src: &Pixmap) -> Rgb {
     c.map(|v| (v * 200.0 / top).clamp(0.0, 255.0) as u8)
 }
 
-fn room(pm: &mut Pixmap, c: Rgb) {
-    use tiny_skia::{Color, GradientStop, LinearGradient, Paint, Point, RadialGradient, Rect, SpreadMode};
-    let col = |c: Rgb, a: u8| Color::from_rgba8(c[0], c[1], c[2], a);
-    let (w, h) = (W as f32, H as f32);
-    let Some(r) = Rect::from_xywh(0.0, 0.0, w, h) else { return };
-    if let Some(shader) = LinearGradient::new(
-        Point::from_xy(0.0, 0.0),
-        Point::from_xy(0.0, h),
-        vec![GradientStop::new(0.0, col(c, 255)), GradientStop::new(0.55, col(mix(c, [0, 0, 0], 0.25), 255)), GradientStop::new(1.0, col(mix(c, [0, 0, 0], 0.6), 255))],
-        SpreadMode::Pad,
-        Transform::identity(),
-    ) {
-        pm.fill_rect(r, &Paint { shader, ..Paint::default() }, Transform::identity(), None);
-    }
-    // a pool of shade under the cards, as if they stood in the light
-    if let Some(shader) = RadialGradient::new(
-        Point::from_xy(0.0, 0.0),
-        Point::from_xy(0.0, 0.0),
-        1.0,
-        vec![GradientStop::new(0.0, col([0, 0, 0], 0xb0)), GradientStop::new(1.0, col([0, 0, 0], 0))],
-        SpreadMode::Pad,
-        Transform::from_row(w * 0.42, 0.0, 0.0, h * 0.5, w * 0.5, h * 0.86),
-    ) {
-        pm.fill_rect(r, &Paint { shader, ..Paint::default() }, Transform::identity(), None);
+thread_local! {
+    static TINTS: RefCell<Option<(u64, Rgb)>> = const { RefCell::new(None) };
+}
+
+/// `tint`, remembered for the cover on show.
+fn cover_tint(src: Option<&Pixmap>) -> Rgb {
+    let Some(src) = src else { return [150, 96, 52] };
+    let id = fx::image_id(src);
+    TINTS.with(|t| {
+        let mut t = t.borrow_mut();
+        match *t {
+            Some((k, c)) if k == id => c,
+            _ => {
+                let c = tint(src);
+                *t = Some((id, c));
+                c
+            }
+        }
+    })
+}
+
+/// Where a finger came down and where it is now, if it's on `area`.
+fn dragging(ui: &Ui, area: [f32; 4]) -> Option<((f32, f32), (f32, f32))> {
+    let from = ui.touch_from?;
+    let at = ui.touch?;
+    let inside = from.0 >= area[0] && from.0 <= area[0] + area[2] && from.1 >= area[1] && from.1 <= area[1] + area[3];
+    inside.then_some((from, at))
+}
+
+/// Where a finger drags in this look instead of changing screens: the waveform (to scrub) or
+/// the row of covers (to change song).
+pub fn gesture_area(w: &Widget) -> Option<[f32; 4]> {
+    match w.style.as_str() {
+        "waveform" => Some(WAVE_AREA),
+        "jukebox" => Some([0.0, 0.0, W as f32, 376.0]),
+        _ => None,
     }
 }
 
-fn card(f: &mut Fonts, cover: Option<&Pixmap>, title: &str, artist: &str, dim: u8) -> Option<Pixmap> {
+// ---------------------------------------------------------------- waveform
+
+const WAVE_AREA: [f32; 4] = [24.0, 120.0, 752.0, 220.0];
+
+/// A waveform for the track: the same shape every time it plays (seeded by the title), smooth
+/// like a real one, louder in the middle.
+fn shape(title: &str, n: usize) -> Vec<f32> {
+    let mut seed: u64 = 1469598103934665603;
+    for b in title.bytes() {
+        seed = (seed ^ b as u64).wrapping_mul(1099511628211);
+    }
+    let mut rnd = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed % 10_000) as f32 / 10_000.0
+    };
+    let raw: Vec<f32> = (0..n).map(|_| rnd()).collect();
+    (0..n)
+        .map(|i| {
+            let a = raw[i.saturating_sub(1)] * 0.25 + raw[i] * 0.5 + raw[(i + 1).min(n - 1)] * 0.25;
+            let pos = i as f32 / n as f32;
+            let body = 0.55 + 0.45 * (std::f32::consts::PI * pos).sin();
+            let fade = (pos * 14.0).min(1.0) * ((1.0 - pos) * 10.0).min(1.0);
+            (0.18 + 0.82 * a) * body * fade.max(0.08)
+        })
+        .collect()
+}
+
+thread_local! {
+    static WAVE_ROOM: RefCell<Option<(i32, Pixmap)>> = const { RefCell::new(None) };
+}
+
+/// Night, with the cover's colour glowing in from one corner and its neighbour hue from the
+/// other. Made once per colour.
+fn wave_room(pm: &mut Pixmap, h0: f32) {
+    use tiny_skia::{Color, GradientStop, Paint, Point, RadialGradient, Rect, SpreadMode};
+    let key = h0 as i32 / 4;
+    WAVE_ROOM.with(|r| {
+        let mut r = r.borrow_mut();
+        if r.as_ref().is_none_or(|(k, _)| *k != key) {
+            let Some(mut s) = Pixmap::new(W, H) else { return };
+            s.fill(Color::from_rgba8(9, 8, 14, 255));
+            let (w, h) = (W as f32, H as f32);
+            let Some(rect) = Rect::from_xywh(0.0, 0.0, w, h) else { return };
+            for (hue, cx, cy, rx, ry, a) in [(h0, 0.12, 0.05, 0.75, 0.9, 0x70u8), (h0 + 70.0, 0.95, 0.95, 0.7, 0.8, 0x58)] {
+                let c = hsv(hue, 0.8, 0.9);
+                if let Some(shader) = RadialGradient::new(
+                    Point::from_xy(0.0, 0.0),
+                    Point::from_xy(0.0, 0.0),
+                    1.0,
+                    vec![GradientStop::new(0.0, Color::from_rgba8(c[0], c[1], c[2], a)), GradientStop::new(1.0, Color::from_rgba8(c[0], c[1], c[2], 0))],
+                    SpreadMode::Pad,
+                    Transform::from_row(rx * w, 0.0, 0.0, ry * h, cx * w, cy * h),
+                ) {
+                    s.fill_rect(rect, &Paint { shader, ..Paint::default() }, Transform::identity(), None);
+                }
+            }
+            *r = Some((key, s));
+        }
+        if let Some((_, s)) = r.as_ref() {
+            pm.data_mut().copy_from_slice(s.data());
+        }
+    });
+}
+
+fn waveform(f: &mut Fonts, ui: &Ui, w: &Widget, d: &Track, pm: &mut Pixmap, now: Instant) {
+    let cover = ui.images.get(&w.image).map(|i| &i.pm);
+    let h0 = hue_of(cover_tint(cover));
+    wave_room(pm, h0);
+    let lit = hsv(h0, 0.55, 1.0);
+
+    // the track up top
+    let (ax, ay, a) = (24.0, 24.0, 64.0);
+    match cover {
+        Some(c) => fx::art(pm, c, ax, ay, a, a, 10.0),
+        None => fill_rrect(pm, ax, ay, a, a, 10.0, [36, 36, 46], 255),
+    }
+    let s = ell(f, XBOLD, 24.0, -0.3, d.title, 560.0);
+    tx(f, pm, XBOLD, 24.0, -0.3, &s, 104.0, 28.0, WHITE);
+    let sub = [d.artist, d.album].iter().filter(|x| !x.is_empty()).copied().collect::<Vec<_>>().join(" · ");
+    let s = ell(f, SEMI, 15.0, 0.0, &sub, 560.0);
+    tx(f, pm, SEMI, 15.0, 0.0, &s, 104.0, 62.0, mix(lit, WHITE, 0.4));
+
+    // a finger on the waveform scrubs: the playhead follows it, the song jumps where it lifts
+    let [x0, top, ww, wh] = WAVE_AREA;
+    let x1 = x0 + ww;
+    let scrub = dragging(ui, WAVE_AREA).map(|(_, at)| ((at.0 - x0) / ww).clamp(0.0, 1.0));
+    let frac = scrub.unwrap_or(d.frac);
+
+    // the waveform: the played part in the cover's colours, running into the next hue; the rest
+    // quiet; the whole thing shimmering while it plays and the bars at the playhead alive
+    let (mid, half) = (top + wh * 0.5 + 10.0, 92.0);
+    let step = 4.0;
+    let n = (ww / step) as usize;
+    let amp = shape(d.title, n);
+    let at = (frac * n as f32) as isize;
+    let secs = now.saturating_duration_since(ui.started).as_secs_f32();
+    for (i, v) in amp.iter().enumerate() {
+        let x = x0 + i as f32 * step;
+        let u = i as f32 / n as f32;
+        let near = (i as isize - at).unsigned_abs() as f32;
+        let shimmer = if d.playing { 1.0 + 0.12 * (secs * 2.4 - i as f32 * 0.16).sin() } else { 1.0 };
+        let alive = if d.playing && near < 8.0 {
+            let live = if w.values.is_empty() { 0.5 + 0.5 * (secs * 9.0 + i as f32).sin() } else { crate::render::band(&w.values, i % 8, 8) };
+            1.0 + 0.45 * live * (1.0 - near / 8.0)
+        } else {
+            1.0
+        };
+        let h = (v * half * alive * shimmer).max(2.0);
+        let played = (i as isize) < at;
+        let col = hsv(h0 + 80.0 * u, 0.72, 1.0);
+        let c = if played { col } else { mix(col, [20, 18, 28], 0.72) };
+        rect(pm, x, mid - h, step - 1.5, h, c, 255);
+        rect(pm, x, mid + 3.0, step - 1.5, h * 0.5, c, if played { 0x70 } else { 0x48 });
+    }
+
+    // the playhead: a line, a glow that breathes, and the time riding on it
+    let px = x0 + ww * frac;
+    let pulse = 0.5 + 0.5 * (secs * 3.0).sin();
+    for (r, al) in [(26.0, 0x14u8), (18.0, 0x22), (11.0, 0x40)] {
+        circle(pm, px, mid, r + pulse * 4.0, lit, al);
+    }
+    rect(pm, px - 1.0, mid - half - 18.0, 2.0, half * 1.5 + 34.0, WHITE, 255);
+    circle(pm, px, mid, 6.0, WHITE, 255);
+    if d.dur > 0.0 {
+        let shown = if scrub.is_some() { d.dur * frac } else { d.pos };
+        let label = fmt_time(shown);
+        let lw = 64.0;
+        let bx = (px - lw / 2.0).clamp(x0, x1 - lw);
+        let by = mid - half - 46.0;
+        fill_rrect(pm, bx, by, lw, 26.0, 13.0, if scrub.is_some() { lit } else { WHITE }, 255);
+        tx_center(f, pm, BOLD, 14.0, 0.0, &label, bx + lw / 2.0, by + 4.0, [16, 14, 22]);
+        tx_right(f, pm, SEMI, 13.0, 0.0, &fmt_time(d.dur), x1, mid + half * 0.55 + 14.0, mix(lit, WHITE, 0.5));
+    }
+
+    // the keys, plain
+    for (name, z) in zones(w).into_iter().filter(|(n, _)| *n != "seek") {
+        let (kx, ky) = (z[0] + z[2] / 2.0, z[1] + z[3] / 2.0);
+        if name == "toggle" {
+            circle(pm, kx, ky, 32.0, lit, 255);
+            icons::centered(pm, icon_for(w, name, d.playing), kx, ky, 28.0, [16, 14, 22], 255);
+            continue;
+        }
+        let on = active(w, name);
+        icons::centered(pm, icon_for(w, name, d.playing), kx, ky, 24.0, if on { lit } else { [210, 208, 222] }, 255);
+        if on {
+            circle(pm, kx, ky + 22.0, 2.5, lit, 255);
+        }
+    }
+}
+
+// ---------------------------------------------------------------- jukebox
+
+/// One card: the cover with the song under it, on smoky glass. Made at the centre card's size;
+/// the side ones are the same picture, smaller and dimmer.
+const CW: f32 = 264.0;
+const CH: f32 = 336.0;
+const PAD: f32 = 24.0;
+/// Where the centre card sits.
+const CX: f32 = 400.0;
+const CY: f32 = 24.0 + CH / 2.0;
+/// How far from the middle, how big and how dim a card is, one place apart each.
+const SLOTS: [(f32, f32, u8); 4] = [(0.0, 1.0, 0), (192.0, 0.8, 0x58), (334.0, 0.64, 0x98), (450.0, 0.5, 0xe0)];
+const SLIDE: f32 = 0.38;
+
+/// The row's movement: `p` is how far it has moved along (+1: one card to the left, the next
+/// song in the middle), easing from `from` to `to`.
+#[derive(Default)]
+struct Row {
+    from: f32,
+    to: f32,
+    at: Option<Instant>,
+    /// a swipe or tap asked for the next (+1) or previous (-1) song: waiting for it to come
+    wait: i32,
+    wait_at: Option<Instant>,
+    /// the song in the middle, and the one before it, as last drawn
+    title: String,
+    before: String,
+}
+
+impl Row {
+    fn p(&self, now: Instant) -> f32 {
+        match self.at {
+            Some(at) => {
+                let t = (now.saturating_duration_since(at).as_secs_f32() / SLIDE).min(1.0);
+                self.from + (self.to - self.from) * (1.0 - (1.0 - t).powi(3))
+            }
+            None => self.to,
+        }
+    }
+
+    fn go(&mut self, to: f32, now: Instant) {
+        self.from = self.p(now);
+        self.to = to;
+        self.at = Some(now);
+    }
+}
+
+thread_local! {
+    static ROW: RefCell<Row> = RefCell::new(Row::default());
+    /// The room and the cards either side, while the row stands still.
+    static SCENE: RefCell<Option<(u64, Pixmap)>> = const { RefCell::new(None) };
+    static ROOM: RefCell<Option<(Rgb, Pixmap)>> = const { RefCell::new(None) };
+    /// Cards as made (undimmed), by what's on them.
+    static CARDS: RefCell<Vec<(u64, Pixmap)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// A swipe or a tap moved the row one card: +1 for the next song, -1 for the previous one.
+pub fn shift(dir: i32, now: Instant) {
+    ROW.with(|r| {
+        let mut r = r.borrow_mut();
+        r.go(dir.signum() as f32, now);
+        r.wait = dir.signum();
+        r.wait_at = Some(now);
+    });
+}
+
+/// Is the row moving (so frames keep coming even while the music is paused)?
+pub fn moving(now: Instant) -> bool {
+    ROW.with(|r| {
+        let r = r.borrow();
+        r.wait != 0 || r.at.is_some_and(|at| now.saturating_duration_since(at).as_secs_f32() < SLIDE + 0.05)
+    })
+}
+
+fn room(pm: &mut Pixmap, c: Rgb) {
+    use tiny_skia::{Color, GradientStop, LinearGradient, Paint, Point, RadialGradient, Rect, SpreadMode};
+    ROOM.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if cache.as_ref().is_none_or(|(k, _)| *k != c) {
+            let Some(mut s) = Pixmap::new(W, H) else { return };
+            let col = |c: Rgb, a: u8| Color::from_rgba8(c[0], c[1], c[2], a);
+            let (w, h) = (W as f32, H as f32);
+            let Some(r) = Rect::from_xywh(0.0, 0.0, w, h) else { return };
+            if let Some(shader) = LinearGradient::new(
+                Point::from_xy(0.0, 0.0),
+                Point::from_xy(0.0, h),
+                vec![GradientStop::new(0.0, col(c, 255)), GradientStop::new(0.55, col(mix(c, [0, 0, 0], 0.25), 255)), GradientStop::new(1.0, col(mix(c, [0, 0, 0], 0.6), 255))],
+                SpreadMode::Pad,
+                Transform::identity(),
+            ) {
+                s.fill_rect(r, &Paint { shader, ..Paint::default() }, Transform::identity(), None);
+            }
+            // a pool of shade under the cards, as if they stood in the light
+            if let Some(shader) = RadialGradient::new(
+                Point::from_xy(0.0, 0.0),
+                Point::from_xy(0.0, 0.0),
+                1.0,
+                vec![GradientStop::new(0.0, col([0, 0, 0], 0xb0)), GradientStop::new(1.0, col([0, 0, 0], 0))],
+                SpreadMode::Pad,
+                Transform::from_row(w * 0.42, 0.0, 0.0, h * 0.5, w * 0.5, h * 0.86),
+            ) {
+                s.fill_rect(r, &Paint { shader, ..Paint::default() }, Transform::identity(), None);
+            }
+            *cache = Some((c, s));
+        }
+        if let Some((_, s)) = cache.as_ref() {
+            pm.data_mut().copy_from_slice(s.data());
+        }
+    });
+}
+
+fn card(f: &mut Fonts, cover: Option<&Pixmap>, title: &str, artist: &str) -> Option<Pixmap> {
     let mut c = Pixmap::new((CW + PAD * 2.0) as u32, (CH + PAD * 2.0) as u32)?;
     let pm = &mut c;
     fx::shadow(pm, PAD, PAD, CW, CH, 22.0, 0.0, 14.0, 26.0, 0.0, [0, 0, 0, 0x88]);
@@ -370,19 +563,52 @@ fn card(f: &mut Fonts, cover: Option<&Pixmap>, title: &str, artist: &str, dim: u
         let s = ell(f, MED, 15.0, 0.0, artist, CW - 32.0);
         tx_center(f, pm, MED, 15.0, 0.0, &s, PAD + CW / 2.0, ay + a + 42.0, mix(WHITE, [0, 0, 0], 0.3));
     }
-    if dim > 0 {
-        fill_rrect(pm, PAD, PAD, CW, CH, 22.0, [0, 0, 0], dim);
-    }
     Some(c)
 }
 
-/// Put a card down with its centre at (x, y), scaled; side cards are a little narrower, as if
-/// turned away.
-fn place(pm: &mut Pixmap, c: &Pixmap, x: f32, y: f32, s: f32, turned: bool) {
-    let sx = if turned { s * 0.92 } else { s };
+/// The card for a song, made once and kept while it's around.
+fn card_for<R>(f: &mut Fonts, cover: Option<&Pixmap>, title: &str, artist: &str, use_it: impl FnOnce(&Pixmap) -> R) -> Option<R> {
+    use std::hash::{Hash, Hasher};
+    let mut hs = std::collections::hash_map::DefaultHasher::new();
+    (cover.map(fx::image_id), title, artist).hash(&mut hs);
+    let key = hs.finish();
+    CARDS.with(|cards| {
+        let mut cards = cards.borrow_mut();
+        if let Some(i) = cards.iter().position(|(k, _)| *k == key) {
+            return Some(use_it(&cards[i].1));
+        }
+        let c = card(f, cover, title, artist)?;
+        if cards.len() >= 12 {
+            cards.remove(0);
+        }
+        cards.push((key, c));
+        cards.last().map(|(_, c)| use_it(c))
+    })
+}
+
+/// Where a card `pos` places from the middle goes: x offset, scale, dim (between the slots).
+fn slot(pos: f32) -> (f32, f32, u8) {
+    let a = pos.abs().min(3.0);
+    let i = (a.floor() as usize).min(2);
+    let t = a - i as f32;
+    let (x0, s0, d0) = SLOTS[i];
+    let (x1, s1, d1) = SLOTS[i + 1];
+    let x = x0 + (x1 - x0) * t;
+    (x * pos.signum(), s0 + (s1 - s0) * t, (d0 as f32 + (d1 as f32 - d0 as f32) * t) as u8)
+}
+
+/// Put a card down `pos` places from the middle: smaller, dimmer and a little narrower (turned
+/// away) the further out it is.
+fn place(pm: &mut Pixmap, c: &Pixmap, pos: f32) {
+    let (dx, s, dim) = slot(pos);
+    let sx = s * (1.0 - 0.08 * pos.abs().min(1.0));
+    let (x, y) = (CX + dx, CY);
     let paint = PixmapPaint { quality: FilterQuality::Bilinear, ..PixmapPaint::default() };
     let (hw, hh) = (PAD + CW / 2.0, PAD + CH / 2.0);
     pm.draw_pixmap(0, 0, c.as_ref(), &paint, Transform::from_row(sx, 0.0, 0.0, s, x - sx * hw, y - s * hh), None);
+    if dim > 0 {
+        fill_rrect(pm, x - sx * CW / 2.0, y - s * CH / 2.0, sx * CW, s * CH, 22.0 * s, [0, 0, 0], dim);
+    }
 }
 
 /// The image the module sent for a neighbour: "art-p1" beside "art", in the same namespace.
@@ -399,77 +625,98 @@ fn jukebox(f: &mut Fonts, ui: &Ui, w: &Widget, d: &Track, pm: &mut Pixmap, now: 
     let cover = ui.images.get(&w.image).map(|i| &i.pm);
     let played: Vec<&perch_proto::Item> = w.items.iter().skip(1).filter(|i| i.value == "played").take(2).collect();
     let next: Vec<&perch_proto::Item> = w.items.iter().skip(1).filter(|i| i.value == "next").take(2).collect();
-    // left of centre what just played, right what's next; (item, image) per slot
-    let slot = |items: &[&perch_proto::Item], k: usize, pre: &str| -> (Option<(String, String)>, Option<&Pixmap>) {
-        match items.get(k) {
-            Some(it) => (Some((it.label.clone(), it.sub.clone())), sibling(ui, &w.image, &format!("art-{pre}{}", k + 1))),
-            None => (None, None),
+    // the row, -2..=2: what played on the left, what's next on the right
+    type Slot<'a> = Option<(Option<&'a Pixmap>, String, String)>;
+    let at = |k: i32| -> Slot {
+        let side = |items: &[&perch_proto::Item], i: usize, pre: &str| {
+            items.get(i).map(|it| (sibling(ui, &w.image, &format!("art-{pre}{}", i + 1)), it.label.clone(), it.sub.clone()))
+        };
+        match k {
+            0 => Some((cover, d.title.to_string(), d.artist.to_string())),
+            -1 => side(&played, 0, "p"),
+            -2 => side(&played, 1, "p"),
+            1 => side(&next, 0, "n"),
+            2 => side(&next, 1, "n"),
+            _ => None,
         }
     };
-    let left = [slot(&played, 0, "p"), slot(&played, 1, "p")];
-    let right = [slot(&next, 0, "n"), slot(&next, 1, "n")];
 
-    // the room and the side cards: remade only when one of them changes
-    let mut hs = std::collections::hash_map::DefaultHasher::new();
-    cover.map(fx::image_id).hash(&mut hs);
-    for (it, img) in left.iter().chain(right.iter()) {
-        it.hash(&mut hs);
-        img.map(fx::image_id).hash(&mut hs);
-    }
-    let key = hs.finish();
-    SCENE.with(|sc| {
-        let mut sc = sc.borrow_mut();
-        if sc.as_ref().is_none_or(|(k, _)| *k != key) {
-            let Some(mut s) = Pixmap::new(W, H) else { return };
-            room(&mut s, cover.map(tint).unwrap_or([150, 96, 52]));
-            for i in [1usize, 0] {
-                let (off, scale, dim) = SIDES[i];
-                for (side, sign) in [(&left, -1.0f32), (&right, 1.0)] {
-                    let (it, img) = &side[i];
-                    let (t, a) = it.clone().unwrap_or_default();
-                    // an empty slot keeps the shape, faintly
-                    let dim = if it.is_some() { dim } else { dim.saturating_add(0x40) };
-                    if let Some(c) = card(f, *img, &t, &a, dim) {
-                        place(&mut s, &c, CX + sign * off, CY, scale, true);
+    // the row's bookkeeping: a new song slides in from the side it came from
+    let before = played.first().map(|i| i.label.clone()).unwrap_or_default();
+    let drag = dragging(ui, [0.0, 0.0, W as f32, 376.0]).map(|(from, to)| to.0 - from.0).filter(|dx| dx.abs() > 6.0);
+    let p = ROW.with(|r| {
+        let mut r = r.borrow_mut();
+        if r.title != d.title {
+            if !r.title.is_empty() {
+                let dir = if r.wait != 0 { r.wait } else if d.title == r.before { -1 } else { 1 };
+                let p = r.p(now) - dir as f32;
+                r.from = p;
+                r.to = 0.0;
+                r.at = Some(now);
+                r.wait = 0;
+            }
+            r.title = d.title.to_string();
+        }
+        r.before = before.clone();
+        // asked for a song that hasn't come: settle back
+        if r.wait != 0 && r.wait_at.is_some_and(|t| now.saturating_duration_since(t).as_secs_f32() > 2.5) {
+            r.wait = 0;
+            r.go(0.0, now);
+        }
+        r.p(now) - drag.unwrap_or(0.0) / SLOTS[1].0
+    });
+    let p = p.clamp(-1.4, 1.4);
+
+    let tint = cover_tint(cover);
+    if p.abs() < 0.001 {
+        // standing still: the room and the side cards come from the scene, made when they change
+        let mut hs = std::collections::hash_map::DefaultHasher::new();
+        tint.hash(&mut hs);
+        for k in [-2, -1, 1, 2] {
+            at(k).map(|(img, t, a)| (img.map(fx::image_id), t, a)).hash(&mut hs);
+        }
+        let key = hs.finish();
+        SCENE.with(|sc| {
+            let mut sc = sc.borrow_mut();
+            if sc.as_ref().is_none_or(|(k, _)| *k != key) {
+                let Some(mut s) = Pixmap::new(W, H) else { return };
+                room(&mut s, tint);
+                for k in [-2, 2, -1, 1] {
+                    let (img, t, a) = at(k).unwrap_or((None, String::new(), String::new()));
+                    card_for(f, img, &t, &a, |c| place(&mut s, c, k as f32));
+                    if at(k).is_none() {
+                        // an empty place keeps the shape, faintly
+                        let (dx, s2, _) = slot(k as f32);
+                        let sx = s2 * 0.92;
+                        fill_rrect(&mut s, CX + dx - sx * CW / 2.0, CY - s2 * CH / 2.0, sx * CW, s2 * CH, 22.0 * s2, [0, 0, 0], 0x50);
                     }
                 }
+                *sc = Some((key, s));
             }
-            *sc = Some((key, s));
-        }
-        if let Some((_, s)) = sc.as_ref() {
-            pm.data_mut().copy_from_slice(s.data());
-        }
-    });
-
-    // the song playing: it slides in from the right when it changes (frames come while playing)
-    let since = SHOWN.with(|s| {
-        let mut s = s.borrow_mut();
-        if s.0 != d.title {
-            let first = s.0.is_empty();
-            *s = (d.title.to_string(), if first { None } else { Some(now) });
-        }
-        s.1.map(|at| now.saturating_duration_since(at).as_secs_f32())
-    });
-    let t = if d.playing { since.map_or(1.0, |s| (s / 0.42).min(1.0)) } else { 1.0 };
-    let e = 1.0 - (1.0 - t).powi(3);
-    let mut ch = std::collections::hash_map::DefaultHasher::new();
-    (cover.map(fx::image_id), d.title, d.artist).hash(&mut ch);
-    let ckey = ch.finish();
-    CARD.with(|cc| {
-        let mut cc = cc.borrow_mut();
-        if cc.as_ref().is_none_or(|(k, _)| *k != ckey) {
-            if let Some(c) = card(f, cover, d.title, d.artist, 0) {
-                *cc = Some((ckey, c));
+            if let Some((_, s)) = sc.as_ref() {
+                pm.data_mut().copy_from_slice(s.data());
             }
+        });
+        if let Some((img, t, a)) = at(0) {
+            card_for(f, img, &t, &a, |c| place(pm, c, 0.0));
         }
-        if let Some((_, c)) = cc.as_ref() {
-            let (off, scale, _) = SIDES[0];
-            place(pm, c, CX + off * (1.0 - e), CY, scale + (1.0 - scale) * e, e < 0.999);
+    } else {
+        // moving: every card, furthest first
+        room(pm, tint);
+        let mut ks: Vec<i32> = (-3..=3).collect();
+        ks.sort_by(|a, b| (*b as f32 - p).abs().total_cmp(&(*a as f32 - p).abs()));
+        for k in ks {
+            let pos = k as f32 - p;
+            if pos.abs() > 2.9 {
+                continue;
+            }
+            let (img, t, a) = at(k).unwrap_or((None, String::new(), String::new()));
+            card_for(f, img, &t, &a, |c| place(pm, c, pos));
         }
-    });
+    }
 
-    // how far into the song: a hairline along the foot of the card
-    if d.dur > 0.0 && e >= 0.999 {
+    // how far into the song: a hairline along the foot of the card, when it's in the middle
+    if d.dur > 0.0 && p.abs() < 0.001 {
         let (x0, x1, y) = (CX - CW / 2.0 + 18.0, CX + CW / 2.0 - 18.0, 24.0 + CH - 12.0);
         rect(pm, x0, y, x1 - x0, 2.0, WHITE, 0x38);
         rect(pm, x0, y, (x1 - x0) * d.frac, 2.0, WHITE, 0xe8);

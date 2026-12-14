@@ -237,6 +237,12 @@ fn run(rot: u32, port: u16) -> R<()> {
                 Ev::Touch(t) => {
                     let was = ui.touch;
                     ui.touch = t;
+                    if was.is_none() && t.is_some() {
+                        ui.touch_from = t;
+                    }
+                    if t.is_some() {
+                        ui.touch_last = t;
+                    }
                     match (was, t) {
                         (None, Some((x, y))) => {
                             let inside = |z: [f32; 4]| x >= z[0] && x <= z[0] + z[2] && y >= z[1] && y <= z[1] + z[3];
