@@ -355,6 +355,26 @@ thread_local! {
 }
 
 /// Box-blur one u8 plane in place (three passes approximate a Gaussian of `sigma`).
+/// A Gaussian-ish blur of an opaque picture (three box passes per channel).
+pub fn blur_rgb(pm: &mut Pixmap, sigma: f32) {
+    let (w, h) = (pm.width() as usize, pm.height() as usize);
+    let mut planes = [vec![0u8; w * h], vec![0u8; w * h], vec![0u8; w * h]];
+    for (i, px) in pm.data().chunks_exact(4).enumerate() {
+        for (c, plane) in planes.iter_mut().enumerate() {
+            plane[i] = px[c];
+        }
+    }
+    for plane in planes.iter_mut() {
+        blur_u8(plane, w, h, sigma);
+    }
+    for (i, px) in pm.data_mut().chunks_exact_mut(4).enumerate() {
+        for (c, plane) in planes.iter().enumerate() {
+            px[c] = plane[i];
+        }
+        px[3] = 255;
+    }
+}
+
 fn blur_u8(a: &mut [u8], w: usize, h: usize, sigma: f32) {
     let mut tmp = vec![0u8; a.len()];
     for b in boxes(sigma) {

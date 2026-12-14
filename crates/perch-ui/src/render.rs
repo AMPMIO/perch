@@ -25,7 +25,8 @@ fn keepout_aware(kind: &str) -> bool {
 /// layout carries its own source line and clock where the design puts them).
 pub fn fullbleed(s: &Screen, t: &Theme) -> bool {
     let one = s.widgets.len() == 1;
-    (one && crate::np::styled(t) && s.widgets[0].kind == "nowplaying" && s.widgets[0].style != "retro")
+    (one && s.widgets[0].kind == "nowplaying" && crate::looks::is(&s.widgets[0].style))
+        || (one && crate::np::styled(t) && s.widgets[0].kind == "nowplaying" && s.widgets[0].style != "retro")
         || (one && crate::agent::designed(t) && s.widgets[0].kind == "bot")
 }
 
@@ -823,6 +824,7 @@ fn widget(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, r: [f32; 4], pm: &mut P
         "button" => button(f, ui, sid, w, r, pm, now),
         "menu" if crate::overhaul::on(ui) => crate::overhaul::menu(f, ui, sid, w, r, pm, now),
         "menu" => menu(f, ui, sid, w, r, pm),
+        "nowplaying" if crate::looks::is(&w.style) => crate::looks::draw(f, ui, sid, w, pm, now),
         "nowplaying" if w.style == "retro" && crate::skin::active(ui) => crate::skin::draw(f, ui, sid, w, r, pm, now),
         "nowplaying" if w.style == "retro" => crate::retro::draw(f, ui, sid, w, r, pm, now),
         "nowplaying" if crate::overhaul::on(ui) && !crate::np::applies(&ui.theme, r) => crate::overhaul::player(f, ui, sid, w, r, pm, now),

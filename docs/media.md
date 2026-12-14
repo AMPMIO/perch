@@ -39,6 +39,21 @@ the picture is 2×2 pixels, once a second, and thrown away). Without it, or with
 `PERCH_MEDIA_VISUALISER=off`, the bars stay animated but don't follow the music.
 `perch-spectrum --file song.mp3` prints the bands for a file, for tuning without a sound.
 
+### Looks
+
+The player's **Style** key steps through four looks, whatever the theme:
+
+| Look | What it is |
+|---|---|
+| Modern | The theme's own player |
+| Glass | The cover blurred behind everything, a small sharp cover, the keys on one frosted pill |
+| Waveform | The track as a waveform you tap to seek, the playhead moving through it, live levels where it plays |
+| Retro | The Winamp-style player (wear your own `.wsz` skin, below) |
+
+Perch remembers the one you picked.
+
+![Glass and Waveform](img/screens/looks.png)
+
 ### Skins
 
 The retro player can wear a classic Winamp 2.x skin (`.wsz`). Perch ships none (they're other

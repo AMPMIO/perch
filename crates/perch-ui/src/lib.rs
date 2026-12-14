@@ -20,6 +20,7 @@ pub mod si;
 pub mod local;
 pub mod radial;
 pub mod agent;
+pub mod looks;
 pub mod mini;
 pub mod ask;
 pub mod bot;

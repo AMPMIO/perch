@@ -1188,6 +1188,7 @@ impl Ui {
             }
             "nowplaying" => {
                 let zones = match (w.style == "retro", crate::skin::active(self)) {
+                    _ if crate::looks::is(&w.style) => crate::looks::zones(&w),
                     (true, true) => crate::skin::zones(self, &w, r),
                     (true, false) => crate::retro::zones(&w, r),
                     _ => np_zones(&w, r, &self.theme),

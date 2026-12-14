@@ -127,7 +127,7 @@ fn caption(w: &Widget, name: &str) -> &'static str {
         "toggle" => "Play",
         "next" => "Next",
         "repeat" => "Repeat",
-        _ => "Retro",
+        _ => "Style",
     }
 }
 
@@ -1065,7 +1065,7 @@ fn swiss_still(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, pm: &mut Pixmap, n
             "repeat" if w.repeat == "all" => "All",
             "repeat" => "Repeat",
             "library" => "Library",
-            "style" => "Retro",
+            "style" => "Style",
             _ => "",
         };
         if label.is_empty() {

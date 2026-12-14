@@ -6,6 +6,7 @@ commits that shipped them.
 ## Unreleased
 
 ### Added
+- Now Playing looks: the Style key now steps Modern → Glass → Waveform → Retro, whatever the theme. Glass blurs the cover behind the player (made once per cover; ~14 ms a frame on the Car Thing after that). Waveform draws the track as a waveform you tap to seek, with live levels at the playhead.
 - **Today**, a second Work screen: your next meeting with a countdown and a tap to join it on the
   Mac, meeting load next to your focus minutes, open Reminders to tick off, and stand, water and
   look-away nudges that count only while you're at the Mac and hold during calls and meetings.

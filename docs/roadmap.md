@@ -8,11 +8,9 @@
 
 Next, in this order:
 
-* **Agent screens to design**: the question pop-up and the Bots screen drawn to each theme's design
 * **Posture**: a webcam and a small local model noticing when you slump (opt in, nothing leaves
   the Mac)
-* **Now Playing skins**, chosen apart from the theme: Glass (blurred cover, frosted panels),
-  Jukebox (flip cards with what just played and what's next), Waveform (the sound first), and
+* **More Now Playing looks**: Jukebox (flip cards with what just played and what's next) and
   physical formats (vinyl, cassette, reel-to-reel, CD, MiniDisc) with your cover on the label and
   the disc in its colours
 * **Library**: open an album or playlist to pick a song, with Play Album on top

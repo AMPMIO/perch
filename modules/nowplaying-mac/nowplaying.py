@@ -497,7 +497,9 @@ def on_input(ev):
     elif zone == "library":
         open_library()
     elif zone == "style":
-        set_style("retro" if style != "retro" else "modern")
+        # the theme's own player, then Glass, Waveform and the retro one, round again
+        order = ["modern", "glass", "waveform", "retro"]
+        set_style(order[(order.index(style) + 1) % len(order)] if style in order else "modern")
     cur["sent_at"] = 0
 
 
