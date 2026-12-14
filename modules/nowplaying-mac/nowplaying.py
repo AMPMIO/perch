@@ -95,6 +95,7 @@ def num(s):
 
 
 def poll(app):
+    t0 = time.time()
     out = osa(APPS[app])
     if not out or out == "stopped":
         return None
@@ -111,7 +112,13 @@ def poll(app):
     return {"app": app, "playing": f[0] == "playing", "title": f[1], "artist": f[2], "album": f[3],
             "pos": num(f[4]), "dur": num(f[5]), "art": f[6], "vol": num(f[7]) / 100.0, "id": f[8],
             "shuffle": shuffle, "repeat": repeat, "n": whole(more[0]), "of": whole(more[1]),
-            "year": whole(more[2])}
+            "year": whole(more[2]), "t": (t0 + time.time()) / 2}
+
+
+def pos_now(s):
+    """Where the song is now: the polled position plus the time since (osascript takes ~0.25 s)."""
+    pos = s["pos"] + (time.time() - s.get("t", time.time()) if s["playing"] else 0)
+    return min(pos, s["dur"]) if s["dur"] > 0 else pos
 
 
 def load_prefs():
@@ -134,10 +141,11 @@ vis = Visualiser(p)
 prefs = load_prefs()
 style = prefs.get("style") or os.environ.get("PERCH_MEDIA_STYLE", "modern")
 host = os.uname().nodename.split(".")[0].replace("-", " ")
-cur = {"track": None, "app": None, "vol": 0.5, "sent_at": 0.0, "state": None, "s": None,
+cur = {"track": None, "app": None, "vol": 0.5, "sent_at": 0.0, "sent_pos": 0.0, "state": None, "s": None,
        "shuffle": "off", "repeat": "off", "api": None, "api_at": 0.0, "hold": 0.0}
 lib = {"tab": 0, "tabs": [], "items": [], "cache": {}, "search": []}
 jobs = queue.Queue()
+wake = threading.Event()
 
 
 def worker():
@@ -150,6 +158,7 @@ def worker():
         except Exception as e:  # keep the worker alive
             print(f"media: {fn.__name__} failed: {e!r}", file=sys.stderr)
         cur["sent_at"] = 0
+        wake.set()  # look again now: the control has probably moved something
 
 
 threading.Thread(target=worker, daemon=True).start()
@@ -213,7 +222,7 @@ def widget(s):
                             shuffle="off", repeat="off")
     ex = extra.get((s["app"], s["id"]), {})
     return w.nowplaying("np", title=s["title"], artist=s["artist"], album=s["album"],
-                        source=f"{s['app']} · {host}", image="art", position=round(s["pos"], 1),
+                        source=f"{s['app']} · {host}", image="art", position=round(pos_now(s), 1),
                         duration=s["dur"], playing=s["playing"], level=s["vol"], style=style,
                         controls=CONTROLS, shuffle=cur["shuffle"], repeat=cur["repeat"],
                         year=ex.get("year") or s.get("year"), track=ex.get("n") or s.get("n"),
@@ -271,7 +280,12 @@ def cycle_repeat():
 def seek(frac):
     s = cur["s"]
     if s and s["dur"] > 0:
-        control(f"set player position to {s['dur'] * frac:.1f}")
+        to = s["dur"] * frac
+        # show it at once; the next poll confirms
+        cur["s"] = dict(s, pos=to, t=time.time())
+        p.patch("now", {"id": "np", "value": round(to, 1)})
+        cur["sent_at"], cur["sent_pos"] = time.time(), to
+        control(f"set player position to {to:.1f}")
 
 
 def set_volume(v):
@@ -513,19 +527,24 @@ while not p.closed:
             cur["track"] = key
             push_art(s)
             p.patch("now", widget(s))
-            cur["sent_at"] = time.time()
+            cur["sent_at"], cur["sent_pos"] = time.time(), pos_now(s)
             later(fetch_extra, key, s)
         elif p.is_visible("now") and time.time() - extra.get(key, {}).get("at", time.time()) > 60:
             extra[key]["at"] = time.time()
             later(fetch_extra, key, s)  # the queue can change under the same track
-        # the device interpolates position; resync on state changes and every 10 s
+        # the device runs the clock on its own; resync on state changes, when the song jumps
+        # (a seek or a restart, here or in the app) and every 10 s
         state = (s["playing"], s["title"], cur["shuffle"], cur["repeat"])
-        if state != cur["state"] or time.time() - cur["sent_at"] > 10:
+        since = time.time() - cur["sent_at"]
+        expect = cur["sent_pos"] + (since if s["playing"] else 0)
+        jumped = abs(pos_now(s) - expect) > 1.0
+        if state != cur["state"] or jumped or since > 10:
             p.patch("now", widget(s))
-            cur["state"], cur["sent_at"] = state, time.time()
+            cur["state"], cur["sent_at"], cur["sent_pos"] = state, time.time(), pos_now(s)
     elif cur["track"] is not None:
         cur.update(track=None, state=None, s=None)
         p.patch("now", widget(None))
     vis.want(bool(cur["s"] and cur["s"]["playing"]) and p.is_visible("now"))
-    p._closed.wait(1.0 if p.is_visible("now") else 3.0)
+    wake.wait(1.0 if p.is_visible("now") else 3.0)
+    wake.clear()
 vis.stop()

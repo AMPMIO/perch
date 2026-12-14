@@ -29,6 +29,9 @@ commits that shipped them.
   whatever the theme's family.
 
 ### Fixed
+- Now Playing caught up late after a seek or a restart: the Mac module only re-sent the position on
+  play/pause or every 10 s. It now notices when the song jumps (within about a second, wherever you
+  seek), a seek from the Car Thing shows at once, and after any control it looks again straight away.
 - Second Impact's launch on the Car Thing ran up to 2 s behind the one on the Mac (the hub reads
   `hub.toml` every 2 s). Perch for Mac now hands the theme to the hub the moment you press it.
 - Type on the device was about a quarter smaller than designed: ab_glyph sizes text by line
