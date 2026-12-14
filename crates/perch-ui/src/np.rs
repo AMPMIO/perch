@@ -202,16 +202,16 @@ pub(crate) fn wrap(f: &mut Fonts, face: usize, px: f32, tr: f32, s: &str, maxw: 
 /// How a title may shrink: one line from `size` down to `one_min`; then up to `lines` lines from
 /// `multi` down to `min`, the last line cut with an ellipsis if it still does not fit. Letter
 /// spacing scales with the size (`tr_em` per pixel of size).
-struct Fit {
-    size: f32,
-    one_min: f32,
-    multi: f32,
-    min: f32,
-    lines: usize,
-    tr_em: f32,
+pub(crate) struct Fit {
+    pub(crate) size: f32,
+    pub(crate) one_min: f32,
+    pub(crate) multi: f32,
+    pub(crate) min: f32,
+    pub(crate) lines: usize,
+    pub(crate) tr_em: f32,
 }
 
-fn fit(f: &mut Fonts, face: usize, s: &str, maxw: f32, k: &Fit) -> (f32, Vec<String>) {
+pub(crate) fn fit(f: &mut Fonts, face: usize, s: &str, maxw: f32, k: &Fit) -> (f32, Vec<String>) {
     let mut size = k.size;
     while size >= k.one_min {
         if tw(f, face, size, size * k.tr_em, s) <= maxw {
@@ -367,7 +367,7 @@ pub(crate) fn frame(pm: &mut Pixmap, z: [f32; 4], wd: f32, c: Rgb) {
 
 // ---------------------------------------------------------------- object
 
-const OBJECT_KEYS: [(&str, [f32; 4]); 7] = [
+pub(crate) const OBJECT_KEYS: [(&str, [f32; 4]); 7] = [
     ("library", [32.0, 376.0, 64.0, 64.0]),
     ("shuffle", [196.0, 376.0, 64.0, 64.0]),
     ("prev", [280.0, 368.0, 80.0, 80.0]),
@@ -507,7 +507,7 @@ fn object_pass(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, pm: &mut Pixmap, n
 
 // ---------------------------------------------------------------- sleeve
 
-const SLEEVE_KEYS: [(&str, [f32; 4]); 7] = [
+pub(crate) const SLEEVE_KEYS: [(&str, [f32; 4]); 7] = [
     ("library", [0.0, 369.0, 114.0, 111.0]),
     ("shuffle", [114.0, 369.0, 115.0, 111.0]),
     ("prev", [229.0, 369.0, 114.0, 111.0]),
@@ -600,7 +600,7 @@ fn sleeve_still(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, pm: &mut Pixmap, 
 
 // ---------------------------------------------------------------- tiles (Daylight, Nightfall)
 
-const TILE_KEYS: [(&str, [f32; 4]); 7] = [
+pub(crate) const TILE_KEYS: [(&str, [f32; 4]); 7] = [
     ("library", [28.0, 344.0, 86.0, 108.0]),
     ("shuffle", [126.0, 344.0, 86.0, 108.0]),
     ("prev", [224.0, 344.0, 86.0, 108.0]),
@@ -967,7 +967,7 @@ fn radio_still(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, pm: &mut Pixmap, n
 
 // ---------------------------------------------------------------- swiss
 
-const SWISS_KEYS: [(&str, [f32; 4]); 7] = [
+pub(crate) const SWISS_KEYS: [(&str, [f32; 4]); 7] = [
     ("prev", [28.0, 360.0, 93.0, 92.0]),
     ("toggle", [133.0, 360.0, 93.0, 92.0]),
     ("next", [237.0, 360.0, 93.0, 92.0]),

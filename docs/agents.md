@@ -89,10 +89,12 @@ one). `perch say "…"` types to it from the Mac.
 |---|---|---|
 | ![](img/screens/bots-thinking.png) | ![](img/screens/bots-talking.png) | ![](img/screens/bots-error.png) |
 
-Themes with their own agent screen draw it their way. In Phosphor it's a call on the field radio:
-the agents are stations round the knob, the readout counts the call, the answer runs as
-subtitles, and the keys along the bottom are HOLD TO TALK (hold it and speak, or tap it to talk
-until you tap it again), NEW CALL, STOP, LOG and, for a bot with `speak = true`, MUTE.
+Every theme draws the Bots screen its own way, in the places its Now Playing uses: the face
+where the cover goes, the agent's name as the title, what it says under it, and the same keys
+in the same slots. The big middle key is TALK (hold it and speak, or tap it to talk until you
+tap it again), the arrows step through your agents, and the rest are LOG, NEW, STOP and, for a
+bot with `speak = true`, MUTE. In Phosphor it's a call on the field radio: the agents are
+stations round the knob and the answer runs as subtitles.
 
 With no config it finds Hermes, Claude Code and Grok on the Mac:
 

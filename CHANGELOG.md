@@ -6,6 +6,11 @@ commits that shipped them.
 ## Unreleased
 
 ### Added
+- **An agent screen in every theme.** Object, Sleeve, Daylight, Nightfall, Nocturnal and Swiss
+  draw the Bots screen to their own Pen designs, in Now Playing's places: the face where the
+  cover goes, the name as the title, the answer under it, and the keys in the same slots (TALK
+  where play is, the arrows step through your agents, LOG, NEW, STOP, MUTE). 4 to 12 ms a
+  frame on the Car Thing.
 - **Phosphor's agent screen**: the Bots screen as a call on the field radio. The agent's face in
   the dithered window, a transmit meter (your voice while you talk, its voice while it answers),
   the call time as the big readout (the local time while it stands by), the answer as subtitles,

@@ -1257,7 +1257,9 @@ class App:
             elif kind == "tap" and "#" in (ev.get("widget") or ""):
                 # the keys on a theme's own agent screen
                 key = ev["widget"].split("#", 1)[1]
-                if key == "new":
+                if key in ("prev", "next"):
+                    self.switch(-1 if key == "prev" else 1)
+                elif key == "new":
                     b.new_conversation()
                 elif key == "stop" and (b.busy or b.state == "talking"):
                     b.stop_talking()

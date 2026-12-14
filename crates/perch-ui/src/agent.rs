@@ -1,5 +1,9 @@
-//! Designed agent screens. A theme with its own look draws the Bots screen as designed, on the
-//! whole screen, the way its Now Playing is drawn.
+//! Designed agent screens. Every theme with its own look (all but Second Impact, which has
+//! its own) draws the Bots screen as designed, on the whole screen, the way its Now Playing is
+//! drawn. Object, Sleeve, the tiles (Daylight, Nightfall, Nocturnal) and Swiss put the agent in
+//! Now Playing's places: its face where the cover goes, its name as the title, what it says
+//! under it, and the same keys in the same slots (play becomes TALK, the arrows step through
+//! your agents, the rest are LOG, NEW, STOP and MUTE).
 //!
 //! Phosphor's is a call on a field radio: the agent's face in the CRT window, a transmit meter,
 //! the call time as the big readout, the answer as subtitles, keys along the bottom, and the
@@ -17,15 +21,17 @@ use tiny_skia::{Pixmap, PixmapPaint, Transform};
 
 use crate::draw::*;
 use crate::fx;
-use crate::np::{dither, ell, frame, tw, tx, tx_center, tx_right, wrap, zone};
+use crate::fx::{rgba, Rgba};
+use crate::icons;
+use crate::np::{dither, ell, fit, frame, tw, tx, tx_center, tx_right, wrap, zone, Fit};
 use crate::state::{Ui, VoiceUi};
-use crate::text::{Fonts, SANS};
+use crate::text::{Fonts, BOLD, EXACT, NARROW, SANS, SEMI, STRONG};
 use crate::theme::{mix, parse_hex, Rgb, Theme};
 use crate::{H, W};
 
 /// Whether the theme has its own agent screen.
 pub(crate) fn designed(t: &Theme) -> bool {
-    t.mode != "overhaul" && t.layout == "radio"
+    t.mode != "overhaul" && matches!(t.layout.as_str(), "object" | "sleeve" | "tiles" | "radio" | "swiss")
 }
 
 /// Whether the design draws this widget: a theme with a design, and the bot has the screen.
@@ -46,8 +52,8 @@ pub fn talk_zone(ui: &Ui) -> Option<[f32; 4]> {
     if !ui.requests.is_empty() || ui.radial.is_some() || ui.standby.is_some() || ui.game.is_some() {
         return None;
     }
-    on_screen(ui)?;
-    Some(zone(RADIO_KEYS[0].1))
+    let w = on_screen(ui)?;
+    keys(&ui.theme, w).into_iter().find(|(n, _)| *n == "talk").map(|(_, z)| zone(z))
 }
 
 /// Whether the designed agent screen is showing (its own design shows listening, so the device's
@@ -65,12 +71,16 @@ const RADIO_KEYS: [(&str, [f32; 4]); 5] = [
 ];
 
 fn offers(w: &Widget, name: &str) -> bool {
-    name != "mute" || w.controls.iter().any(|c| c == "mute")
+    match name {
+        "mute" => w.controls.iter().any(|c| c == "mute"),
+        "prev" | "next" => w.items.len() > 1,
+        _ => true,
+    }
 }
 
 /// Tap zones, at least a fingertip each.
-pub(crate) fn zones(w: &Widget) -> Vec<(&'static str, [f32; 4])> {
-    RADIO_KEYS.iter().filter(|(n, _)| offers(w, n)).map(|(n, z)| (*n, zone(*z))).collect()
+pub(crate) fn zones(t: &Theme, w: &Widget) -> Vec<(&'static str, [f32; 4])> {
+    keys(t, w).into_iter().map(|(n, z)| (n, zone(z))).collect()
 }
 
 /// What the bot is doing, as the screen shows it: the device knows first when you're talking.
@@ -87,7 +97,11 @@ fn busy(state: &str) -> bool {
 }
 
 pub(crate) fn draw(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, pm: &mut Pixmap, now: Instant) {
-    radio(f, ui, sid, w, pm, now);
+    if ui.theme.layout == "radio" {
+        radio(f, ui, sid, w, pm, now);
+    } else {
+        layouts(f, ui, sid, w, pm, now);
+    }
 }
 
 // ---------------------------------------------------------------- Phosphor
@@ -390,6 +404,537 @@ fn radio_still(f: &mut Fonts, ui: &Ui, w: &Widget, pm: &mut Pixmap, ch: usize, s
     }
 }
 
+// ---------------------------------------------------------------- the other themes
+
+/// Now Playing's key slots, as the agent screen uses them: the same places in each theme, so
+/// the big middle key (play there) is TALK here.
+fn agent_key(np: &str) -> &'static str {
+    match np {
+        "library" => "log",
+        "shuffle" => "new",
+        "prev" => "prev",
+        "toggle" => "talk",
+        "next" => "next",
+        "repeat" => "stop",
+        _ => "mute",
+    }
+}
+
+fn np_keys(t: &Theme) -> &'static [(&'static str, [f32; 4])] {
+    match t.layout.as_str() {
+        "object" => &crate::np::OBJECT_KEYS,
+        "sleeve" => &crate::np::SLEEVE_KEYS,
+        "tiles" => &crate::np::TILE_KEYS,
+        "swiss" => &crate::np::SWISS_KEYS,
+        _ => &[],
+    }
+}
+
+/// The theme's keys for the agent screen, by name, where they're drawn.
+fn keys(t: &Theme, w: &Widget) -> Vec<(&'static str, [f32; 4])> {
+    if t.layout == "radio" {
+        return RADIO_KEYS.iter().filter(|(n, _)| offers(w, n)).copied().collect();
+    }
+    np_keys(t).iter().map(|(n, z)| (agent_key(n), *z)).filter(|(n, _)| offers(w, n)).collect()
+}
+
+fn icon_of(name: &str, w: &Widget) -> &'static str {
+    match name {
+        "log" => "scroll-text",
+        "new" => "message-square-plus",
+        "prev" => "chevron-left",
+        "next" => "chevron-right",
+        "talk" => "mic",
+        "stop" => "square",
+        _ if w.controls.iter().any(|c| c == "muted") => "volume-x",
+        _ => "volume-2",
+    }
+}
+
+fn caption_of(name: &str, w: &Widget, latched: bool) -> &'static str {
+    match name {
+        "log" => "Log",
+        "new" => "New",
+        "prev" => "Previous",
+        "next" => "Next",
+        "talk" if latched => "Send",
+        "talk" => "Talk",
+        "stop" => "Stop",
+        _ if w.controls.iter().any(|c| c == "muted") => "Muted",
+        _ => "Mute",
+    }
+}
+
+/// What every layout shows, worked out once.
+struct Agent {
+    name: String,
+    kind: String,
+    st: &'static str,
+    word: &'static str,
+    call: Option<String>,
+    answer: String,
+    hint: bool,
+    n: usize,
+    sel: usize,
+    tone: Rgb,
+    latched: bool,
+}
+
+fn agent(ui: &Ui, sid: &str, w: &Widget, now: Instant) -> Agent {
+    let st: &'static str = match state(ui, w) {
+        "listening" => "listening",
+        "hearing" => "hearing",
+        "thinking" => "thinking",
+        "talking" => "talking",
+        "starting" => "starting",
+        "error" => "error",
+        _ => "idle",
+    };
+    let word = match st {
+        "listening" => "Listening…",
+        "hearing" => "Hearing you…",
+        "thinking" => "Thinking…",
+        "talking" => "Talking",
+        "starting" => "Waking up…",
+        "error" => "Can’t reach it",
+        _ => "Ready",
+    };
+    let call = (busy(st) || matches!(st, "listening" | "hearing")).then(|| {
+        let s = ui.call_secs(sid, &w.id, now).unwrap_or(0.0) as u32;
+        if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) }
+    });
+    let text = w.text.trim();
+    let (answer, hint) = if !text.is_empty() {
+        (text.to_string(), false)
+    } else if !w.sub.is_empty() {
+        (w.sub.clone(), false)
+    } else if st == "error" {
+        ("It isn’t answering. Press the knob to try again.".to_string(), true)
+    } else {
+        ("Hold Talk, or Back, and speak.".to_string(), true)
+    };
+    let sel = w.sel.unwrap_or(0) as usize;
+    Agent {
+        name: if w.label.is_empty() { "Bot".into() } else { w.label.clone() },
+        kind: w.items.get(sel).map(|i| i.sub.clone()).unwrap_or_default(),
+        st,
+        word,
+        call,
+        answer,
+        hint,
+        n: w.items.len().max(1),
+        sel,
+        tone: parse_hex(&w.tone).unwrap_or(ui.theme.accent),
+        latched: matches!(ui.voice, Some(VoiceUi::Listening { latched: true, .. })),
+    }
+}
+
+/// The answer in `max` lines of `maxw`: the newest words while it talks, else the start.
+#[allow(clippy::too_many_arguments)]
+fn answer_lines(f: &mut Fonts, face: usize, size: f32, a: &Agent, maxw: f32, max: usize) -> Vec<String> {
+    let all = wrap(f, face, size, 0.0, &a.answer, maxw);
+    if all.len() <= max {
+        return all;
+    }
+    if a.st == "talking" {
+        return all[all.len() - max..].to_vec();
+    }
+    let mut v = all[..max].to_vec();
+    v[max - 1] = ell(f, face, size, 0.0, &format!("{}…", v[max - 1].trim_end()), maxw);
+    v
+}
+
+/// The face, moving, as the layouts place it.
+fn face_at(pm: &mut Pixmap, ui: &Ui, w: &Widget, a: &Agent, cx: f32, cy: f32, rad: f32, now: Instant) {
+    let mut shown = w.clone();
+    shown.state = match a.st {
+        "hearing" => "thinking".into(),
+        "idle" => String::new(),
+        s => s.into(),
+    };
+    crate::bot::face_only(pm, &ui.theme, &shown, a.tone, cx, cy, rad, crate::bot::phase(now));
+}
+
+/// A soft round glow of the bot's colour behind its face.
+fn halo(pm: &mut Pixmap, cx: f32, cy: f32, r: f32, c: Rgb, strength: f32) {
+    for i in 0..10 {
+        let k = 1.0 - i as f32 / 10.0;
+        circle(pm, cx, cy, r * k, c, (strength * 255.0 / 10.0) as u8);
+    }
+}
+
+/// While you talk, the TALK key breathes.
+fn talk_pulse(pm: &mut Pixmap, ui: &Ui, ks: &[(&str, [f32; 4])], a: &Agent, r: f32, now: Instant) {
+    if a.st != "listening" {
+        return;
+    }
+    let Some((_, z)) = ks.iter().find(|(n, _)| *n == "talk") else { return };
+    let k = 0.5 + 0.5 * (crate::bot::phase(now) * 4.0).sin();
+    let g = 4.0 + 6.0 * k;
+    let [x, y, w, h] = *z;
+    let rr = if r >= w / 2.0 - 0.5 { r + g } else { r + g * 0.6 };
+    stroke_rrect(pm, x - g, y - g, w + 2.0 * g, h + 2.0 * g, rr, ui.theme.accent, (110.0 + 120.0 * k) as u8, 3.0);
+}
+
+fn layouts(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, pm: &mut Pixmap, now: Instant) {
+    let t = &ui.theme;
+    let a = agent(ui, sid, w, now);
+    let ks = keys(t, w);
+    let key = {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        ("agent-np", t.name.as_str(), t.layout.as_str(), t.bg, t.surface, t.raised, t.text, t.accent).hash(&mut h);
+        (&w.label, &w.controls, w.sel, a.st == "error", a.latched, a.tone).hash(&mut h);
+        for it in &w.items {
+            (&it.label, &it.sub).hash(&mut h);
+        }
+        h.finish()
+    };
+    match t.layout.as_str() {
+        "object" => {
+            fx::layer(pm, key, |pm| object_still(f, ui, w, &a, &ks, pm));
+            object_moving(f, ui, w, &a, &ks, pm, now);
+        }
+        "sleeve" => {
+            fx::layer(pm, key, |pm| sleeve_still(f, ui, w, &a, &ks, pm));
+            sleeve_moving(f, ui, w, &a, &ks, pm, now);
+        }
+        "tiles" => {
+            fx::layer(pm, key, |pm| tiles_still(f, ui, w, &a, &ks, pm));
+            tiles_moving(f, ui, w, &a, &ks, pm, now);
+        }
+        _ => {
+            fx::layer(pm, key, |pm| swiss_still(f, ui, w, &a, &ks, pm));
+            swiss_moving(f, ui, w, &a, &ks, pm, now);
+        }
+    }
+}
+
+// ---- Object: raised round keys, the face in the artwork's place, the roster round the knob
+
+fn object_still(f: &mut Fonts, ui: &Ui, w: &Widget, a: &Agent, ks: &[(&str, [f32; 4])], pm: &mut Pixmap) {
+    let t = &ui.theme;
+    fx::backdrop(pm, t.bg, rgba(t.accent, 0x2E), 0.2, 0.3, 0.65, 0.8);
+    fx::shadow(pm, 32.0, 32.0, 280.0, 280.0, 18.0, 0.0, 16.0, 32.0, 0.0, [0, 0, 0, 0x99]);
+    fill_rrect(pm, 32.0, 32.0, 280.0, 280.0, 18.0, mix(t.raised, t.bg, 0.3), 255);
+    halo(pm, 172.0, 172.0, 150.0, a.tone, 0.25);
+    fx::inner(pm, 32.0, 32.0, 280.0, 280.0, 18.0, 0.0, 1.0, 0.0, [255, 255, 255, 0x26]);
+
+    let right = 704.0;
+    let s = ell(f, BOLD, 13.0, 1.4, &a.kind.to_uppercase(), right - 375.0);
+    tx(f, pm, BOLD, 13.0, 1.4, &s, 375.0, 46.0, t.faint);
+    let k = Fit { size: 58.0, one_min: 36.0, multi: 36.0, min: 36.0, lines: 1, tr_em: -1.6 / 58.0 };
+    let (size, lines) = fit(f, BOLD, &a.name, right - 14.0 - 342.0, &k);
+    let b = f.baseline(BOLD | EXACT, 58.0, 74.0, 0.0, 0);
+    if let Some(l) = lines.first() {
+        f.draw_t(pm, BOLD | EXACT, size, l, 342.0, b, t.text, size * k.tr_em);
+    }
+
+    // the roster as stations on the ring round the knob, the thumb on the one on screen
+    let [kx, ky, kr] = t.keepout;
+    if kr > 0.0 {
+        let rm = kr + 20.0;
+        if let Some(p) = arc_path(kx, ky, rm, -132.0, -104.0) {
+            stroke(pm, &p, t.raised, 255, 8.0, false);
+        }
+        let deg = |i: usize| 132.0 + 104.0 * (i as f32 + 0.5) / a.n as f32;
+        let sw = deg(a.sel) - 132.0;
+        if let Some(p) = arc_path(kx, ky, rm, -132.0, -sw) {
+            stroke(pm, &p, t.accent, 255, 8.0, false);
+        }
+        let at = |d: f32| {
+            let r = (-d).to_radians();
+            (kx + rm * r.cos(), ky + rm * r.sin())
+        };
+        if a.n <= 12 {
+            for i in (0..a.n).filter(|i| *i != a.sel) {
+                let (px, py) = at(deg(i));
+                circle(pm, px, py, 5.0, t.faint, 255);
+            }
+        }
+        let (px, py) = at(deg(a.sel));
+        fx::shadow(pm, px - 9.0, py - 9.0, 18.0, 18.0, 9.0, 0.0, 2.0, 6.0, 0.0, [0, 0, 0, 0x80]);
+        circle(pm, px, py, 9.0, t.text, 255);
+    }
+
+    let ac = t.accent;
+    let (top, bottom) = (mix(t.raised, t.text, 0.045), mix(t.raised, t.bg, 0.3));
+    let play_top = mix(ac, [255, 255, 255], 0.24);
+    let play_bottom = [(ac[0] as f32 * 0.94) as u8, (ac[1] as f32 * 0.87) as u8, (ac[2] as f32 * 0.5) as u8];
+    let ink = mix([0, 0, 0], ac, 0.1);
+    for (name, z) in ks {
+        let [bx, by, s, _] = *z;
+        let r = s / 2.0;
+        let main = *name == "talk";
+        if main {
+            fx::shadow(pm, bx, by, s, s, r, 0.0, 8.0, 18.0, 0.0, rgba(ac, 0x40));
+            fx::vgrad_rrect(pm, bx, by, s, s, r, rgba(play_top, 255), rgba(play_bottom, 255));
+        } else {
+            fx::shadow(pm, bx, by, s, s, r, 0.0, 8.0, 18.0, 0.0, [0, 0, 0, 0x80]);
+            fx::vgrad_rrect(pm, bx, by, s, s, r, rgba(top, 255), rgba(bottom, 255));
+        }
+        fx::inner(pm, bx, by, s, s, r, 0.0, 1.0, 0.0, [255, 255, 255, 0x1F]);
+        let size = match *name {
+            "talk" => 40.0,
+            "prev" | "next" => 30.0,
+            "log" | "mute" => 26.0,
+            _ => 24.0,
+        };
+        let muted = *name == "mute" && w.controls.iter().any(|c| c == "muted");
+        let c = if main { ink } else if muted { t.accent } else { t.text };
+        icons::centered(pm, icon_of(name, w), bx + r, by + r, size, c, 255);
+    }
+}
+
+fn object_moving(f: &mut Fonts, ui: &Ui, w: &Widget, a: &Agent, ks: &[(&str, [f32; 4])], pm: &mut Pixmap, now: Instant) {
+    let t = &ui.theme;
+    let x = 344.0;
+    let ph = crate::bot::phase(now);
+    let live = matches!(a.st, "talking" | "listening");
+    for (i, rest) in [8.0f32, 14.0, 10.0, 12.0].iter().enumerate() {
+        let h = if live { 3.0 + 11.0 * (ph * (4.0 + i as f32 * 1.7) + i as f32 * 1.3).sin().abs() } else { *rest };
+        fill_rrect(pm, x + i as f32 * 6.0, 62.0 - h, 3.0, h, 1.5, if live { t.accent } else { t.faint }, 255);
+    }
+    face_at(pm, ui, w, a, 172.0, 172.0, 84.0, now);
+    let col = match a.st {
+        "listening" | "hearing" | "talking" => t.accent,
+        "error" => t.err,
+        _ => t.dim,
+    };
+    tx(f, pm, STRONG, 24.0, 0.0, a.word, x, 150.0, col);
+    let lines = answer_lines(f, SEMI, 18.0, a, 360.0, 4);
+    for (i, l) in lines.iter().enumerate() {
+        tx(f, pm, SEMI, 18.0, 0.0, l, x, 186.0 + i as f32 * 23.4, if a.hint { t.faint } else { t.text });
+    }
+    if let Some(c) = &a.call {
+        tx(f, pm, BOLD, 13.0, 1.2, &format!("ON THE CALL  {c}"), x, 300.0, t.faint);
+    }
+    talk_pulse(pm, ui, ks, a, 52.0, now);
+}
+
+// ---- Sleeve: the face is the cover, the name set big, the keys a labelled spine
+
+fn sleeve_still(f: &mut Fonts, ui: &Ui, w: &Widget, a: &Agent, ks: &[(&str, [f32; 4])], pm: &mut Pixmap) {
+    let t = &ui.theme;
+    rect(pm, 0.0, 0.0, W as f32, H as f32, t.bg, 255);
+    fx::vgrad_rrect(pm, 0.0, 0.0, 368.0, 368.0, 0.0, rgba(mix(a.tone, t.bg, 0.55), 255), rgba(mix(a.tone, t.bg, 0.8), 255));
+    let (x, right) = (392.0, 722.0);
+    let side = if a.kind.is_empty() { format!("AGENT {:02} / {:02}", a.sel + 1, a.n) } else { format!("AGENT {:02} / {:02} · {}", a.sel + 1, a.n, a.kind.to_uppercase()) };
+    let s = ell(f, STRONG, 13.0, 1.6, &side, right - x);
+    tx(f, pm, STRONG, 13.0, 1.6, &s, x, 32.0, t.faint);
+    rect(pm, x, 56.0, right - x, 1.0, t.line, 255);
+    let up = a.name.to_uppercase();
+    let tr_em = -1.0 / 104.0;
+    let k = Fit { size: 104.0, one_min: 52.0, multi: 52.0, min: 52.0, lines: 1, tr_em };
+    let (size, lines) = fit(f, NARROW, &up, right - 390.0, &k);
+    if let Some(l) = lines.first() {
+        let b = f.baseline(NARROW | EXACT, size, 66.0 + (104.0 - size) * 0.5, 0.88, 0);
+        f.draw_t(pm, NARROW | EXACT, size, l, 390.0, b, t.text, size * tr_em);
+    }
+    // the roster on the time line: one stretch per agent, this one lit
+    rect(pm, x, 356.0, 384.0, 1.0, t.line, 255);
+    let seg = 384.0 / a.n as f32;
+    rect(pm, x + seg * a.sel as f32, 355.0, seg, 3.0, t.accent, 255);
+
+    rect(pm, 0.0, 368.0, W as f32, 1.0, t.line, 255);
+    let ink = mix([0, 0, 0], t.accent, 0.11);
+    for (i, (name, z)) in ks.iter().enumerate() {
+        let main = *name == "talk";
+        if i > 0 && !main && ks[i - 1].0 != "talk" {
+            rect(pm, z[0], 392.0, 1.0, 64.0, t.line, 255);
+        }
+        if main {
+            rect(pm, z[0], z[1], z[2], z[3], t.accent, 255);
+        }
+        let size = if main { 38.0 } else { 28.0 };
+        let top = z[1] + (z[3] - size - 19.0) / 2.0;
+        let cx = z[0] + z[2] / 2.0;
+        let muted = *name == "mute" && w.controls.iter().any(|c| c == "muted");
+        let c = if main { ink } else if muted { t.accent } else { t.text };
+        icons::draw(pm, icon_of(name, w), cx - size / 2.0, top, size, c, 255);
+        let cap = match *name {
+            "prev" => "PREV".to_string(),
+            n => caption_of(n, w, a.latched).to_uppercase(),
+        };
+        tx_center(f, pm, STRONG, 10.0, 1.4, &cap, cx, top + size + 8.0, if main { ink } else { t.faint });
+    }
+}
+
+fn sleeve_moving(f: &mut Fonts, ui: &Ui, w: &Widget, a: &Agent, ks: &[(&str, [f32; 4])], pm: &mut Pixmap, now: Instant) {
+    let t = &ui.theme;
+    let x = 392.0;
+    face_at(pm, ui, w, a, 184.0, 184.0, 112.0, now);
+    let col = match a.st {
+        "listening" | "hearing" | "talking" => t.accent,
+        "error" => t.err,
+        _ => t.dim,
+    };
+    tx(f, pm, SEMI, 24.0, 0.0, a.word, x, 170.0, col);
+    let lines = answer_lines(f, SANS, 18.0, a, 340.0, 4);
+    for (i, l) in lines.iter().enumerate() {
+        tx(f, pm, SANS, 18.0, 0.0, l, x, 208.0 + i as f32 * 24.3, if a.hint { t.dim } else { t.text });
+    }
+    if let Some(c) = &a.call {
+        tx(f, pm, STRONG, 16.0, 0.0, c, x, 330.0, t.text);
+        tx_right(f, pm, STRONG, 11.0, 1.4, "ON THE CALL", 771.0, 333.0, t.dim);
+    }
+    talk_pulse(pm, ui, ks, a, 0.0, now);
+}
+
+// ---- Daylight, Nightfall, Nocturnal: soft tiles
+
+fn tiles_still(f: &mut Fonts, ui: &Ui, w: &Widget, a: &Agent, ks: &[(&str, [f32; 4])], pm: &mut Pixmap) {
+    let t = &ui.theme;
+    let light = t.light();
+    let (art_sh, tile_sh, play_sh): (Rgba, Rgba, Rgba) = if light {
+        ([27, 42, 68, 0x33], [27, 42, 68, 0x14], rgba(t.accent, 0x55))
+    } else {
+        ([0, 0, 0, 0x80], [0, 0, 0, 0x66], rgba(t.accent, 0x40))
+    };
+    let tint = if light { 0x1F as f32 / 255.0 } else { 0x24 as f32 / 255.0 };
+    let ink = if light { [255, 255, 255] } else { mix([0, 0, 0], t.accent, 0.08) };
+    rect(pm, 0.0, 0.0, W as f32, H as f32, t.bg, 255);
+
+    fx::shadow(pm, 28.0, 28.0, 296.0, 296.0, 24.0, 0.0, 10.0, 24.0, 0.0, art_sh);
+    fill_rrect(pm, 28.0, 28.0, 296.0, 296.0, 24.0, t.surface, 255);
+    halo(pm, 176.0, 176.0, 150.0, a.tone, if t.name == "nocturnal" { 0.12 } else { 0.25 });
+
+    fx::shadow(pm, 340.0, 28.0, 376.0, 168.0, 24.0, 0.0, 4.0, 14.0, 0.0, tile_sh);
+    fill_rrect(pm, 340.0, 28.0, 376.0, 168.0, 24.0, t.surface, 255);
+    let (x, inner) = (362.0, 332.0);
+    let count = format!("{} / {}", a.sel + 1, a.n);
+    let cnt_w = tw(f, STRONG, 13.0, 0.0, &count);
+    let chip = if a.kind.is_empty() { "Agent".to_string() } else { a.kind.clone() };
+    let chip = ell(f, STRONG, 13.0, 0.0, &chip, inner - 56.0 - cnt_w);
+    let cw = 40.0 + tw(f, STRONG, 13.0, 0.0, &chip);
+    fill_rrect(pm, x, 48.0, cw, 26.0, 13.0, mix(t.surface, t.accent, tint), 255);
+    icons::draw(pm, "bot", 372.0, 54.0, 14.0, t.accent, 255);
+    tx(f, pm, STRONG, 13.0, 0.0, &chip, 392.0, 53.0, t.accent);
+    if a.n > 1 {
+        tx_right(f, pm, STRONG, 13.0, 0.0, &count, x + inner, 53.0, t.faint);
+    }
+    let k = Fit { size: 44.0, one_min: 28.0, multi: 28.0, min: 28.0, lines: 1, tr_em: -1.0 / 44.0 };
+    let (size, lines) = fit(f, BOLD, &a.name, inner, &k);
+    if let Some(l) = lines.first() {
+        let b = f.baseline(BOLD | EXACT, 44.0, 84.0, 0.0, 0);
+        f.draw_t(pm, BOLD | EXACT, size, l, x, b, t.text, size * k.tr_em);
+    }
+
+    fx::shadow(pm, 340.0, 208.0, 376.0, 116.0, 24.0, 0.0, 4.0, 14.0, 0.0, tile_sh);
+    fill_rrect(pm, 340.0, 208.0, 376.0, 116.0, 24.0, t.surface, 255);
+
+    for (name, z) in ks {
+        let [bx, by, bw, bh] = *z;
+        let main = *name == "talk";
+        let muted = *name == "mute" && w.controls.iter().any(|c| c == "muted");
+        if main {
+            fx::shadow(pm, bx, by, bw, bh, 22.0, 0.0, 8.0, 18.0, 0.0, play_sh);
+            fill_rrect(pm, bx, by, bw, bh, 22.0, t.accent, 255);
+        } else {
+            fx::shadow(pm, bx, by, bw, bh, 22.0, 0.0, 4.0, 14.0, 0.0, tile_sh);
+            fill_rrect(pm, bx, by, bw, bh, 22.0, if muted { mix(t.bg, t.accent, tint) } else { t.surface }, 255);
+        }
+        let c = if main { ink } else if muted { t.accent } else { t.text };
+        let cx = bx + bw / 2.0;
+        if matches!(*name, "log" | "new" | "stop" | "mute") {
+            icons::draw(pm, icon_of(name, w), cx - 14.0, by + 29.0, 28.0, c, 255);
+            tx_center(f, pm, STRONG, 13.0, 0.0, caption_of(name, w, a.latched), cx, by + 63.0, t.dim);
+        } else {
+            let size = if main { 40.0 } else { 28.0 };
+            icons::centered(pm, icon_of(name, w), cx, by + bh / 2.0, size, c, 255);
+        }
+    }
+}
+
+fn tiles_moving(f: &mut Fonts, ui: &Ui, w: &Widget, a: &Agent, ks: &[(&str, [f32; 4])], pm: &mut Pixmap, now: Instant) {
+    let t = &ui.theme;
+    face_at(pm, ui, w, a, 176.0, 176.0, 92.0, now);
+    if t.name == "nocturnal" {
+        // at night the face would be the brightest thing in the room: take it down, as the cover is
+        fill_rrect(pm, 28.0, 28.0, 296.0, 296.0, 24.0, t.bg, 0x6e);
+    }
+    let col = match a.st {
+        "listening" | "hearing" | "talking" => t.accent,
+        "error" => t.err,
+        _ => t.dim,
+    };
+    let line = match &a.call {
+        Some(c) => format!("{}  ·  {c} on the call", a.word),
+        None => a.word.to_string(),
+    };
+    let s = ell(f, SEMI, 18.0, 0.0, &line, 332.0);
+    tx(f, pm, SEMI, 18.0, 0.0, &s, 362.0, 147.0, col);
+    let lines = answer_lines(f, SEMI, 16.0, a, 332.0, 3);
+    for (i, l) in lines.iter().enumerate() {
+        tx(f, pm, SEMI, 16.0, 0.0, l, 362.0, 226.0 + i as f32 * 20.8, if a.hint { t.faint } else { t.text });
+    }
+    talk_pulse(pm, ui, ks, a, 22.0, now);
+}
+
+// ---- Swiss: the name set huge on the grid, the face a small square, seven equal keys
+
+fn swiss_still(f: &mut Fonts, ui: &Ui, w: &Widget, a: &Agent, ks: &[(&str, [f32; 4])], pm: &mut Pixmap) {
+    let t = &ui.theme;
+    tx(f, pm, STRONG, 14.0, 0.0, "Agents", 28.0, 16.0, t.text);
+    let s = ell(f, SANS, 14.0, 0.0, &a.kind.replace(" · ", ", "), 240.0);
+    tx(f, pm, SANS, 14.0, 0.0, &s, 154.0, 16.0, t.dim);
+    tx(f, pm, SANS, 14.0, 0.0, &format!("{:02} / {:02}", a.sel + 1, a.n), 406.0, 16.0, t.dim);
+    rect(pm, 28.0, 44.0, 712.0, 2.0, t.line, 255);
+    let k = Fit { size: 118.0, one_min: 60.0, multi: 60.0, min: 60.0, lines: 1, tr_em: -6.0 / 118.0 };
+    let (size, lines) = fit(f, STRONG, &a.name, 698.0, &k);
+    if let Some(l) = lines.first() {
+        let b = f.baseline(STRONG | EXACT, 118.0, 48.0, 0.0, 0);
+        f.draw_t(pm, STRONG | EXACT, size, l, 22.0, b, t.text, size * k.tr_em);
+    }
+    rect(pm, 560.0, 180.0, 160.0, 160.0, t.surface, 255);
+    rect(pm, 28.0, 328.0, 496.0, 2.0, t.line, 255);
+    let seg = 496.0 / a.n as f32;
+    rect(pm, 28.0 + seg * a.sel as f32, 326.0, seg, 6.0, t.accent, 255);
+    for (name, z) in ks {
+        let (cx, cy) = (z[0] + z[2] / 2.0, z[1] + z[3] / 2.0);
+        if *name == "talk" {
+            rect(pm, z[0], z[1], z[2], z[3], t.accent, 255);
+            icons::centered(pm, "mic", cx, cy, 34.0, [255, 255, 255], 255);
+            continue;
+        }
+        frame(pm, *z, 2.0, t.line);
+        let label = if matches!(*name, "prev" | "next") { "" } else { caption_of(name, w, a.latched) };
+        if label.is_empty() {
+            icons::centered(pm, icon_of(name, w), cx, cy, 28.0, t.text, 255);
+        } else {
+            icons::draw(pm, icon_of(name, w), cx - 14.0, z[1] + 19.5, 28.0, t.text, 255);
+            tx_center(f, pm, STRONG, 14.0, 0.0, label, cx, z[1] + 55.5, t.text);
+        }
+        if *name == "mute" && w.controls.iter().any(|c| c == "muted") {
+            rect(pm, z[0] + z[2] - 16.0, z[1] + 6.0, 10.0, 10.0, t.accent, 255);
+        }
+    }
+}
+
+fn swiss_moving(f: &mut Fonts, ui: &Ui, w: &Widget, a: &Agent, ks: &[(&str, [f32; 4])], pm: &mut Pixmap, now: Instant) {
+    let t = &ui.theme;
+    tx(f, pm, STRONG, 14.0, 0.0, &crate::np::clock(ui, now, false), 532.0, 16.0, t.text);
+    let line = match &a.call {
+        Some(c) => format!("{} — {c}", a.word.trim_end_matches('…')),
+        None => a.word.to_string(),
+    };
+    let col = if a.st == "error" { t.accent } else { t.text };
+    let s = ell(f, STRONG, 26.0, 0.0, &line, 516.0);
+    tx(f, pm, STRONG, 26.0, 0.0, &s, 28.0, 196.0, col);
+    let lines = answer_lines(f, SANS, 18.0, a, 500.0, 3);
+    for (i, l) in lines.iter().enumerate() {
+        tx(f, pm, SANS, 18.0, 0.0, l, 28.0, 230.0 + i as f32 * 24.3, t.dim);
+    }
+    // the face stays inside its small square: rings and all
+    if let Some(mut sq) = Pixmap::new(160, 160) {
+        let g = t.surface;
+        sq.fill(tiny_skia::Color::from_rgba8(g[0], g[1], g[2], 255));
+        face_at(&mut sq, ui, w, a, 80.0, 80.0, 58.0, now);
+        pm.draw_pixmap(560, 180, sq.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+    }
+    talk_pulse(pm, ui, ks, a, 0.0, now);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -408,11 +953,30 @@ mod tests {
     }
 
     #[test]
-    fn the_keys_are_a_fingertip_and_clear_the_knob() {
+    fn every_layout_puts_talk_where_play_is() {
         let mut w = Widget { kind: "bot".into(), ..Default::default() };
-        assert_eq!(zones(&w).len(), 4);
+        w.items = vec![Default::default(), Default::default()];
         w.controls = vec!["mute".into()];
-        let z = zones(&w);
+        for layout in ["object", "sleeve", "tiles", "swiss"] {
+            let t = Theme { layout: layout.into(), ..Theme::default() };
+            let ks = keys(&t, &w);
+            assert_eq!(ks.len(), 7, "{layout}");
+            let play = np_keys(&t).iter().find(|(n, _)| *n == "toggle").unwrap().1;
+            assert_eq!(ks.iter().find(|(n, _)| *n == "talk").unwrap().1, play, "{layout}");
+        }
+        // one agent: no stepping through them
+        w.items.truncate(1);
+        let t = Theme { layout: "tiles".into(), ..Theme::default() };
+        assert!(!keys(&t, &w).iter().any(|(n, _)| matches!(*n, "prev" | "next")));
+    }
+
+    #[test]
+    fn the_keys_are_a_fingertip_and_clear_the_knob() {
+        let radio = Theme { layout: "radio".into(), ..Theme::default() };
+        let mut w = Widget { kind: "bot".into(), ..Default::default() };
+        assert_eq!(zones(&radio, &w).len(), 4);
+        w.controls = vec!["mute".into()];
+        let z = zones(&radio, &w);
         assert_eq!(z.len(), 5);
         for (_, r) in z {
             assert!(r[2] >= 64.0 && r[3] >= 64.0);
