@@ -102,11 +102,11 @@ fn about(id: &str) -> &'static str {
         "waveform" => "Scrub along the song's waveform",
         "jukebox" => "A row of covers: swipe for the next song",
         "retro" => "The classic player, or your own skin",
-        "vinyl" => "Your cover on the label, the arm riding in",
-        "cassette" => "The tape winding from reel to reel",
-        "reel" => "Two big reels, the meters on the music",
-        "cd" => "The disc out of its case, turning",
-        "minidisc" => "The cartridge in your cover's colour",
+        "vinyl" => "Pressed in the cover's colours, the arm riding in",
+        "cassette" => "Your cover as the label, the tape winding",
+        "reel" => "Metal reels, VU meters, chunky keys",
+        "cd" => "A clear player, your cover on the disc",
+        "minidisc" => "Your cover on the sticker, the song on label tape",
         _ => "",
     }
 }

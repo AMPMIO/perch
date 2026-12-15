@@ -20,6 +20,8 @@ pub mod si;
 pub mod local;
 pub mod radial;
 pub mod agent;
+pub mod formats;
+pub mod gfx;
 pub mod looks;
 pub mod pick;
 pub mod mini;

@@ -57,15 +57,19 @@ Now Playing has ten looks, whatever the theme:
 | Glass | The cover blurred behind everything, a small sharp cover, the keys on one frosted pill |
 | Waveform | The track as a waveform you tap to seek, the playhead moving through it, live levels where it plays |
 | Jukebox | The covers in a row: the two songs that just played on the left, the one playing in the middle (it slides in when the song changes), the next two on the right (with Spotify connected). The room takes the cover's colour; the keys stay quiet. Tap a side card to go back or on |
-| Vinyl | A record on a platter: your cover on the label, turning at 33, the arm riding in as the song plays |
-| Cassette | Your cover on the label, the tape winding from one reel to the other |
-| Reel to reel | Two big reels on a brushed deck, the level meters on the music |
-| CD | Your cover in the case, the disc out beside it, turning |
-| MiniDisc | The cartridge in your cover's colour, the disc turning behind the window |
+| Vinyl | A turntable from above. The record is pressed in the cover's colours (marbled, splattered, colour-in-colour or sunburst, a new pressing every song) with your cover as its label. The arm rides in across the grooves as the song plays; the song and artist are on embossed label tape |
+| Cassette | A cassette in a recorder's well. Your cover is the label, with the window cut out of it so the hubs and the tape show; the song, artist and album are typed on the write-on strip. The tape winds from the left hub to the right as the song plays. Piano keys along the front: PLAY stays down while it plays |
+| Reel to reel | The face of an open-reel deck: two metal reels with your cover on their hubs, the tape running past the heads, the pack on each reel showing how far the song has got. Two VU meters on the music, milled transport keys, bat-handle switches for shuffle and repeat |
+| CD | A clear portable player with its board and mechanism showing. Your cover is printed across the whole disc: a blur of its colours at speed, readable when you pause. Keys down the left; along the bottom a wide grey LCD with the track number, the clock, and the title, album and artist stepping past a character at a time |
+| MiniDisc | The cartridge, large, on a brushed deck: a clear shell tinted with the cover's colour, the disc catching light inside it, a paper sticker of your cover in the label area, and the song, artist, album and year on label-maker strips. Deck keys and a small clock display beside it |
 | Retro | The Winamp-style player (wear your own `.wsz` skin, below) |
 
-The formats are original drawings: no makers, no logos. Each turns at the speed the real thing
-would, and stops when the music does.
+The formats are drawn in code to look like the objects, and they behave like them. There's no
+progress bar and no scrubbing: where you are in the song is where the arm is on the record, how
+much tape has wound across, or the clock on the display. The keys are the machine's own (play,
+pause, back, next, shuffle, repeat, your library, and one to change format), and they go down
+under your finger. Everything turns at the speed the real thing would, coasts to a stop when
+you pause, and takes its colours from the cover. They're original designs: no makers, no logos.
 
 Perch remembers the one you picked. On the Mac app's Music page you see them all: click one to
 wear it, and switch on the ones you want close at hand. Then **Style** on the Car Thing opens a
@@ -73,7 +77,7 @@ wheel of them round the knob: turn it and press, or tap one.
 
 ![Glass, Waveform, Jukebox and Retro](img/screens/looks.png)
 
-![Vinyl, Cassette, Reel to reel, CD and MiniDisc](img/screens/formats.png)
+![Vinyl, Cassette, Reel to reel, MiniDisc, and CD playing and paused](img/screens/formats.png)
 
 ### Skins
 
