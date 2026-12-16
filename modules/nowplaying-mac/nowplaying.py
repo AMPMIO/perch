@@ -353,6 +353,8 @@ def fetch_extra(key, s):
         return
     ex = extra.setdefault(key, {})
     try:
+        if "year" not in ex and s["id"].startswith("spotify:episode:"):
+            ex.update(year=None, n=None, of=None)  # an episode has no album to ask about
         if "year" not in ex:
             t = sp.call("GET", "/tracks/" + s["id"].split(":")[-1]) or {}
             al = t.get("album") or {}
@@ -382,12 +384,30 @@ def fetch_extra(key, s):
         p.patch("now", widget(cur["s"]))
 
 
+# podcast apps that tell macOS what's playing
+PODCAST_APPS = {"com.apple.podcasts", "fm.overcast.overcast", "au.com.shiftyjelly.podcasts", "co.supertop.Castro",
+                "com.pocketcasts.mac", "com.shiftyjelly.pocketcasts"}
+
+
+def is_podcast(s):
+    """A podcast episode: Spotify's (its id says so) or one from a podcast app."""
+    return bool(s) and ((s.get("id") or "").startswith("spotify:episode:") or s.get("bundle") in PODCAST_APPS)
+
+
+def look_for(s):
+    """The look for what's playing: episodes have their own (the Podcast look, unless you chose)."""
+    if is_podcast(s):
+        pod = prefs.get("podcast_style") or "podcast"
+        return style if pod == "same" else pod
+    return style
+
+
 def widget(s):
     if s and s.get("sys"):
         # no shuffle, repeat or library for a browser tab
         return w.nowplaying("np", title=s["title"], artist=s["artist"], album=s["album"] or None,
                             source=f"{s['app']} · {host}", image="art", position=round(pos_now(s), 1),
-                            duration=s["dur"] or None, playing=s["playing"], level=s["vol"], style=style,
+                            duration=s["dur"] or None, playing=s["playing"], level=s["vol"], style=look_for(s),
                             controls=["style"], shuffle="off", repeat="off", looks=looks_on())
     if not s:
         return w.nowplaying("np", source=f"{host}", style=style, playing=False, controls=CONTROLS,
@@ -395,7 +415,7 @@ def widget(s):
     ex = extra.get((s["app"], s["id"]), {})
     return w.nowplaying("np", title=s["title"], artist=s["artist"], album=s["album"],
                         source=f"{s['app']} · {host}", image="art", position=round(pos_now(s), 1),
-                        duration=s["dur"], playing=s["playing"], level=s["vol"], style=style,
+                        duration=s["dur"], playing=s["playing"], level=s["vol"], style=look_for(s),
                         controls=CONTROLS, shuffle=cur["shuffle"], repeat=cur["repeat"],
                         year=ex.get("year") or s.get("year"), track=ex.get("n") or s.get("n"),
                         tracks=ex.get("of") or s.get("of"), next=ex.get("next"), played=played, looks=looks_on())
@@ -473,13 +493,20 @@ def seek(frac):
         control(f"set player position to {to:.1f}")
 
 
+def skip(secs):
+    """Back or ahead by `secs` (a podcast's 15 / 30)."""
+    s = cur["s"]
+    if s and s["dur"] > 0:
+        seek(min(max(pos_now(s) + secs, 0.0), s["dur"] - 1) / s["dur"])
+
+
 def set_volume(v):
     cur["vol"] = min(1.0, max(0.0, v))
     p.patch("now", {"id": "np", "level": cur["vol"]})
     control(f"set sound volume to {int(cur['vol'] * 100)}")
 
 
-LOOKS = ["modern", "glass", "waveform", "jukebox", "vinyl", "cassette", "reel", "cd", "minidisc", "retro"]
+LOOKS = ["modern", "glass", "waveform", "jukebox", "podcast", "vinyl", "cassette", "reel", "cd", "minidisc", "retro"]
 
 
 def looks_on():
@@ -489,11 +516,15 @@ def looks_on():
 
 
 def set_style(new):
+    """Wear look `new`: for episodes while one plays (they keep their own), for music otherwise."""
     global style
-    style = new
-    prefs["style"] = style
+    if is_podcast(cur["s"]):
+        prefs["podcast_style"] = new
+    else:
+        style = new
+        prefs["style"] = style
     save_prefs(prefs)
-    p.patch("now", {"id": "np", "style": style, "looks": looks_on()})
+    p.patch("now", {"id": "np", "style": look_for(cur["s"]), "looks": looks_on()})
 
 
 def reload_prefs():
@@ -511,7 +542,7 @@ def reload_prefs():
         return
     prefs = load_prefs()
     style = prefs.get("style") or style
-    p.patch("now", {"id": "np", "style": style, "looks": looks_on()})
+    p.patch("now", {"id": "np", "style": look_for(cur["s"]), "looks": looks_on()})
 
 
 # ---------------------------------------------------------------------------- library
@@ -704,6 +735,8 @@ def on_input(ev):
         later(cycle_repeat)
     elif zone == "seek":
         later(seek, val / 1000)
+    elif zone in ("back15", "fwd30"):
+        later(skip, -15 if zone == "back15" else 30)
     elif zone == "vol":
         later(set_volume, val / 1000)
     elif zone == "library":
@@ -715,7 +748,8 @@ def on_input(ev):
     elif zone == "style":
         # one look or none switched on: step through them all
         order = looks_on() if len(looks_on()) > 1 else LOOKS
-        set_style(order[(order.index(style) + 1) % len(order)] if style in order else order[0])
+        now = look_for(cur["s"])
+        set_style(order[(order.index(now) + 1) % len(order)] if now in order else order[0])
     cur["sent_at"] = 0
 
 

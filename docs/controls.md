@@ -1,6 +1,6 @@
 # Controls
 
-*The quick menu, settings on the Car Thing, and designing round the knob.*
+*The buttons, the quick menu, settings on the Car Thing, and designing round the knob.*
 
 [← Perch](../README.md) · [All docs](README.md)
 
@@ -30,12 +30,39 @@ the same knob. Back goes up a level.
 
 `perch show menu` opens it from a script, which is handy for testing.
 
-**Perch for Mac → Buttons** draws the Car Thing: click a button to choose the screen it opens,
-which top button opens the quick menu when held (or none), the knob's direction and whether
-holding Back is push-to-talk. On the right, switch quick-menu items on or off and put them in
-order; the little screen shows the wheel as the Car Thing will.
+**Perch for Mac → Buttons** draws the Car Thing: click a button to choose what it does. On the
+right, switch quick-menu items on or off and put them in order; the little screen shows the
+wheel as the Car Thing will.
 
 ![Buttons page in Perch for Mac](img/app-buttons.png)
+
+## Buttons
+
+Each of the five top buttons and Back does one thing when pressed and another when held (half
+a second). Out of the box: buttons 1-4 open the screens you picked, holding 5 opens the quick
+menu, Back goes back and holding it is push-to-talk to the screen you're on. Any of them can be
+set to:
+
+* **open a screen**, or page to the previous or next one like the knob
+* **the quick menu**
+* **talk to an agent**: hold it on any screen, say what you want, let go. The words go to that
+  agent on the Bots screen, and its answer comes back as a banner unless you're looking at it
+* **a quick note**: held, it records while you hold and saves when you let go, to the note
+  destination on the Voice page; pressed, it records until the next press
+* **dictate** to the screen you're on, **play / pause**, **next** or **previous track**, **Now
+  Playing**, the **warm filter**, **Quiet for an hour**, **Do not disturb**, the **Notification
+  Center**, **Standby**, **Screen off**, **Settings**, or **nothing**
+
+A button with a hold acts as you let go (so it can tell a press from a hold); one without acts
+at once. Things that record start at half a second and send when you let go. When Back's hold
+records, a double-press keeps the mic on until the next press. In the quick menu, a question,
+standby or a game, Back is always Back, and buttons 1-4 still pick a question's answers.
+
+The **Agents** page sets the same thing the other way round: pick, per agent, the button you
+hold to talk to it.
+
+The setting lives on the device with the rest (`holds` for the five buttons, `back_press`,
+`back_hold`; presses of the top buttons are the hub's `presets`, a fifth for button 5).
 
 ## Settings on the Car Thing
 

@@ -280,12 +280,14 @@ class Perch:
         self.send({"type": "image.put", "id": id, "drop": True})
 
     # ------------------------------------------------------------- humans
-    def notify(self, title, detail="", tone="", ttl=None, keep=True, open=None, source=""):
+    def notify(self, title, detail="", tone="", ttl=None, keep=True, open=None, source="", chime=False):
         """A banner on the device, kept in its Notification Center.
 
         keep:   False = banner only ("Playing Strobe"), not worth keeping.
         open:   what "Open" brings forward on the computer (URL, bundle id or app name).
         source: who it's from (defaults to this module's name).
+        chime:  a reminder worth a sound: the Mac plays its alert sound, if the user turned that
+                on in Perch for Mac (Notifications). The Car Thing has no speaker.
         """
         msg = {"type": "notify", "title": title, "detail": detail, "tone": tone}
         if ttl:
@@ -296,6 +298,8 @@ class Perch:
             msg["open"] = open
         if source:
             msg["source"] = source
+        if chime:
+            msg["chime"] = True
         self.send(msg)
 
     def frame(self, image_id, jpeg):

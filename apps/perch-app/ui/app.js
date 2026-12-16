@@ -379,6 +379,8 @@ function cellAt(pv, x, y) {
 }
 
 function drawBuilder(root) {
+  // as big as the page allows (it's 1100 device pixels wide with the knob), 0.75 at most
+  B.scale = Math.min(0.75, Math.max(0.45, ((main.clientWidth || 1100) - 64 - 44) / 1100));
   const pv = B.pv, s = B.scale;
   root.innerHTML = '';
   const title = h('input', { type: 'text', value: pv.title, style: { width: '220px' } });
@@ -533,7 +535,7 @@ function orderCard() {
     let order = (st.order.length ? st.order : screens).filter((id) => screens.includes(id));
     screens.forEach((id) => !order.includes(id) && order.push(id));
     // the presets ride along unchanged (set_order saves both)
-    const presets = [0, 1, 2, 3].map((i) => st.presets[i] || '');
+    const presets = [0, 1, 2, 3, 4].map((i) => st.presets[i] || '');
     const save = () => attempt(() => invoke('set_order', { order, presets }), 'Saved');
     const draw = () => {
       card.querySelectorAll('.ord').forEach((n) => n.remove());
@@ -617,20 +619,82 @@ function wheelPreview(ids) {
   return root;
 }
 
+// What a button can do, for the press and hold pickers. Agents come from the Bots screen.
+const BTN_ACTIONS = [
+  ['menu', 'Quick menu', 'Quick menu'],
+  ['note', 'Quick note (until you press again)', 'Quick note while you hold it'],
+  ['talk', 'Dictate to this screen (until Back)', 'Talk to the screen you’re on'],
+  ['back', 'Back', 'Back'],
+  ['prev', 'Previous screen', 'Previous screen'],
+  ['next', 'Next screen', 'Next screen'],
+  ['nowplaying', 'Now Playing', 'Now Playing'],
+  ['playpause', 'Play / pause', 'Play / pause'],
+  ['nexttrack', 'Next track', 'Next track'],
+  ['prevtrack', 'Previous track', 'Previous track'],
+  ['warm', 'Warm filter on/off', 'Warm filter on/off'],
+  ['quiet', 'Quiet for an hour', 'Quiet for an hour'],
+  ['dnd', 'Do not disturb on/off', 'Do not disturb on/off'],
+  ['inbox', 'Notification Center', 'Notification Center'],
+  ['standby', 'Standby', 'Standby'],
+  ['screenoff', 'Screen off', 'Screen off'],
+  ['settings', 'Settings', 'Settings'],
+];
+// A short name for what a button does, for the tags on the drawing.
+function btnShort(a, screens) {
+  if (!a) return '';
+  if (a.startsWith('talk:')) return 'talk to ' + a.slice(5);
+  const known = { menu: 'quick menu', note: 'quick note', talk: 'talk', back: 'Back', prev: '◀ screen', next: 'screen ▶', nowplaying: 'Now Playing',
+    playpause: 'play/pause', nexttrack: 'next track', prevtrack: 'prev track', warm: 'warm', quiet: 'quiet 1 h', dnd: 'DND', inbox: 'inbox', standby: 'standby',
+    screenoff: 'screen off', settings: 'settings' };
+  if (known[a]) return known[a];
+  const sc = screens.find((x) => x.id === a);
+  return sc ? sc.title : a;
+}
+// A picker for one press or hold. `hold`: the labels say what holding does.
+function btnPicker(value, { hold, screens, bots, first }, onchange) {
+  const sel = h('select', {});
+  const opt = (v, label) => h('option', { value: v }, label);
+  if (first) sel.append(opt(first[0], first[1]));
+  sel.append(opt('', 'Nothing'));
+  const perch = h('optgroup', { label: 'Perch' });
+  BTN_ACTIONS.filter(([id]) => !first || id !== first[0]).forEach(([id, press, held]) => perch.append(opt(id, hold ? held : press)));
+  sel.append(perch);
+  const ag = h('optgroup', { label: hold ? 'Hold to talk to an agent' : 'Talk to an agent' });
+  const names = bots.slice();
+  if (value && value.startsWith('talk:') && !names.includes(value.slice(5))) names.push(value.slice(5));
+  names.forEach((n) => ag.append(opt('talk:' + n, (hold ? 'Talk to ' : 'Talk to ') + n + (bots.includes(n) ? '' : '  (not on the Bots screen now)'))));
+  if (!names.length) ag.append(h('option', { value: '', disabled: true }, 'No agents on the Bots screen yet'));
+  sel.append(ag);
+  const sg = h('optgroup', { label: 'Open a screen' });
+  screens.forEach((x) => sg.append(opt(x.id, x.title)));
+  if (value && !value.startsWith('talk:') && !BTN_ACTIONS.some(([id]) => id === value) && !screens.some((x) => x.id === value) && (!first || value !== first[0])) sg.append(opt(value, value));
+  sel.append(sg);
+  sel.value = value || '';
+  sel.addEventListener('change', () => onchange(sel.value, sel.selectedOptions[0] ? sel.selectedOptions[0].textContent : sel.value));
+  return sel;
+}
+
 pages.buttons = async () => {
   main.append(h('h1', {}, 'Buttons & quick menu'), h('p', { class: 'lede' },
-    'Click a control on the Car Thing to choose what it does. Hold the quick-menu button and a wheel of actions opens round the knob; pick what it shows on the right.'));
+    'Click a control on the Car Thing to choose what it does. Every top button and Back can do one thing when pressed and another when held: open a screen, the quick menu, a quick note, play or pause, or talk to one of your agents from any screen.'));
   const box = h('div', { class: 'btnpage' });
   main.append(box);
   let sel = null;
-  let d = null, st = null, vs = null, screens = [];
+  let d = null, st = null, vs = null, screens = [], bots = [];
   const load = async () => {
-    [d, st, vs] = await Promise.all([deviceSettings(), invoke('settings').catch(() => null), invoke('voice_setup').catch(() => null)]);
-    try { screens = (await invoke('screens')).filter((s) => !s.hidden); } catch (e) { screens = []; }
-    if (sel == null) sel = 'b1';
+    [d, st, vs, bots] = await Promise.all([deviceSettings(), invoke('settings').catch(() => null), invoke('voice_setup').catch(() => null), invoke('bot_names').catch(() => [])]);
+    try { screens = (await invoke('screens')).filter((x) => !x.hidden); } catch (e) { screens = []; }
+    if (sel == null) sel = 'p1';
   };
   const menuIds = () => ((d && d.menu && d.menu.length) ? d.menu : MENU_ITEMS.map((m) => m[0]));
-  const holdBtn = () => (d && d.menu_button != null ? d.menu_button : 5);
+  const holds = () => {
+    if (d && Array.isArray(d.holds) && d.holds.length) return [0, 1, 2, 3, 4].map((i) => d.holds[i] || '');
+    const m = d && d.menu_button != null ? d.menu_button : 5;
+    return [1, 2, 3, 4, 5].map((n) => (n === m ? 'menu' : ''));
+  };
+  const presses = () => (st ? [0, 1, 2, 3, 4].map((i) => st.presets[i] || '') : ['', '', '', '', '']);
+  const backPress = () => (d && d.back_press != null ? d.back_press : 'back');
+  const backHold = () => (d && d.back_hold != null ? d.back_hold : 'talk');
   const setDev = async (patch, msg) => {
     if (!d) return toast('Connect the Car Thing to change this', true);
     Object.assign(d, patch);
@@ -640,13 +704,14 @@ pages.buttons = async () => {
 
   const draw = () => {
     box.innerHTML = '';
-    const hold = holdBtn();
+    const hs = holds();
+    const menuAt = hs.indexOf('menu') + 1;
     const ids = menuIds();
 
     // 1 · 2 · 3, as on the device
     const step = (n, text) => h('div', { class: 'qstep' }, h('span', { class: 'n' }, n), h('span', {}, text));
     box.append(h('div', { class: 'qsteps' },
-      step(1, hold === 5 ? 'Hold button 5 (above the knob) for half a second' : hold ? `Hold button ${hold} for half a second` : 'No button opens it (see the top buttons)'),
+      step(1, menuAt === 5 ? 'Hold button 5 (above the knob) for half a second' : menuAt ? `Hold button ${menuAt} for half a second` : (backHold() === 'menu' ? 'Hold Back for half a second' : 'No button opens it: pick one below')),
       step(2, 'Turn the knob to move round the wheel'),
       step(3, 'Press the knob to choose; Back closes')));
 
@@ -662,9 +727,10 @@ pages.buttons = async () => {
       onclick: () => { sel = id; draw(); } }, text);
     // four presets along the top, and button 5 at the top right, above the knob
     [[1, 84, 80], [2, 204, 80], [3, 324, 80], [4, 444, 80], [5, 627, 60]].forEach(([n, x, w]) => {
-      thing.append(ctl('b' + n, 'hbtn' + (n === hold ? ' hold' : ''), at(x, 124, w, 22), String(n),
+      const held = hs[n - 1];
+      thing.append(ctl('p' + n, 'hbtn' + (held ? ' hold' : ''), at(x, 124, w, 22), String(n),
         n === 5 ? 'Button 5 (top right, above the knob)' : `Button ${n}`));
-      if (n === hold) thing.append(h('span', { class: 'holdtag', style: at(x + w / 2 - 70, 100, 140, 18) }, 'hold ½ s'));
+      if (held) thing.append(h('span', { class: 'holdtag', style: at(x + w / 2 - 70, 100, 140, 18), title: 'Held: ' + btnShort(held, screens) }, 'hold: ' + btnShort(held, screens)));
     });
     thing.append(ctl('knob', 'hknob', at(543, 150, 228, 228), h('span', {}, 'TURN', h('small', {}, 'press')), 'The knob'));
     thing.append(ctl('back', 'hback', at(680, 418, 40, 40), '', 'Back'));
@@ -672,47 +738,49 @@ pages.buttons = async () => {
 
     // what the picked control does
     const panel = h('div', { class: 'card ctlpanel' });
+    const add = (...k) => panel.append(...k.filter((x) => x != null && x !== false));
     const line = (label, note, control) => h('div', { class: 'spread', style: { margin: '12px 0' } },
       h('div', {}, h('b', {}, label), note ? h('div', { class: 'small muted' }, note) : null), control);
-    if (sel && sel[0] === 'b') {
+    const ctx = { screens, bots };
+    const voiceOff = vs && vs.settings && !vs.settings.enabled;
+    const needsVoice = (a) => a === 'note' || a === 'talk' || (a || '').startsWith('talk:');
+    const warnVoice = (a) => (voiceOff && needsVoice(a) ? h('p', { class: 'small', style: { color: 'var(--warn)' } }, 'Voice is off, so this hears nothing yet: switch it on on the Voice page.') : null);
+    if (sel && sel[0] === 'p') {
       const n = Number(sel.slice(1));
-      const presets = st ? [0, 1, 2, 3].map((i) => st.presets[i] || '') : ['', '', '', ''];
-      const holdLine = line('Hold for the quick menu', n === hold ? 'Hold it half a second to open the wheel, hold again (or press Back) to close it.'
-          : hold ? `Button ${hold} opens it now. Turn this on to move it here.` : 'No button opens the quick menu.',
-          sw(n === hold, (on) => setDev({ menu_button: on ? n : 0 }, on ? `Hold button ${n} for the quick menu` : 'No button opens the quick menu')));
-      if (n === 5) {
-        panel.append(h('h2', {}, 'Button 5'),
-          h('p', {}, 'The top-right button, above the knob. It has no screen of its own; it’s the quick-menu button.'),
-          holdLine);
-      } else {
-      const order = st && st.order.length ? st.order : screens.map((s) => s.id);
-      const pick = h('select', {}, h('option', { value: '' }, 'Nothing'),
-        h('option', { value: 'prev' }, '◀  Previous screen'), h('option', { value: 'next' }, 'Next screen  ▶'),
-        screens.map((s) => h('option', { value: s.id }, `${s.title}  (${s.id})`)));
-      pick.value = presets[n - 1];
-      pick.addEventListener('change', () => {
-        presets[n - 1] = pick.value;
-        // keep the button numbers: set_order takes the four in order, blanks included
-        const what = { prev: 'goes to the previous screen', next: 'goes to the next screen', '': 'does nothing' }[pick.value] || `opens ${pick.value}`;
-        attempt(() => invoke('set_order', { order, presets }), `Button ${n} ${what}`)
-          .then(load).then(draw);
-      });
-      panel.append(h('h2', {}, `Button ${n}`),
-        line('Press', n === hold ? 'A quick press does this; holding it opens the quick menu.' : 'Open a screen, or page left or right like the knob.', pick),
-        holdLine);
-      }
+      const ps = presses();
+      const savePress = (v, label) => {
+        ps[n - 1] = v;
+        const order = st && st.order.length ? st.order : screens.map((x) => x.id);
+        attempt(() => invoke('set_order', { order, presets: ps }), `Button ${n}: ${v ? label.trim() : 'nothing'} when pressed`).then(load).then(draw);
+      };
+      const saveHold = (v, label) => {
+        const next = hs.slice();
+        next[n - 1] = v;
+        setDev({ holds: next }, `Button ${n}: ${v ? label.trim() : 'nothing'} when held`);
+      };
+      add(h('h2', {}, n === 5 ? 'Button 5' : `Button ${n}`),
+        n === 5 ? h('p', { class: 'small muted' }, 'The top-right button, above the knob.') : null,
+        line('Press', hs[n - 1] ? 'With a hold set, a press acts as you let go.' : 'Acts at once.', btnPicker(ps[n - 1], Object.assign({ hold: false }, ctx), savePress)),
+        line('Hold', 'Half a second. Talking and notes record while you hold and send when you let go.', btnPicker(hs[n - 1], Object.assign({ hold: true }, ctx), saveHold)),
+        warnVoice(hs[n - 1]) || warnVoice(ps[n - 1]),
+        !menuAt && backHold() !== 'menu' ? h('p', { class: 'small', style: { color: 'var(--warn)' } }, 'No button opens the quick menu now. Set a hold to Quick menu to bring it back.') : null,
+        h('p', { class: 'small muted' }, 'When a question pops up, a press of buttons 1–4 still picks an answer.'));
     } else if (sel === 'knob') {
       panel.append(h('h2', {}, 'The knob'),
         h('p', {}, 'Turn: the next or previous screen (or what the screen uses it for, like volume or a list). Press: the screen’s action. In the quick menu: turn to move round the wheel, press to choose.'),
         line('Reverse direction', 'Turn the other way, everywhere.', sw(d && d.knob_reverse, (on) => setDev({ knob_reverse: on }, on ? 'Knob reversed' : 'Knob normal'))));
     } else if (sel === 'back') {
       const enabled = vs && vs.settings ? vs.settings.enabled : false;
-      panel.append(h('h2', {}, 'Back'),
-        h('p', {}, 'Press: back to the last screen, or up a level in the quick menu.'),
-        line('Hold to talk', 'Hold Back and speak; double-press keeps the mic on until the next press. Set up on the Voice page.',
-          sw(enabled, (on) => attempt(() => invoke('set_voice', { on }), on ? 'Push-to-talk on' : 'Push-to-talk off').then(load).then(draw))));
+      add(h('h2', {}, 'Back button'),
+        line('Press', 'In the quick menu, a question, standby or a game, Back is always Back.',
+          btnPicker(backPress(), Object.assign({ hold: false, first: ['back', 'Back (the usual)'] }, ctx), (v, label) => setDev({ back_press: v }, `Back: ${v ? label.trim() : 'nothing'} when pressed`))),
+        line('Hold', 'Half a second. When it talks, a double-press keeps the mic on until the next press.',
+          btnPicker(backHold(), Object.assign({ hold: true, first: ['talk', 'Talk to the screen you’re on (the usual)'] }, ctx), (v, label) => setDev({ back_hold: v }, `Back: ${v ? label.trim() : 'nothing'} when held`))),
+        warnVoice(backHold()),
+        line('Voice', 'Turns what you say into text on this Mac, for talking, dictation and notes. Set up on the Voice page.',
+          sw(enabled, (on) => attempt(() => invoke('set_voice', { on }), on ? 'Voice on' : 'Voice off').then(load).then(draw))));
     }
-    if (!d) panel.append(h('p', { class: 'small' }, 'The Car Thing isn’t connected: button presses still save, the rest needs the device.'));
+    if (!d) panel.append(h('p', { class: 'small' }, 'The Car Thing isn’t connected: presses still save, holds and Back need the device.'));
 
     // the quick menu's items
     const menu = h('div', { class: 'card' }, h('h2', {}, 'Quick menu'),
@@ -952,6 +1020,44 @@ document.addEventListener('click', (e) => {
 });
 
 // ------------------------------------------------------------------ agents
+// Hold a button and talk to one agent, whatever screen the Car Thing shows: pick the button per
+// agent here, or the agent per button on the Buttons page (it's the same setting).
+function holdToTalkCard(redraw) {
+  const card = h('div', { class: 'card' }, h('h2', {}, 'Talk from anywhere'),
+    h('p', { class: 'small muted' }, 'Pick a button for an agent: hold it on any screen, say what you want, let go. It goes to that agent; its answer comes back as a banner.'));
+  (async () => {
+    const [d, names] = await Promise.all([deviceSettings(), invoke('bot_names').catch(() => [])]);
+    if (!d) { card.append(h('p', { class: 'small' }, 'Connect the Car Thing to set this.')); return; }
+    if (!names.length) { card.append(h('p', { class: 'small' }, 'No agents on the Bots screen yet.')); return; }
+    const hs = Array.isArray(d.holds) && d.holds.length ? [0, 1, 2, 3, 4].map((i) => d.holds[i] || '') : [1, 2, 3, 4, 5].map((n) => (n === (d.menu_button ?? 5) ? 'menu' : ''));
+    const backHold = d.back_hold ?? 'talk';
+    const slotOf = (name) => { const i = hs.indexOf('talk:' + name); return i >= 0 ? String(i + 1) : (backHold === 'talk:' + name ? 'back' : ''); };
+    const what = (a) => (!a ? '' : a === 'menu' ? 'quick menu' : a.startsWith('talk:') ? a.slice(5) : a === 'talk' ? 'talk to the screen' : a);
+    for (const name of names) {
+      const pick = h('select', {}, h('option', { value: '' }, 'No button'),
+        [1, 2, 3, 4, 5].map((n) => h('option', { value: String(n) }, `Hold button ${n}` + (hs[n - 1] && hs[n - 1] !== 'talk:' + name ? `  (now: ${what(hs[n - 1])})` : ''))),
+        h('option', { value: 'back' }, 'Hold Back' + (backHold !== 'talk:' + name ? `  (now: ${what(backHold)})` : '')));
+      pick.value = slotOf(name);
+      pick.addEventListener('change', () => {
+        const next = hs.map((a) => (a === 'talk:' + name ? '' : a));
+        const patch = { holds: next };
+        if (backHold === 'talk:' + name) patch.back_hold = 'talk';
+        let msg = `${name}: no button`;
+        if (pick.value === 'back') { patch.back_hold = 'talk:' + name; msg = `Hold Back to talk to ${name}`; }
+        else if (pick.value) {
+          const n = Number(pick.value);
+          if (next[n - 1] === 'menu') msg = `Hold button ${n} to talk to ${name}. The quick menu has no button now: set one on the Buttons page`;
+          else msg = `Hold button ${n} to talk to ${name}`;
+          next[n - 1] = 'talk:' + name;
+        }
+        setDevice(patch, msg).then(() => setTimeout(redraw, 500));
+      });
+      card.append(h('div', { class: 'spread', style: { margin: '8px 0' } }, h('b', {}, name), pick));
+    }
+  })();
+  return card;
+}
+
 pages.agents = async () => {
   main.append(h('h1', {}, 'Agents'), h('p', { class: 'lede' }, 'Your agents on the Car Thing. Each gets a face on the Bots screen (hold Back to talk to it), and their questions and permission prompts pop up on the device.'));
   const body = h('div', { class: 'agents-page' }, h('p', { class: 'muted' }, 'Looking for agents on this Mac…'));
@@ -972,6 +1078,9 @@ pages.agents = async () => {
       h('div', { class: 'row', style: { marginTop: '10px' } }, bots.enabled ? (bots.running ? pill('running', 'ok') : pill('not running', 'warn')) : pill('off'),
         h('button', { onclick: () => attempt(() => invoke('edit_bots'), 'Opened bots.toml') }, a.custom ? 'Edit bots.toml' : 'Customise in bots.toml'),
         h('button', { onclick: () => { cur.style.opacity = '.5'; draw(true); } }, 'Check again'))));
+
+    // talk from anywhere: a button held for an agent
+    if (bots && bots.running) next.append(holdToTalkCard(() => draw()));
 
     // Claude's connections come next (filled in below)
     const claudeSlot = h('div');
@@ -1149,10 +1258,18 @@ pages.music = async () => {
         img, h('b', {}, l.name), h('div', { class: 'small muted' }, l.about),
         h('label', { class: 'row small', style: { marginTop: '8px', gap: '8px' } }, toggle, using ? 'Wearing it' : 'In the picker')));
     }
+    // podcast episodes keep a look of their own
+    const pod = h('select', {}, h('option', { value: 'podcast' }, 'The Podcast look'), h('option', { value: 'same' }, 'The same look as music'),
+      st.looks.filter((l) => l.id !== 'podcast').map((l) => h('option', { value: l.id }, l.name)));
+    pod.value = st.podcast || 'podcast';
+    pod.addEventListener('change', () => invoke('set_looks', { podcast: pod.value }).then(() => toast(pod.value === 'same' ? 'Podcasts wear the music’s look' : 'Podcasts get their own look')).then(drawLooks).catch((e) => toast(String(e), true)));
     looksBox.replaceChildren(h('div', { class: 'card' },
       h('h2', {}, 'Now Playing looks'),
       h('p', { class: 'small muted' }, 'Click one to wear it. Switch on the ones you want close at hand: Style on the Car Thing opens a wheel of them round the knob. Turn it and press, or tap one.'),
-      cards));
+      cards,
+      h('div', { class: 'spread', style: { marginTop: '12px' } },
+        h('div', {}, h('b', {}, 'When a podcast plays'), h('div', { class: 'small muted' }, 'Spotify episodes, and Podcasts, Overcast or Pocket Casts. Picking a look on the Car Thing while one plays changes this.')),
+        pod)));
   };
   await drawLooks();
   await draw();
@@ -1657,7 +1774,7 @@ const FACES = [
 pages.privacy = async () => {
   main.append(h('h1', {}, 'Privacy'), h('p', { class: 'lede' },
     'Perch runs on this Mac and the Car Thing. There’s no Perch server and no account, and Perch collects nothing: no analytics, no crash reports, no tracking.'));
-  const body = h('div', {});
+  const body = h('div', { class: 'stack' });
   main.append(body);
   const STATE = {
     granted: ['ok', 'Allowed'], off: ['warn', 'Off'], not_asked: ['', 'Not asked yet'], denied: ['err', 'Not allowed'],
@@ -1842,6 +1959,54 @@ pages.notifications = async () => {
         line('Notification Center', 'The Notifications screen and the badge in the header. Tap the badge to open it.', d.center !== false, (on) => setDevice({ center: on }, on ? 'Notification Center on' : 'Notification Center off').then(() => setTimeout(draw, 400))),
         h('p', { class: 'small' }, 'Also on the device: Settings is the last screen (turn the knob left from the first one).'),
       ] : h('p', { class: 'small' }, 'Connect the Car Thing (and update Perch on it from Device setup) to change these.')));
+    // how banners look on the Car Thing, and a sound on the Mac for them
+    if (d) {
+      const b = {
+        size: d.banner_size || 'standard', text: d.banner_text || 100, secs: d.banner_secs || 0, opacity: d.banner_opacity || 98,
+        font: d.banner_font || 'theme', colors: d.banner_colors || 'theme',
+      };
+      const set = (patch, msg) => setDevice(patch, msg).then(() => setTimeout(draw, 300));
+      const choice = (value, opts, onchange) => {
+        const el = h('select', {}, opts.map(([v, label]) => h('option', { value: v }, label)));
+        el.value = String(value);
+        el.addEventListener('change', () => onchange(el.value));
+        return el;
+      };
+      const slider = (value, min, max, stepv, fmt, onchange) => {
+        const out = h('span', { class: 'small muted', style: { minWidth: '44px', textAlign: 'right' } }, fmt(value));
+        const r = h('input', { type: 'range', min, max, step: stepv, value, style: { width: '150px' } });
+        r.addEventListener('input', () => { out.textContent = fmt(Number(r.value)); });
+        r.addEventListener('change', () => onchange(Number(r.value)));
+        return h('div', { class: 'row', style: { gap: '8px', flexWrap: 'nowrap' } }, r, out);
+      };
+      const row = (label, note, control) => h('div', { class: 'spread', style: { margin: '10px 0' } },
+        h('div', {}, h('b', {}, label), note ? h('div', { class: 'small muted' }, note) : null), control);
+      box.append(h('div', { class: 'card', style: { gridColumn: '1 / -1' } }, h('h2', {}, 'How banners look'),
+        h('p', { class: 'small muted' }, 'On the Car Thing. Everything starts from the theme; change what helps you read them.'),
+        row('Text size', 'Bigger text makes the banner taller.', slider(b.text, 80, 180, 10, (v) => v + '%', (v) => set({ banner_text: v }, `Banner text ${v}%`))),
+        row('Size', null, choice(b.size, [['compact', 'Compact: one line'], ['standard', 'Standard: title and a line'], ['large', 'Large: the whole message']], (v) => set({ banner_size: v }, 'Banner size changed'))),
+        row('Stays for', 'Some senders ask for longer; this overrides them.', choice(b.secs, [['0', 'As long as it asks (5 s)'], ['3', '3 seconds'], ['5', '5 seconds'], ['8', '8 seconds'], ['12', '12 seconds'], ['20', '20 seconds'], ['30', '30 seconds']], (v) => set({ banner_secs: Number(v) }, 'Banner time changed'))),
+        row('See-through', 'How much of the screen shows behind it.', slider(100 - b.opacity, 0, 60, 5, (v) => (v ? v + '%' : 'solid'), (v) => set({ banner_opacity: 100 - v }, v ? `Banners ${v}% see-through` : 'Banners solid'))),
+        row('Typeface', null, choice(b.font, [['theme', 'The theme’s'], ['rounded', 'Rounded (Figtree)'], ['inter', 'Clean (Inter)'], ['manrope', 'Soft (Manrope)'], ['condensed', 'Condensed (Oswald)'], ['serif', 'Serif'], ['mono', 'Monospace'], ['pixel', 'Pixel (VT323)']], (v) => set({ banner_font: v }, 'Banner typeface changed'))),
+        row('Colours', null, choice(b.colors, [['theme', 'The theme’s'], ['dark', 'Always dark'], ['light', 'Always light'], ['tone', 'The notification’s colour']], (v) => set({ banner_colors: v }, 'Banner colours changed'))),
+        h('div', { class: 'row', style: { marginTop: '12px' } },
+          h('button', { class: 'primary', onclick: () => attempt(() => invoke('test_notify'), 'Sent: look at the Car Thing') }, 'Show a test banner'),
+          h('button', { onclick: () => set({ banner_size: 'standard', banner_text: 100, banner_secs: 0, banner_opacity: 98, banner_font: 'theme', banner_colors: 'theme' }, 'Banners back to the theme’s') }, 'Back to the theme’s'))));
+    }
+    {
+      const sounds = (n.sounds && n.sounds.length) ? n.sounds : ['Glass'];
+      const name = h('select', {}, sounds.map((x) => h('option', { value: x }, x)));
+      name.value = n.sound_name || 'Glass';
+      name.addEventListener('change', () => { invoke('play_sound', { name: name.value }).catch(() => {}); saveHub({ sound_name: name.value }, `Sound: ${name.value}`); });
+      const mode = h('select', {}, h('option', { value: 'off' }, 'Off'), h('option', { value: 'reminders' }, 'Perch’s reminders'), h('option', { value: 'all' }, 'Every banner'));
+      mode.value = n.sound || 'off';
+      mode.addEventListener('change', () => saveHub({ sound: mode.value }, mode.value === 'off' ? 'No sound' : mode.value === 'all' ? 'A sound for every banner' : 'A sound for Perch’s reminders'));
+      box.append(h('div', { class: 'card' }, h('h2', {}, 'Sound'),
+        h('p', { class: 'small muted' }, 'The Car Thing has no speaker, so the Mac plays it. Perch’s reminders are stand up, water, look away, focus blocks and the day’s wrap-up. Nothing plays in Do not disturb.'),
+        h('div', { class: 'spread', style: { margin: '10px 0' } }, h('b', {}, 'Play a sound for'), mode),
+        h('div', { class: 'spread', style: { margin: '10px 0' } }, h('b', {}, 'Which sound'),
+          h('div', { class: 'row' }, name, h('button', { class: 'mini', onclick: () => invoke('play_sound', { name: name.value }).catch((e) => toast(String(e), true)) }, 'Play')))));
+    }
     box.append(h('div', { class: 'card' }, h('h2', {}, 'From scripts'),
       h('pre', { class: 'log' }, 'perch notify "Backup finished" -d "412 GB" --tone ok\nperch notify "Disk 4 is warm" --tone warn --open https://nas.local\nperch settings --dnd on      # quiet hours from cron\nperch show inbox'),
       h('p', { class: 'small' }, 'perch is sdk/python/perch_cli.py in the Perch folder; alias it in your shell.')));

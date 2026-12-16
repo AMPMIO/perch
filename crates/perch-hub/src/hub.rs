@@ -44,6 +44,8 @@ struct Talk {
     route: Route,
     screen: String,
     request: String,
+    /// The agent it's for (a button held for one), if any.
+    to: String,
     pcm: Vec<u8>,
     rate: u32,
 }
@@ -629,6 +631,9 @@ impl Hub {
                         self.recent.pop_front();
                     }
                 }
+                if self.chimes(&n) {
+                    crate::sound::play(&self.cfg.notifications.sound_name);
+                }
                 self.to_device(Msg::Notify(n));
             }
             Msg::Theme(t) => self.to_device(Msg::Theme(t)),
@@ -735,6 +740,21 @@ impl Hub {
         }
     }
 
+    /// Does this banner ring the Mac's alert sound? Only if that's on, for the kind it's on for,
+    /// and only when the Car Thing will show the banner (not in Do not disturb, and not a quiet
+    /// one while it shows important ones only).
+    fn chimes(&self, n: &Notify) -> bool {
+        let c = &self.cfg.notifications;
+        let wanted = match c.sound.as_str() {
+            "all" => true,
+            "reminders" => n.chime,
+            _ => false,
+        };
+        let s = self.device_settings.clone().unwrap_or_default();
+        let important = matches!(n.tone.as_str(), "warn" | "err" | "error");
+        wanted && !n.quiet && s.dnd != Some(true) && (s.important_only != Some(true) || important)
+    }
+
     fn mic(&self, on: bool) {
         for s in self.sources.values().filter(|s| s.kind == "module") {
             let _ = s.tx.send(Msg::Mic { on });
@@ -749,6 +769,12 @@ impl Hub {
         let app_hotkey = !vc.hotkey.trim().is_empty();
         let route = if a.screen == "device/note" {
             Route::Note
+        } else if !a.to.is_empty() {
+            // a button held for an agent: straight to it, on the Bots screen
+            if !self.screens.contains_key(&a.screen) {
+                self.to_device(Msg::Voice(Voice { stream: a.stream.clone(), error: "The Bots screen isn't running (Perch for Mac, Modules)".into(), ..Default::default() }));
+            }
+            Route::Module
         } else if !a.request.is_empty() {
             Route::Reply
         } else if owner == "media" && vc.music_commands {
@@ -773,7 +799,7 @@ impl Hub {
                 self.to_device(Msg::Voice(Voice { stream: a.stream.clone(), error: e, ..Default::default() }));
             }
         }
-        self.talks.insert(a.stream.clone(), Talk { route, screen: a.screen.clone(), request: a.request.clone(), pcm: Vec::new(), rate: a.rate });
+        self.talks.insert(a.stream.clone(), Talk { route, screen: a.screen.clone(), request: a.request.clone(), to: a.to.clone(), pcm: Vec::new(), rate: a.rate });
     }
 
     /// CANCEL on the device: drop what was said, unpause, let go of the dictation shortcut.
@@ -804,7 +830,7 @@ impl Hub {
             Route::Note => "note",
             _ => "module",
         };
-        let base = Voice { stream: stream.into(), screen: t.screen, request: t.request, via: via.into(), ..Default::default() };
+        let base = Voice { stream: stream.into(), screen: t.screen, request: t.request, via: via.into(), to: t.to, ..Default::default() };
         crate::voice::spawn(self.cfg.voice.clone(), base, t.pcm, t.rate, self.tx.clone());
     }
 

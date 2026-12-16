@@ -6,6 +6,12 @@ commits that shipped them.
 ## Unreleased
 
 ### Added
+- Every top button and Back can do one thing when pressed and another when held: open a screen, the quick menu, a quick note, dictation, play/pause or the next track, the warm filter, Do not disturb, Standby and more, or nothing. Button 5 gets a press of its own, buttons 1-4 a hold, Back both. Perch for Mac → Buttons.
+- Talk to an agent from any screen: set a button's hold to one of your agents (on the Buttons page, or per agent on the Agents page), hold it, speak, let go. The words go to that agent and its answer comes back as a banner unless you're on the Bots screen.
+- Quick note on a hold: records while you hold the button, saves to your note destination when you let go.
+- How banners look, on Perch for Mac's Notifications page: text size, compact / standard / large (the whole message), how long they stay, see-through, typeface and colours, with a test banner. Every theme starts from its own.
+- A sound on the Mac for banners, off by default: for Perch's own reminders (stand up, water, look away, focus blocks, wrap-up) or for every banner, in an alert sound you pick. The Car Thing has no speaker. Modules mark reminders with `chime=True`.
+- Podcast look for Now Playing: the show's cover large, the whole episode title, minutes left, back 15 and ahead 30. Episodes wear it on their own (Spotify episodes; Podcasts, Overcast, Pocket Casts), and keep their own look if you pick another.
 - Five more Now Playing looks, the music as the thing it might once have come on, drawn in code to look like the object: **Vinyl** (the record pressed in the cover's colours, a new pressing every song, your cover as the label, the arm riding in across the grooves), **Cassette** (your cover as the label with the window cut out of it, the song typed on the write-on strip, the tape winding from hub to hub, piano keys), **Reel to reel** (metal reels with the cover on their hubs, VU meters on the music, milled keys and bat-handle switches), **CD** (a clear player with its board showing, the cover printed across the whole disc, a blur at speed and readable when paused, a wide grey LCD stepping the title past) and **MiniDisc** (the cartridge tinted with the cover, a paper sticker of the cover, the song on label-maker strips). They behave like the objects: no progress bar and no scrubbing (where you are is where the arm, the tape or the display's clock is), and the keys are the machine's own and go down under your finger. Original designs, no makers or logos. 12 to 28 ms a frame on the Car Thing once a song's scene is drawn (0.1 to 0.4 s, once per song). In the picker and on the Music page.
 - Now Playing for anything else playing on the Mac: a YouTube tab, a podcast app, whatever Control Center shows. Play, pause, next, previous and seeking go to it, and the knob turns the Mac's volume. Read from macOS (MediaRemote, through osascript), nothing from the site. `PERCH_MEDIA_ANY=off` keeps to Spotify and Music.
 - The look picker: Style on Now Playing opens a wheel of the looks you switched on, round the knob. Turn and press, or tap one. The Mac app's Music page now opens with every look and a live preview: click one to wear it, switch on the ones the picker offers.
@@ -95,6 +101,9 @@ commits that shipped them.
   whatever the theme's family.
 
 ### Fixed
+- Perch for Mac: cards on the Music, Privacy, Screens and Agents pages sat flush against each other; the Buttons page and the screen editor no longer run off the side of a small window.
+- Perch for Mac: picking Back on the Buttons page said "Button NaN".
+- Grok Bot calls: the mute key looks for Grok Bot's own mute control next to the End button, and if there isn't one it turns the Mac's microphone down instead (and back up when you unmute or hang up).
 - Theme previews on the Appearance page show each theme's own Now Playing again when the player wears another look.
 - The Knob zone switch on the Appearance page draws as a switch.
 - Herdr: a Claude Code permission prompt no longer pops up twice. The Claude Code hook already asks it, so Herdr leaves it alone (the second one, with the terminal's own Yes / No, flashed up for a moment after you'd answered).

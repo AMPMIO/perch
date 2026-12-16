@@ -6,6 +6,8 @@
 //!   jukebox   the covers in a row: the two that just played on the left, the one playing in
 //!             the middle, what's next on the right; swipe (or tap a side card) and the row
 //!             slides along to the next or previous song
+//!   podcast   for an episode: the show's cover large, the episode's title in full, the time
+//!             left, and back 15 / ahead 30 either side of play (tap the bar to jump)
 //!
 //! Both set their own type (Figtree) and colours, whatever the theme; the theme's own player is
 //! "modern", and "retro" is the Winamp-style one (`retro`, `skin`).
@@ -34,11 +36,11 @@ const WHITE: Rgb = [255, 255, 255];
 
 /// Whether a Now Playing style is one of these looks.
 pub fn is(style: &str) -> bool {
-    matches!(style, "glass" | "waveform" | "jukebox") || crate::formats::is(style)
+    matches!(style, "glass" | "waveform" | "jukebox" | "podcast") || crate::formats::is(style)
 }
 
 /// The looks in the order the Style key goes through them (the module keeps the choice).
-pub const ORDER: [&str; 10] = ["modern", "glass", "waveform", "jukebox", "vinyl", "cassette", "reel", "cd", "minidisc", "retro"];
+pub const ORDER: [&str; 11] = ["modern", "glass", "waveform", "jukebox", "podcast", "vinyl", "cassette", "reel", "cd", "minidisc", "retro"];
 
 fn keys_row(y: f32, h: f32, x0: f32, x1: f32) -> Vec<(&'static str, [f32; 4])> {
     let names = ["library", "shuffle", "prev", "toggle", "next", "repeat", "style"];
@@ -50,6 +52,9 @@ fn keys_row(y: f32, h: f32, x0: f32, x1: f32) -> Vec<(&'static str, [f32; 4])> {
 pub fn zones(w: &Widget) -> Vec<(&'static str, [f32; 4])> {
     if crate::formats::is(&w.style) {
         return crate::formats::zones(w);
+    }
+    if w.style == "podcast" {
+        return podcast_zones(w);
     }
     let (mut z, seek) = match w.style.as_str() {
         "glass" => (keys_row(360.0, 88.0, 40.0, 760.0), [312.0, 214.0, 400.0, 40.0]),
@@ -74,6 +79,7 @@ pub fn draw(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, pm: &mut Pixmap, now:
     match w.style.as_str() {
         "glass" => glass(f, ui, w, &d, pm),
         "jukebox" => jukebox(f, ui, w, &d, pm, now),
+        "podcast" => podcast(f, ui, w, &d, pm),
         s if crate::formats::is(s) => crate::formats::draw(f, ui, w, &d, pm, now),
         _ => waveform(f, ui, w, &d, pm, now),
     }
@@ -187,6 +193,118 @@ fn glass(f: &mut Fonts, ui: &Ui, w: &Widget, d: &Track, pm: &mut Pixmap) {
             circle(pm, kx, ky, 26.0, WHITE, 0x30);
         }
         icons::centered(pm, icon_for(w, name, d.playing), kx, ky, if matches!(name, "prev" | "next") { 30.0 } else { 24.0 }, WHITE, if on || matches!(name, "prev" | "next") { 255 } else { 0xCC });
+    }
+}
+
+// ---------------------------------------------------------------- podcast
+
+const POD_BAR: [f32; 4] = [326.0, 262.0, 400.0, 40.0];
+const POD_KEYS_Y: f32 = 398.0;
+
+fn podcast_zones(w: &Widget) -> Vec<(&'static str, [f32; 4])> {
+    let mut z = vec![
+        ("back15", [196.0, POD_KEYS_Y - 46.0, 120.0, 92.0]),
+        ("toggle", [340.0, POD_KEYS_Y - 46.0, 120.0, 92.0]),
+        ("fwd30", [484.0, POD_KEYS_Y - 46.0, 120.0, 92.0]),
+        ("library", [24.0, POD_KEYS_Y - 40.0, 96.0, 80.0]),
+        ("style", [680.0, POD_KEYS_Y - 40.0, 96.0, 80.0]),
+    ];
+    z.retain(|(n, _)| !matches!(*n, "library" | "style") || offers(w, n));
+    if w.max.unwrap_or(0.0) > 0.0 {
+        z.push(("seek", [POD_BAR[0], POD_BAR[1] - 14.0, POD_BAR[2], POD_BAR[3]]));
+    }
+    z
+}
+
+/// A round "skip" glyph: an arrow round a circle, the seconds inside.
+fn skip_glyph(f: &mut Fonts, pm: &mut Pixmap, cx: f32, cy: f32, secs: &str, ahead: bool, c: Rgb) {
+    let r = 24.0;
+    // most of a circle, open at the top, with an arrowhead where it ends
+    let (start, sweep) = if ahead { (-60.0, 300.0) } else { (-120.0, -300.0) };
+    if let Some(p) = arc_path(cx, cy, r, start, sweep) {
+        stroke(pm, &p, c, 255, 3.6, true);
+    }
+    let a = (start as f32).to_radians();
+    let (ex, ey) = (cx + r * a.cos(), cy + r * a.sin());
+    let dir = if ahead { 1.0 } else { -1.0 };
+    let tip = [(ex + 9.0 * dir, ey), (ex - 3.0 * dir, ey - 8.0), (ex - 3.0 * dir, ey + 8.0)];
+    if let Some(p) = polyline(&[tip[0], tip[1], tip[2], tip[0]]) {
+        fill(pm, &p, c, 255);
+    }
+    tx_center(f, pm, XBOLD, 17.0, -0.3, secs, cx, cy - 11.0, c);
+}
+
+fn podcast(f: &mut Fonts, ui: &Ui, w: &Widget, d: &Track, pm: &mut Pixmap) {
+    let cover = ui.images.get(&w.image).map(|i| &i.pm);
+    let tint = cover_tint(cover);
+    // a quiet room in the show's colour
+    let base = mix(tint, [10, 10, 14], 0.82);
+    rect(pm, 0.0, 0.0, W as f32, H as f32, base, 255);
+    fx::backdrop(pm, base, rgba(mix(tint, WHITE, 0.1), 0x60), 0.2, 0.35, 0.55, 0.75);
+    // the show's cover, large
+    let (cx, cy, cs) = (40.0, 44.0, 260.0);
+    fx::shadow(pm, cx, cy, cs, cs, 18.0, 0.0, 16.0, 34.0, 0.0, [0, 0, 0, 0x90]);
+    match cover {
+        Some(c) => fx::art(pm, c, cx, cy, cs, cs, 18.0),
+        None => {
+            fill_rrect(pm, cx, cy, cs, cs, 18.0, mix(base, WHITE, 0.1), 255);
+            icons::centered(pm, "podcast", cx + cs / 2.0, cy + cs / 2.0, 72.0, mix(base, WHITE, 0.5), 255);
+        }
+    }
+    // the show, then the episode's title in full (it's what you'd look for)
+    let x = 326.0;
+    let room = 400.0;
+    let show = if d.album.is_empty() { d.artist } else { d.album };
+    let lab = if d.app.is_empty() { "PODCAST".to_string() } else { format!("PODCAST · {}", d.app.to_uppercase()) };
+    let lab = ell(f, SEMI, 12.0, 1.2, &lab, room);
+    tx(f, pm, SEMI, 12.0, 1.2, &lab, x, 52.0, mix(tint, WHITE, 0.55));
+    let s = ell(f, BOLD, 19.0, 0.0, show, room);
+    tx(f, pm, BOLD, 19.0, 0.0, &s, x, 70.0, mix(WHITE, base, 0.15));
+    let lines = wrap(f, XBOLD, 30.0, -0.5, d.title, room);
+    let mut y = 102.0;
+    for (i, l) in lines.iter().take(4).enumerate() {
+        let l = if i == 3 && lines.len() > 4 { ell(f, XBOLD, 30.0, -0.5, &format!("{l}…"), room) } else { l.clone() };
+        tx(f, pm, XBOLD, 30.0, -0.5, &l, x, y, WHITE);
+        y += 35.0;
+    }
+    if !d.artist.is_empty() && d.artist != show {
+        let s = ell(f, MED, 15.0, 0.0, d.artist, room);
+        tx(f, pm, MED, 15.0, 0.0, &s, x, y + 4.0, mix(WHITE, base, 0.4));
+    }
+    // where you are, and how long is left: the number you care about with an episode
+    if d.dur > 0.0 {
+        let [bx, by, bw, _] = POD_BAR;
+        fill_rrect(pm, bx, by, bw, 8.0, 4.0, WHITE, 0x30);
+        fill_rrect(pm, bx, by, (bw * d.frac).max(8.0), 8.0, 4.0, mix(tint, WHITE, 0.45), 255);
+        circle(pm, bx + bw * d.frac, by + 4.0, 9.0, WHITE, 255);
+        tx(f, pm, SEMI, 14.0, 0.0, &fmt_time(d.pos), bx, by + 18.0, mix(WHITE, base, 0.3));
+        let left = (d.dur - d.pos).max(0.0);
+        let mins = (left / 60.0).round() as i64;
+        let left_s = if mins >= 1 { format!("{mins} min left") } else { format!("−{}", fmt_time(left)) };
+        tx_right(f, pm, SEMI, 14.0, 0.0, &left_s, bx + bw, by + 18.0, mix(WHITE, base, 0.15));
+    }
+    // back 15, play, ahead 30; the library and the look at the ends
+    let ink = WHITE;
+    for (name, z) in podcast_zones(w).into_iter().filter(|(n, _)| *n != "seek") {
+        let (kx, ky) = (z[0] + z[2] / 2.0, z[1] + z[3] / 2.0);
+        let down = ui.touch.is_some_and(|(tx_, ty)| tx_ >= z[0] && tx_ <= z[0] + z[2] && ty >= z[1] && ty <= z[1] + z[3]);
+        match name {
+            "toggle" => {
+                fx::shadow(pm, kx - 40.0, ky - 40.0, 80.0, 80.0, 40.0, 0.0, 8.0, 18.0, 0.0, [0, 0, 0, 0x60]);
+                circle(pm, kx, ky, if down { 37.0 } else { 40.0 }, WHITE, 255);
+                icons::centered(pm, if d.playing { "pause" } else { "play" }, kx, ky, 34.0, mix(tint, [0, 0, 0], 0.6), 255);
+            }
+            "back15" | "fwd30" => {
+                circle(pm, kx, ky, 38.0, WHITE, if down { 0x40 } else { 0x18 });
+                skip_glyph(f, pm, kx, ky, if name == "back15" { "15" } else { "30" }, name == "fwd30", ink);
+            }
+            _ => {
+                if down {
+                    circle(pm, kx, ky, 28.0, WHITE, 0x30);
+                }
+                icons::centered(pm, if name == "library" { "library-big" } else { "sparkles" }, kx, ky, 24.0, WHITE, 0xCC);
+            }
+        }
     }
 }
 
@@ -758,11 +876,16 @@ mod tests {
 
     #[test]
     fn keys_are_fingertip_sized() {
-        for style in ["glass", "waveform", "jukebox", "vinyl", "cassette", "reel", "cd", "minidisc"] {
+        for style in ["glass", "waveform", "jukebox", "podcast", "vinyl", "cassette", "reel", "cd", "minidisc"] {
             let w = Widget { kind: "nowplaying".into(), style: style.into(), controls: vec!["shuffle".into(), "repeat".into(), "library".into(), "style".into()], max: Some(200.0), ..Default::default() };
             let z = zones(&w);
             // the formats have no seeking: seven keys; the rest have the bar too
-            assert!(z.len() >= if crate::formats::is(style) { 7 } else { 8 }, "{style}");
+            let least = match style {
+                "podcast" => 6,
+                s if crate::formats::is(s) => 7,
+                _ => 8,
+            };
+            assert!(z.len() >= least, "{style}");
             for (n, r) in z {
                 assert!(r[2] >= 64.0 && r[3] >= 40.0, "{style} {n} {r:?}");
             }

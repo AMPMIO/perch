@@ -72,7 +72,8 @@ impl Talk {
 }
 
 /// Back-button gestures: a tap is Back (once it's clear no second tap follows), a hold
-/// records until it's let go, a double-tap records until the next press.
+/// records until it's let go, a double-tap records until the next press. What a tap and a hold
+/// then do is the Buttons page's choice (`Prefs::back_press`, `back_hold`).
 #[derive(Default)]
 pub struct Ptt {
     down_at: Option<Instant>,
@@ -80,6 +81,10 @@ pub struct Ptt {
     swallow_up: bool,
     pub talk: Option<Talk>,
     pub count: u32,
+    /// Holding Back does something (otherwise a press acts at once).
+    pub hold: bool,
+    /// Holding Back records, so a double-press keeps the mic on (and a tap waits to be sure).
+    pub double: bool,
 }
 
 pub enum Act {
@@ -100,9 +105,14 @@ impl Ptt {
             self.swallow_up = true;
             return Act::Stop;
         }
-        if self.tap_at.take().is_some() {
+        if self.double && self.tap_at.take().is_some() {
             self.swallow_up = true;
             return Act::Start { latch: true };
+        }
+        if !self.hold && !self.double {
+            // nothing to wait for
+            self.swallow_up = true;
+            return Act::Back;
         }
         self.down_at = Some(now);
         Act::Nothing
@@ -116,13 +126,16 @@ impl Ptt {
             return Act::Stop;
         }
         if self.down_at.take().is_some() {
+            if !self.double {
+                return Act::Back;
+            }
             self.tap_at = Some(now);
         }
         Act::Nothing
     }
 
     pub fn poll(&mut self, now: Instant) -> Act {
-        if self.talk.is_none() {
+        if self.talk.is_none() && self.hold {
             if let Some(d) = self.down_at {
                 if now.saturating_duration_since(d) >= HOLD {
                     self.down_at = None;

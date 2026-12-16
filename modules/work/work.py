@@ -80,13 +80,13 @@ def finish():
     if T["break"]:
         T.update(state="idle", brk=False)
         T["break"] = False
-        p.notify("Break's over", f"Ready for block {T['blocks'] + 1}", tone="ok", ttl=8, keep=False, source="Work")
+        p.notify("Break's over", f"Ready for block {T['blocks'] + 1}", tone="ok", ttl=8, keep=False, source="Work", chime=True)
         return
     T["blocks"] += 1
     T["minutes"] += T.get("len_run", T["len"])
     quiet(False)
     long_break = T["blocks"] % 4 == 0
-    p.notify("Focus block done", f"{T['blocks']} today · {'15' if long_break else '5'}-minute break", tone="ok", ttl=8, keep=False, source="Work")
+    p.notify("Focus block done", f"{T['blocks']} today · {'15' if long_break else '5'}-minute break", tone="ok", ttl=8, keep=False, source="Work", chime=True)
     start(15 if long_break else 5, is_break=True)
 
 
@@ -457,7 +457,7 @@ def wrapup():
     tomorrow = time.mktime(time.localtime()[:3] + (23, 59, 59, 0, 0, -1))
     first = next((e for e in D["events"] if e["start"] > tomorrow and not e["all_day"]), None)
     detail = ", ".join(parts) + "." + (f" Tomorrow starts with {first['title']} at {hm(first['start'])}." if first else "")
-    p.notify("Day's wrap-up", detail, tone="ok", keep=True, source="Work")
+    p.notify("Day's wrap-up", detail, tone="ok", keep=True, source="Work", chime=True)
     D["done_reminders"] = 0
 
 
@@ -485,7 +485,7 @@ def presence_tick():
                 D["held"].add(k)
         for k in sorted(D["held"]):
             title, sub, _ = NUDGE[k]
-            p.notify(title, sub.format(m=EVERY[k]), tone="ok", keep=False, ttl=20, source="Work")
+            p.notify(title, sub.format(m=EVERY[k]), tone="ok", keep=False, ttl=20, source="Work", chime=True)
             D["active"][k] = 0.0
         D["held"].clear()
     wrapup()

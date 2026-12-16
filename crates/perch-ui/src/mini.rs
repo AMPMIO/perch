@@ -67,6 +67,14 @@ pub(crate) fn zones() -> Vec<(&'static str, [f32; 4])> {
     v
 }
 
+/// A media key from a button ("toggle", "next", "prev"), sent to the player wherever it is.
+pub(crate) fn media(ui: &Ui, key: &str) -> Option<Vec<Out>> {
+    let (np, wid) = source(ui).map(|(s, w)| (s.to_string(), w.id.clone())).or_else(|| {
+        ui.screens.iter().find_map(|(sid, s)| s.widgets.iter().find(|w| w.kind == "nowplaying").map(|w| (sid.clone(), w.id.clone())))
+    })?;
+    Some(vec![Out { to: None, msg: Msg::Input(Input { screen: np, kind: "tap".into(), widget: format!("{wid}#{key}"), value: 0 }) }])
+}
+
 /// A tap on the strip: what to send (or where to go).
 pub(crate) fn tap(ui: &mut Ui, x: f32, y: f32, now: Instant) -> Option<Vec<Out>> {
     let cur = ui.current.clone()?;

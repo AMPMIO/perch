@@ -755,27 +755,111 @@ fn button(f: &mut Fonts, ui: &Ui, sid: &str, w: &Widget, r: [f32; 4], pm: &mut P
 pub const TOAST_Y: f32 = 60.0;
 pub const TOAST_H: f32 = 76.0;
 
+/// The banner's typefaces (title, text) and how much bigger they draw, as the Notifications page
+/// set them.
+fn banner_faces(ui: &Ui) -> (usize, usize, f32) {
+    use crate::text::FILE;
+    match ui.prefs.banner.font.as_str() {
+        "rounded" => (FILE | 21, FILE | 11, 1.0),
+        "inter" => (FILE | 14, FILE | 13, 1.0),
+        "manrope" => (FILE | 18, FILE | 6, 1.0),
+        "condensed" => (FILE | 23, FILE | 22, 1.08),
+        "serif" => (FILE | 5, FILE | 5, 1.04),
+        "mono" => (MONO, MONO, 0.94),
+        "pixel" => (FILE | 15, FILE | 15, 1.4),
+        _ => (BOLD, SANS, 1.0),
+    }
+}
+
+/// The text size, in multiples of the theme's.
+fn banner_scale(ui: &Ui) -> f32 {
+    ui.prefs.banner.text as f32 / 100.0
+}
+
+/// A banner's height with `lines` lines of text under the title.
+fn banner_h(ui: &Ui, lines: usize) -> f32 {
+    let s = banner_scale(ui) * banner_faces(ui).2;
+    let (ts, ds) = (20.0 * s, 16.0 * s);
+    match ui.prefs.banner.size.as_str() {
+        "compact" => 30.0 + 24.0 * s,
+        _ => 14.0 + ts + 10.0 * s + ds + lines.saturating_sub(1) as f32 * ds * 1.3 + 15.0,
+    }
+}
+
+/// The tallest a banner gets with these settings (where a tap opens it).
+pub fn toast_h(ui: &Ui) -> f32 {
+    banner_h(ui, if ui.prefs.banner.size == "large" { 3 } else { 1 })
+}
+
 fn toast(f: &mut Fonts, ui: &Ui, pm: &mut Pixmap, now: Instant) {
     let t = &ui.theme;
     let Some((n, at)) = &ui.toast else { return };
+    let b = &ui.prefs.banner;
     let age = now.saturating_duration_since(*at).as_secs_f32();
-    let ttl = n.ttl_s.unwrap_or(5.0).clamp(1.0, 60.0);
+    let ttl = ui.toast_ttl(n);
     let fade = ((ttl - age) / 0.4).clamp(0.0, 1.0);
-    let y = -80.0 + ease_out(age / 0.28) * (TOAST_Y + 80.0);
-    let a = (fade * 250.0) as u8;
+    let (tf, bf, k) = banner_faces(ui);
+    let s = banner_scale(ui) * k;
+    let (ts, ds, hs) = (20.0 * s, 16.0 * s, 13.0 * banner_scale(ui));
     let tone = t.tone_or(&n.tone, t.accent);
-    // full width, up to where the knob starts
-    let (x, w) = (16.0, t.right_limit(TOAST_Y, TOAST_Y + TOAST_H) - 16.0 - 16.0);
-    fill_rrect(pm, x, y, w, TOAST_H, t.radius.min(16.0), t.raised, a);
-    fill_rrect(pm, x, y, 6.0, TOAST_H, 3.0f32.min(t.radius), tone, a);
+    // colours: the theme's, or always dark, always light, or the notification's own colour
+    let (bg, title_c, text_c, hint_c, stripe) = match b.colors.as_str() {
+        "dark" => ([22, 22, 24], [246, 246, 248], [198, 198, 204], [142, 142, 150], tone),
+        "light" => ([250, 250, 248], [16, 16, 18], [68, 68, 74], [120, 120, 126], tone),
+        "tone" => {
+            let ink = if crate::gfx::lum(tone) > 0.6 { [16, 16, 18] } else { [255, 255, 255] };
+            (tone, ink, mix(ink, tone, 0.18), mix(ink, tone, 0.4), mix(tone, [0, 0, 0], 0.3))
+        }
+        _ => (t.raised, t.text, t.dim, t.faint, tone),
+    };
+    // how tall: the title alone, a line under it, or the text wrapped over up to three lines
+    let size = b.size.as_str();
+    let h_max = toast_h(ui);
+    let x = 16.0;
+    let w = t.right_limit(TOAST_Y, TOAST_Y + h_max) - 16.0 - 16.0;
+    let text_w = w - 48.0;
+    let lines: Vec<String> = match size {
+        "compact" => Vec::new(),
+        "large" if !n.detail.is_empty() => {
+            let mut l = f.wrap(bf, ds, &n.detail, text_w);
+            if l.len() > 3 {
+                l.truncate(3);
+                if let Some(last) = l.last_mut() {
+                    *last = f.fit(bf, ds, &format!("{last}…"), text_w);
+                }
+            }
+            l
+        }
+        _ if n.detail.is_empty() => Vec::new(),
+        _ => vec![f.fit(bf, ds, &n.detail, text_w)],
+    };
+    let bh = banner_h(ui, lines.len().max(1));
+    let y = -(bh + 4.0) + ease_out(age / 0.28) * (TOAST_Y + bh + 4.0);
+    let box_a = (fade * 255.0 * b.opacity as f32 / 100.0) as u8;
+    let a = (fade * 255.0) as u8;
+    fill_rrect(pm, x, y, w, bh, t.radius.min(16.0), bg, box_a);
+    fill_rrect(pm, x, y, 6.0, bh, 3.0f32.min(t.radius), stripe, a.min(box_a.max(160)));
     let clip = (0, 0, W as i32, H as i32);
-    let hint = "tap to open";
-    let hw = f.width(SANS, 13.0, hint);
-    let title = f.fit(BOLD, 20.0, &n.title, w - 48.0 - hw - 16.0);
-    f.draw_ex(pm, BOLD, 20.0, &title, x + 24.0, y + 32.0, t.text, a, clip);
-    f.draw_ex(pm, SANS, 13.0, hint, x + w - 20.0 - hw, y + 31.0, t.faint, a, clip);
-    let detail = f.fit(SANS, 16.0, &n.detail, w - 48.0);
-    f.draw_ex(pm, SANS, 16.0, &detail, x + 24.0, y + 58.0, t.dim, a, clip);
+    let hint = if size == "compact" { "" } else { "tap to open" };
+    let hw = if hint.is_empty() { 0.0 } else { f.width(SANS, hs, hint) + 16.0 };
+    let title_y = if size == "compact" { y + bh / 2.0 + ts * 0.36 } else { y + 14.0 + ts };
+    if size == "compact" && !n.detail.is_empty() {
+        // the title, then as much of the text as fits beside it
+        let title = f.fit(tf, ts, &n.title, text_w * 0.6);
+        let tw = f.width(tf, ts, &title);
+        f.draw_ex(pm, tf, ts, &title, x + 24.0, title_y, title_c, a, clip);
+        let rest = f.fit(bf, ds, &format!("·  {}", n.detail), text_w - tw - 12.0);
+        f.draw_ex(pm, bf, ds, &rest, x + 24.0 + tw + 12.0, title_y, text_c, a, clip);
+    } else {
+        let title = f.fit(tf, ts, &n.title, text_w - hw);
+        f.draw_ex(pm, tf, ts, &title, x + 24.0, title_y, title_c, a, clip);
+    }
+    if !hint.is_empty() {
+        f.draw_ex(pm, SANS, hs, hint, x + w - 20.0 - (hw - 16.0), y + 14.0 + ts - 1.0, hint_c, a, clip);
+    }
+    for (i, l) in lines.iter().enumerate() {
+        f.draw_ex(pm, bf, ds, l, x + 24.0, title_y + 10.0 * s + ds + i as f32 * ds * 1.3, text_c, a, clip);
+    }
 }
 
 fn flash(f: &mut Fonts, ui: &Ui, pm: &mut Pixmap, now: Instant) {
@@ -1574,7 +1658,7 @@ fn voice(f: &mut Fonts, ui: &Ui, pm: &mut Pixmap, now: Instant) {
     let t = &ui.theme;
     let Some(v) = &ui.voice else { return };
     // the agent screen shows you talking in its own design
-    if crate::agent::showing(ui) && !ui.noting && !matches!(v, VoiceUi::Heard { error: true, .. }) {
+    if crate::agent::showing(ui) && !ui.noting && ui.talking_to.is_none() && !matches!(v, VoiceUi::Heard { error: true, .. }) {
         return;
     }
     let secs = now.saturating_duration_since(ui.started).as_secs_f32();
@@ -1588,14 +1672,23 @@ fn voice(f: &mut Fonts, ui: &Ui, pm: &mut Pixmap, now: Instant) {
             circle(pm, cx, cy, 70.0 + lvl * 24.0, t.accent, 70);
             circle(pm, cx, cy, 62.0, t.accent, 255);
             mic_glyph(pm, cx, cy + 2.0, t.bg);
-            f.centered(pm, BOLD, 28.0, if ui.noting { "Quick note…" } else { "Listening…" }, cx, cy + 140.0, t.text);
-            let to = ui.requests.front().filter(|_| !ui.noting).map(|p| if p.req.source.is_empty() { "the agent".to_string() } else { p.req.source.clone() });
+            let head = match &ui.talking_to {
+                _ if ui.noting => "Quick note…".to_string(),
+                Some(a) => format!("To {a}…"),
+                None => "Listening…".to_string(),
+            };
+            let head = f.fit(BOLD, 28.0, &head, 620.0);
+            f.centered(pm, BOLD, 28.0, &head, cx, cy + 140.0, t.text);
+            let to = ui.requests.front().filter(|_| !ui.noting && ui.talking_to.is_none()).map(|p| if p.req.source.is_empty() { "the agent".to_string() } else { p.req.source.clone() });
             let hint = match (to, *latched) {
                 (None, true) if ui.noting => "Say it, then press Back to save".to_string(),
+                (None, false) if ui.noting => "Say it, then let go to save".to_string(),
+                (None, true) if ui.talking_to.is_some() => "Press Back to send it".to_string(),
+                (None, false) if ui.talking_to.is_some() => "Let go to send it".to_string(),
                 (Some(s), true) => format!("Answering {s} · press Back when you're done"),
-                (Some(s), false) => format!("Answering {s} · let go of Back when you're done"),
+                (Some(s), false) => format!("Answering {s} · let go when you're done"),
                 (None, true) => "Press Back when you're done".to_string(),
-                (None, false) => "Let go of Back when you're done".to_string(),
+                (None, false) => "Let go when you're done".to_string(),
             };
             let hint = f.fit(SANS, 17.0, &hint, 600.0);
             f.centered(pm, SANS, 17.0, &hint, cx, cy + 172.0, t.dim);

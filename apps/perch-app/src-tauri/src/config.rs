@@ -277,17 +277,30 @@ pub fn set_voice(v: &VoiceSettings) -> Result<(), String> {
     write(&doc)
 }
 
-/// `[notifications]` in hub.toml: the hub-wide switches.
+/// `[notifications]` in hub.toml: the hub-wide switches, and the Mac's sound for banners.
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 pub struct NotifSettings {
     pub enabled: bool,
     pub requests: bool,
+    /// "off", "reminders" (Perch's own) or "all".
+    #[serde(default)]
+    pub sound: String,
+    #[serde(default)]
+    pub sound_name: String,
+    /// The alert sounds this Mac has (read only).
+    #[serde(default)]
+    pub sounds: Vec<String>,
 }
 
 pub fn notifications() -> NotifSettings {
     let doc = read();
     let b = |k: &str| doc.get("notifications").and_then(|t| t.get(k)).and_then(Item::as_bool).unwrap_or(true);
-    NotifSettings { enabled: b("enabled"), requests: b("requests") }
+    let s = |k: &str, d: &str| doc.get("notifications").and_then(|t| t.get(k)).and_then(Item::as_str).unwrap_or(d).to_string();
+    let mut sounds: Vec<String> = std::fs::read_dir("/System/Library/Sounds")
+        .map(|d| d.flatten().filter_map(|e| e.file_name().to_str().and_then(|n| n.strip_suffix(".aiff")).map(str::to_string)).collect())
+        .unwrap_or_default();
+    sounds.sort();
+    NotifSettings { enabled: b("enabled"), requests: b("requests"), sound: s("sound", "off"), sound_name: s("sound_name", "Glass"), sounds }
 }
 
 pub fn set_notifications(n: &NotifSettings) -> Result<(), String> {
@@ -295,7 +308,22 @@ pub fn set_notifications(n: &NotifSettings) -> Result<(), String> {
     let t = table(&mut doc, "notifications");
     t["enabled"] = value(n.enabled);
     t["requests"] = value(n.requests);
+    if ["off", "reminders", "all"].contains(&n.sound.as_str()) {
+        t["sound"] = value(n.sound.as_str());
+    }
+    if !n.sound_name.is_empty() && n.sound_name.chars().all(|c| c.is_ascii_alphanumeric() || c == ' ') {
+        t["sound_name"] = value(n.sound_name.as_str());
+    }
     write(&doc)
+}
+
+/// Play one of macOS's alert sounds here, to choose one.
+pub fn play_sound(name: &str) -> Result<(), String> {
+    if !name.chars().all(|c| c.is_ascii_alphanumeric() || c == ' ') {
+        return Err("no such sound".into());
+    }
+    let path = format!("/System/Library/Sounds/{name}.aiff");
+    std::process::Command::new("afplay").arg(&path).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
 /// Dictation apps installed on this Mac, and whether they're running.

@@ -24,7 +24,26 @@ perch notify "Disk 4 is warm" --tone warn --open https://nas.local    # Open but
 perch notify "Playing Strobe" --banner-only                            # banner, not kept
 ```
 
-From Python: `p.notify(title, detail, tone="ok", keep=True, open=None, source="")`.
+From Python: `p.notify(title, detail, tone="ok", keep=True, open=None, source="", chime=False)`.
+
+## How banners look
+
+**Perch for Mac → Notifications → How banners look** changes the banners on the Car Thing:
+text size (80-180% of the theme's), size (compact, one line; standard; large, the whole message
+over up to three lines), how long they stay (or as long as each sender asks), how see-through
+they are, the typeface (the theme's, rounded, Inter, Manrope, condensed, serif, monospace or
+pixel) and the colours (the theme's, always dark, always light, or the notification's own
+colour). **Show a test banner** sends one to look at. Every theme starts from its own look.
+
+![Banners: standard, large at 140%, compact and dark, in the notification's colour, light and see-through, pixel](img/screens/banners.png)
+
+## Sound
+
+The Car Thing has no speaker, so **Sound** on the same page has the Mac play one of its alert
+sounds when a banner comes up: off (the default), for Perch's own reminders (stand up, water,
+look away, focus blocks and the day's wrap-up), or for every banner. Nothing plays in Do not
+disturb, or for a banner Important only keeps quiet. A module marks a reminder with
+`chime=True`; hub.toml has it as `[notifications] sound = "reminders"` and `sound_name = "Glass"`.
 
 Switches, from most to least drastic:
 

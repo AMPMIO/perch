@@ -49,13 +49,14 @@ the site or the app. `PERCH_MEDIA_ANY=off` keeps Now Playing to Spotify and Musi
 
 ### Looks
 
-Now Playing has ten looks, whatever the theme:
+Now Playing has eleven looks, whatever the theme:
 
 | Look | What it is |
 |---|---|
 | Modern | The theme's own player |
 | Glass | The cover blurred behind everything, a small sharp cover, the keys on one frosted pill |
 | Waveform | The track as a waveform you tap to seek, the playhead moving through it, live levels where it plays |
+| Podcast | For an episode: the show's cover large, the whole title, how many minutes are left, and back 15 / ahead 30 either side of play (tap the bar to jump). Episodes keep a look of their own: the Podcast look unless you pick another while one plays, or choose "the same look as music" on the Music page. Spotify episodes, and Podcasts, Overcast or Pocket Casts |
 | Jukebox | The covers in a row: the two songs that just played on the left, the one playing in the middle (it slides in when the song changes), the next two on the right (with Spotify connected). The room takes the cover's colour; the keys stay quiet. Tap a side card to go back or on |
 | Vinyl | A turntable from above. The record is pressed in the cover's colours (marbled, splattered, colour-in-colour or sunburst, a new pressing every song) with your cover as its label. The arm rides in across the grooves as the song plays; the song and artist are on embossed label tape |
 | Cassette | A cassette in a recorder's well. Your cover is the label, with the window cut out of it so the hubs and the tape show; the song, artist and album are typed on the write-on strip. The tape winds from the left hub to the right as the song plays. Piano keys along the front: PLAY stays down while it plays |
@@ -76,6 +77,8 @@ wear it, and switch on the ones you want close at hand. Then **Style** on the Ca
 wheel of them round the knob: turn it and press, or tap one.
 
 ![Glass, Waveform, Jukebox and Retro](img/screens/looks.png)
+
+![The Podcast look](img/screens/podcast.png)
 
 ![Vinyl, Cassette, Reel to reel, MiniDisc, and CD playing and paused](img/screens/formats.png)
 

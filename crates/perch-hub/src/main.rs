@@ -16,6 +16,7 @@ mod images;
 mod keys;
 mod lock;
 mod layouts;
+mod sound;
 mod sources;
 mod sysmon;
 mod voice;

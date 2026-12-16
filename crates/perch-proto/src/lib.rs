@@ -511,6 +511,10 @@ pub struct Notify {
     /// Notification Center only, no banner (the hub uses this to replay history).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub quiet: bool,
+    /// One of Perch's own reminders (stand up, water, look away): the hub rings the Mac's alert
+    /// sound for these when that's switched on (Perch for Mac, Notifications). Off by default.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub chime: bool,
 }
 
 fn is_zero(v: &f64) -> bool {
@@ -573,6 +577,39 @@ pub struct Settings {
     /// The mini player along the bottom of other screens while music plays.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mini: Option<bool>,
+    /// What holding each top button does, buttons 1-5 in order: "" (nothing), "menu" (the quick
+    /// menu), "talk:<agent>" (talk to that agent while it's held, from any screen), "note" (a
+    /// quick note while it's held), another action (see the Buttons page) or a screen id. Wins
+    /// over `menu_button` when a message has both.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub holds: Option<Vec<String>>,
+    /// What a press of Back does: "back" (the default), another action, a screen id or "".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub back_press: Option<String>,
+    /// What holding Back does: "talk" (push-to-talk to the screen you're on, the default; a
+    /// double-press keeps the mic on), "talk:<agent>", "note", "menu", another action or "".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub back_hold: Option<String>,
+    /// Banners: "compact", "standard" (the default) or "large" (the detail wraps).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub banner_size: Option<String>,
+    /// Banner text size in percent of the theme's (80-180, 100 by default).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub banner_text: Option<u8>,
+    /// How long a banner stays, in seconds; 0 = as long as its sender asks (5 s if it doesn't say).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub banner_secs: Option<f32>,
+    /// Banner opacity in percent (40-100).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub banner_opacity: Option<u8>,
+    /// Banner typeface: "theme" (the default), "rounded", "inter", "manrope", "condensed",
+    /// "serif", "mono" or "pixel".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub banner_font: Option<String>,
+    /// Banner colours: "theme" (the default), "dark", "light" or "tone" (the banner takes its
+    /// notification's colour).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub banner_colors: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -610,6 +647,10 @@ pub struct Audio {
     /// the last chunk, "cancel" (throw it away: CANCEL on the agent screen).
     #[serde(default, skip_serializing_if = "is_empty")]
     pub mode: String,
+    /// For this agent (its name on the Bots screen), whatever screen is showing: a button held
+    /// to talk to it.
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub to: String,
 }
 
 fn d_rate() -> u32 {
@@ -693,6 +734,9 @@ pub struct Voice {
     /// A quick note: where it was saved ("Notes · 2026-12-11"); Back on the device undoes it.
     #[serde(default, skip_serializing_if = "is_empty")]
     pub saved: String,
+    /// The agent it was said to (see `Audio::to`).
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub to: String,
 }
 
 #[cfg(test)]

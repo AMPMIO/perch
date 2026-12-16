@@ -51,11 +51,16 @@ pub struct NotificationsCfg {
     /// Agent questions (popups). Off: the hub answers them at once with `via: "off"`, so the
     /// agent asks on the computer as usual.
     pub requests: bool,
+    /// A sound on the Mac when a banner comes up (the Car Thing has no speaker): "off" (the
+    /// default), "reminders" (Perch's own: stand up, water, look away, focus blocks) or "all".
+    pub sound: String,
+    /// Which of macOS's alert sounds (/System/Library/Sounds), e.g. "Glass".
+    pub sound_name: String,
 }
 
 impl Default for NotificationsCfg {
     fn default() -> Self {
-        NotificationsCfg { enabled: true, requests: true }
+        NotificationsCfg { enabled: true, requests: true, sound: "off".into(), sound_name: "Glass".into() }
     }
 }
 

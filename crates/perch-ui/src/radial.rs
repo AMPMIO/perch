@@ -351,6 +351,11 @@ impl Ui {
             _ => {}
         }
         self.close_radial();
+        self.run_item(item, now)
+    }
+
+    /// What a quick-menu item does once chosen (or when a button is set to it).
+    pub(crate) fn run_item(&mut self, item: Item, now: Instant) -> Vec<Out> {
         match item {
             Item::Warm => {
                 let before = self.prefs.clone();
@@ -862,7 +867,7 @@ mod tests {
         let s = perch_proto::Settings { menu: Some(vec!["inbox".into(), "nope".into(), "brightness".into(), "inbox".into()]), menu_button: Some(9), ..Default::default() };
         assert!(ui.prefs.merge(&s));
         assert_eq!(ui.menu_items(), vec![Item::Inbox, Item::Brightness]);
-        assert_eq!(ui.prefs.menu_button, 5);
+        assert_eq!(ui.prefs.menu_button(), 5);
         // an empty list changes nothing
         assert!(!ui.prefs.merge(&perch_proto::Settings { menu: Some(vec![]), ..Default::default() }));
         ui.open_radial(now);

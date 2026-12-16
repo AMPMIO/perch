@@ -67,7 +67,7 @@ fn key_zone(ui: &Ui, name: &str) -> Option<[f32; 4]> {
 
 /// Is the Car Thing's mic on for the agent (not for a quick note)?
 pub(crate) fn listening(ui: &Ui) -> bool {
-    matches!(ui.voice, Some(VoiceUi::Listening { .. })) && !ui.noting
+    matches!(ui.voice, Some(VoiceUi::Listening { .. })) && !ui.noting && ui.talking_to.is_none()
 }
 
 /// In a voice call with the agent (Grok Bot's voice chat): the module says so in its controls.

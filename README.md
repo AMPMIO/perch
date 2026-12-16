@@ -98,8 +98,10 @@ ask for a song, dictate into any app, or take a quick note.
 *Banners that wait for you, and a menu that turns with the knob.*
 
 Notifications show as a banner and wait in a Notification Center until you deal with them, with do
-not disturb and "important only" a turn away. Hold the button above the knob for a wheel of quick
-actions: brightness, quiet, inbox, dictation, a quick note.
+not disturb and "important only" a turn away; make the banners bigger, longer or quieter, and let
+the Mac chime for Perch's reminders if you like. Hold the button above the knob for a wheel of
+quick actions: brightness, quiet, inbox, dictation, a quick note. Every button does one thing
+pressed and another held, including holding one to talk to an agent from any screen.
 
 | | |
 |---|---|

@@ -76,8 +76,14 @@ pub struct Prefs {
     pub knob_reverse: bool,
     /// Quick menu items by id, in order (see `radial::Item::id`).
     pub menu: Vec<String>,
-    /// Top button held for the quick menu (1-5; 5 is the one above the knob), 0 = none.
-    pub menu_button: u8,
+    /// What holding each top button does (1-5; 5 is the one above the knob): an action (see
+    /// `buttons`), a screen id or "" for nothing. "menu" is the quick menu (button 5's, at first).
+    pub holds: [String; 5],
+    /// What pressing and holding Back do ("back" and "talk" at first).
+    pub back_press: String,
+    pub back_hold: String,
+    /// How banners look.
+    pub banner: Banner,
     pub standby_after_min: u32,
     pub standby_locked: bool,
     pub standby_rotate_min: u32,
@@ -102,7 +108,10 @@ impl Default for Prefs {
             center: true,
             knob_reverse: false,
             menu: crate::radial::ITEMS.iter().map(|i| i.id().to_string()).collect(),
-            menu_button: 5,
+            holds: [String::new(), String::new(), String::new(), String::new(), "menu".into()],
+            back_press: "back".into(),
+            back_hold: "talk".into(),
+            banner: Banner::default(),
             standby_after_min: 0,
             standby_locked: true,
             standby_rotate_min: 0,
@@ -114,7 +123,34 @@ impl Default for Prefs {
     }
 }
 
+/// Banner typefaces the Notifications page offers.
+pub const BANNER_FONTS: [&str; 8] = ["theme", "rounded", "inter", "manrope", "condensed", "serif", "mono", "pixel"];
+
+/// How banners look (Perch for Mac, Notifications).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Banner {
+    pub size: String,
+    /// Text size, percent of the theme's.
+    pub text: u8,
+    /// Seconds on screen; 0 = as its sender asks.
+    pub secs: f32,
+    pub opacity: u8,
+    pub font: String,
+    pub colors: String,
+}
+
+impl Default for Banner {
+    fn default() -> Self {
+        Banner { size: "standard".into(), text: 100, secs: 0.0, opacity: 98, font: "theme".into(), colors: "theme".into() }
+    }
+}
+
 impl Prefs {
+    /// The first top button whose hold opens the quick menu (1-5), or 0.
+    pub fn menu_button(&self) -> u8 {
+        self.holds.iter().position(|h| h == "menu").map_or(0, |i| i as u8 + 1)
+    }
+
     /// Take whatever `s` sets. Returns true when something changed.
     pub fn merge(&mut self, s: &Settings) -> bool {
         let before = self.clone();
@@ -170,8 +206,50 @@ impl Prefs {
                 self.menu = ids;
             }
         }
-        if let Some(v) = s.menu_button {
-            self.menu_button = v.min(5);
+        if let Some(v) = &s.holds {
+            for (i, h) in self.holds.iter_mut().enumerate() {
+                *h = crate::buttons::clean(v.get(i).map(String::as_str).unwrap_or(""));
+            }
+        } else if let Some(v) = s.menu_button {
+            // the old way to say it: one button holds the quick menu
+            let v = v.min(5);
+            for h in self.holds.iter_mut().filter(|h| *h == "menu") {
+                h.clear();
+            }
+            if (1..=5).contains(&v) {
+                self.holds[v as usize - 1] = "menu".into();
+            }
+        }
+        if let Some(v) = &s.back_press {
+            self.back_press = crate::buttons::clean(v);
+        }
+        if let Some(v) = &s.back_hold {
+            self.back_hold = crate::buttons::clean(v);
+        }
+        let b = &mut self.banner;
+        if let Some(v) = &s.banner_size {
+            if ["compact", "standard", "large"].contains(&v.as_str()) {
+                b.size = v.clone();
+            }
+        }
+        if let Some(v) = s.banner_text {
+            b.text = v.clamp(80, 180);
+        }
+        if let Some(v) = s.banner_secs {
+            b.secs = if v <= 0.0 { 0.0 } else { v.clamp(2.0, 60.0) };
+        }
+        if let Some(v) = s.banner_opacity {
+            b.opacity = v.clamp(40, 100);
+        }
+        if let Some(v) = &s.banner_font {
+            if BANNER_FONTS.contains(&v.as_str()) {
+                b.font = v.clone();
+            }
+        }
+        if let Some(v) = &s.banner_colors {
+            if ["theme", "dark", "light", "tone"].contains(&v.as_str()) {
+                b.colors = v.clone();
+            }
         }
         if let Some(v) = s.standby_after_min {
             self.standby_after_min = v.min(24 * 60);
@@ -211,7 +289,16 @@ impl Prefs {
             center: Some(self.center),
             knob_reverse: Some(self.knob_reverse),
             menu: Some(self.menu.clone()),
-            menu_button: Some(self.menu_button),
+            menu_button: Some(self.menu_button()),
+            holds: Some(self.holds.to_vec()),
+            back_press: Some(self.back_press.clone()),
+            back_hold: Some(self.back_hold.clone()),
+            banner_size: Some(self.banner.size.clone()),
+            banner_text: Some(self.banner.text),
+            banner_secs: Some(self.banner.secs),
+            banner_opacity: Some(self.banner.opacity),
+            banner_font: Some(self.banner.font.clone()),
+            banner_colors: Some(self.banner.colors.clone()),
             standby_after_min: Some(self.standby_after_min),
             standby_locked: Some(self.standby_locked),
             standby_rotate_min: Some(self.standby_rotate_min),
@@ -338,6 +425,12 @@ pub struct Ui {
     pub want_dictate: bool,
     /// The quick menu asked for a quick note: perchd starts the mic for it.
     pub want_note: bool,
+    /// A button asked to talk to this agent (mic on until the next press).
+    pub want_talk: Option<String>,
+    /// The next recording goes to this agent, whatever screen shows (consumed when it starts).
+    pub talk_to: Option<String>,
+    /// The agent the current recording is for, while it records and is worked out.
+    pub talking_to: Option<String>,
     /// The next recording is a quick note (consumed when it starts).
     pub note_next: bool,
     /// A quick note is being recorded or transcribed.
@@ -502,6 +595,9 @@ impl Ui {
             auto_pick: true,
             want_dictate: false,
             want_note: false,
+            want_talk: None,
+            talk_to: None,
+            talking_to: None,
             note_next: false,
             noting: false,
             note: None,
@@ -883,6 +979,7 @@ impl Ui {
             }
             Msg::Voice(v) if v.via == "note" => {
                 self.noting = false;
+                self.talking_to = None;
                 if v.error.is_empty() && !v.saved.is_empty() {
                     self.note = Some((v.text, v.saved, v.stream, now));
                     self.voice = None;
@@ -892,6 +989,7 @@ impl Ui {
                 }
             }
             Msg::Voice(v) => {
+                self.talking_to = None;
                 let error = !v.error.is_empty();
                 let text = if error { v.error } else { v.text };
                 self.voice = if text.is_empty() { None } else { Some(VoiceUi::Heard { text, error, at: now }) };
@@ -995,7 +1093,7 @@ impl Ui {
             self.refresh_inbox(now);
         }
         if let Some((n, at)) = &self.toast {
-            let ttl = n.ttl_s.unwrap_or(5.0).clamp(1.0, 60.0);
+            let ttl = self.toast_ttl(n);
             if now.saturating_duration_since(*at) > Duration::from_secs_f32(ttl) {
                 self.toast = None;
             }
@@ -1050,7 +1148,7 @@ impl Ui {
         vec![Out { to: None, msg: Msg::Visible { screen: id.to_string() } }]
     }
 
-    fn step(&mut self, d: i32, now: Instant) -> Vec<Out> {
+    pub(crate) fn step(&mut self, d: i32, now: Instant) -> Vec<Out> {
         let list = self.nav_list();
         if list.is_empty() {
             return Vec::new();
@@ -1062,6 +1160,15 @@ impl Ui {
     }
 
     // ------------------------------------------------------------ keys
+
+    /// How long a banner stays: the Notifications page's choice, or as its sender asks.
+    pub fn toast_ttl(&self, n: &perch_proto::Notify) -> f32 {
+        if self.prefs.banner.secs > 0.0 {
+            self.prefs.banner.secs
+        } else {
+            n.ttl_s.unwrap_or(5.0).clamp(1.0, 60.0)
+        }
+    }
 
     pub fn key(&mut self, k: Key, now: Instant) -> Vec<Out> {
         self.last_active = now;
@@ -1106,7 +1213,7 @@ impl Ui {
         let cur = self.current.clone().unwrap_or_default();
         // a tap on the banner opens that notification
         if let (Key::Tap(_, y), Some((_, at))) = (k, &self.toast) {
-            if now.saturating_duration_since(*at).as_secs_f32() > 0.15 && (crate::render::TOAST_Y..crate::render::TOAST_Y + crate::render::TOAST_H).contains(&y) {
+            if now.saturating_duration_since(*at).as_secs_f32() > 0.15 && (crate::render::TOAST_Y..crate::render::TOAST_Y + crate::render::toast_h(self)).contains(&y) {
                 self.open_toast(now);
                 return Vec::new();
             }
@@ -1209,6 +1316,8 @@ impl Ui {
                     Some("prev") => self.step(-1, now),
                     Some("next") => self.step(1, now),
                     Some(id) if self.screens.contains_key(id) => self.show(id, 1, now),
+                    // or do something: the quick menu, a note, talk to an agent, play/pause...
+                    Some(a) if crate::buttons::is_action(a) => self.act(a, now),
                     _ => vec![input(&cur, "preset", "", p as i32)],
                 }
             }

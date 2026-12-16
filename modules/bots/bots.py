@@ -776,6 +776,9 @@ class GrokApp(Backend):
             if msg.get("error"):
                 raise RuntimeError(msg["error"])
             if "muted" in msg:
+                if msg.get("via") == "mac":
+                    # Grok Bot's own control wasn't there: the Mac's mic level did it
+                    self.events(("note", "Mic muted on the Mac" if msg["muted"] else ""))
                 return bool(msg["muted"])
         raise RuntimeError("Grok Bot didn't say whether the mic is muted")
 
@@ -1008,17 +1011,21 @@ class Bot:
             self.state = "idle"
 
     # -- talking to it
-    def ask(self, text):
+    def ask(self, text, away=False):
+        """Say `text` to it. `away`: said from another screen (a button held for this bot), so
+        its answer comes back as a banner too."""
         text = text.strip()
         if not text:
             return
+        if away:
+            self.reply_away = True
         if self.busy:
             self.app.flash(f"{self.cfg['name']} is still busy: press to stop it")
             return
         if not self.backend or self.state in ("error", "starting"):
             if self.state != "starting":
                 self.ensure()
-            threading.Thread(target=self.ask_when_ready, args=(text,), daemon=True).start()
+            threading.Thread(target=self.ask_when_ready, args=(text, away), daemon=True).start()
             return
         self.busy, self.used = True, time.time()
         self.said, self.reply, self.detail = text, "", ""
@@ -1034,10 +1041,10 @@ class Bot:
                 self.event(("done", None))
         threading.Thread(target=run, daemon=True).start()
 
-    def ask_when_ready(self, text):
+    def ask_when_ready(self, text, away=False):
         for _ in range(240):
             if self.state == "idle" and self.backend:
-                return self.ask(text)
+                return self.ask(text, away)
             if self.state == "error" and not self.starting:
                 return
             time.sleep(0.5)
@@ -1066,6 +1073,12 @@ class Bot:
             self.used = time.time()
             if self.reply.strip() and self.state != "error":
                 self.history.append(("bot", plain(self.reply).strip(), time.time()))
+            if getattr(self, "reply_away", False):
+                # asked from another screen: the answer as a banner, unless you're looking at it
+                self.reply_away = False
+                if not (self.app.visible and self.app.cur() is self) and self.reply.strip():
+                    self.app.p.notify(self.cfg["name"], plain(self.reply).strip()[:300], tone="" if self.state != "error" else "warn",
+                                      source=self.cfg["name"])
             if self.state != "error":
                 self.state = "idle"
                 if self.cfg.get("speak") and not self.muted and self.reply.strip():
@@ -1357,13 +1370,22 @@ class App:
 
     def on_voice(self, msg):
         self.listening = False
-        b = self.cur()
+        to = msg.get("to") or ""
+        if to:
+            # a button held for this bot, from any screen
+            b = next((x for x in self.bots if x.cfg["name"] == to), None) or \
+                next((x for x in self.bots if x.cfg["name"].lower() == to.lower()), None)
+            if not b:
+                self.flash(f"No bot called {to} on the Bots screen")
+                return
+        else:
+            b = self.cur()
         if not b:
             return
         if msg.get("error"):
             b.detail = msg["error"]
         elif msg.get("text"):
-            b.ask(msg["text"])
+            b.ask(msg["text"], away=bool(to))
         self.dirty()
 
     def on_mic(self, msg):

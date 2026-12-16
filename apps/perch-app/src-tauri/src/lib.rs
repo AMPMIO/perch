@@ -112,6 +112,21 @@ struct ScreenRow {
     customised: bool,
 }
 
+/// The agents on the Bots screen, by the names a button can be held for.
+#[tauri::command(async)]
+fn bot_names(state: State<'_, AppState>) -> Vec<String> {
+    let Ok(snap) = snapshot(&state, Duration::ZERO) else { return Vec::new() };
+    snap.status
+        .screens
+        .iter()
+        .filter(|s| s.id == "bots/main")
+        .flat_map(|s| s.widgets.iter())
+        .filter(|w| w.kind == "bot")
+        .flat_map(|w| w.items.iter().map(|i| i.label.clone()))
+        .filter(|n| !n.is_empty())
+        .collect()
+}
+
 #[tauri::command(async)]
 fn screens(state: State<'_, AppState>) -> Result<Vec<ScreenRow>, String> {
     let snap = snapshot(&state, Duration::ZERO)?;
@@ -572,8 +587,8 @@ fn looks_state() -> looks::Looks {
 }
 
 #[tauri::command]
-fn set_looks(style: Option<String>, on: Option<Vec<String>>) -> Result<looks::Looks, String> {
-    looks::set(style, on)
+fn set_looks(style: Option<String>, on: Option<Vec<String>>, podcast: Option<String>) -> Result<looks::Looks, String> {
+    looks::set(style, on, podcast)
 }
 
 /// Now Playing in look `name`, as it is right now (the current theme).
@@ -885,12 +900,18 @@ fn voice() -> system::VoiceState {
 fn test_notify() -> Result<(), String> {
     hubapi::post(&[perch_proto::Msg::Notify(perch_proto::Notify {
         title: "Hello from Perch for Mac".into(),
-        detail: "Your settings reach the Car Thing.".into(),
+        detail: "This is how a banner looks with your settings. A longer line like this one wraps when the banner is large.".into(),
         tone: "ok".into(),
-        ttl_s: Some(4.0),
+        ttl_s: Some(5.0),
         transient: true,
+        chime: true,
         ..Default::default()
     })])
+}
+
+#[tauri::command(async)]
+fn play_sound(name: String) -> Result<(), String> {
+    config::play_sound(&name)
 }
 
 /// The Privacy page: permissions as perch-hub has them, and every outside service and whether it's on.
@@ -1029,6 +1050,8 @@ pub fn run() {
             spotify,
             voice,
             test_notify,
+            bot_names,
+            play_sound,
             open,
             start_page,
             skins,

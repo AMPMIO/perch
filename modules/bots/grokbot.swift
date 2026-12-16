@@ -166,20 +166,105 @@ func call(_ bot: String) {
 
 func hangUp() {
     let win = window(appElement())
+    restoreMacMic()
     guard let btn = hangUpButton(win) else { fail("No voice chat to end in Grok Bot") }
     _ = press(btn)
     out(["ended": true])
 }
 
-/// Your microphone in the voice chat, on or off: Grok Bot's own Mute button.
+/// The Mac's own microphone level, for when Grok Bot's mute control can't be found: muting sets
+/// the input volume to 0 and remembers what it was; unmuting puts it back.
+let MIC_SAVE = (NSHomeDirectory() as NSString).appendingPathComponent(".config/perch/grokbot-mic.json")
+
+func osa(_ script: String) -> String {
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+    p.arguments = ["-e", script]
+    let pipe = Pipe()
+    p.standardOutput = pipe
+    p.standardError = Pipe()
+    do { try p.run() } catch { return "" }
+    p.waitUntilExit()
+    return String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+}
+
+/// Mac mic muted by us? Then put it back. Returns true if it did.
+@discardableResult
+func restoreMacMic() -> Bool {
+    guard let d = FileManager.default.contents(atPath: MIC_SAVE),
+          let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let v = o["volume"] as? Int else { return false }
+    _ = osa("set volume input volume \(v)")
+    try? FileManager.default.removeItem(atPath: MIC_SAVE)
+    return true
+}
+
+func muteMacMic() -> Bool {
+    let v = Int(osa("input volume of (get volume settings)")) ?? 75
+    guard let d = try? JSONSerialization.data(withJSONObject: ["volume": max(v, 1)]) else { return false }
+    FileManager.default.createFile(atPath: MIC_SAVE, contents: d)
+    _ = osa("set volume input volume 0")
+    return true
+}
+
+/// The control that turns your mic off in the voice chat: next to the End button, a button, toggle
+/// or checkbox whose name says mute or microphone (not the speaker, not the composer's voice input).
+func muteControl(_ win: AXUIElement, near: AXUIElement) -> AXUIElement? {
+    let roles = ["AXButton", "AXCheckBox", "AXToggle", "AXSwitch"]
+    let says = { (e: AXUIElement) -> Bool in
+        let l = (label(e) + " " + str(e, "AXHelp")).lowercased()
+        let mic = l.contains("mute") || l.contains("microphone") || l.contains(" mic") || l.hasPrefix("mic")
+        let other = ["speaker", "sound", "volume", "audio output", "voice input", "deafen"].contains(where: { l.contains($0) })
+        return mic && !other
+    }
+    // look in the End button's neighbourhood first, a level further each time
+    var el: AXUIElement? = near
+    for _ in 0..<6 {
+        guard let cur = el else { break }
+        if let m = find(cur, 0, { roles.contains(role($0)) && says($0) }).first(where: { !CFEqual($0, near) }) { return m }
+        el = attr(cur, "AXParent").map { $0 as! AXUIElement }
+    }
+    return find(win, 0, { roles.contains(role($0)) && says($0) }).first
+}
+
+/// What the call's controls are called (no conversation text), kept for working out a new app version.
+func noteCallControls(_ near: AXUIElement) {
+    var el: AXUIElement? = near
+    for _ in 0..<3 { el = el.flatMap { attr($0, "AXParent").map { $0 as! AXUIElement } } }
+    guard let box = el else { return }
+    let ctl = find(box, 0, { ["AXButton", "AXCheckBox", "AXToggle", "AXSwitch", "AXPopUpButton"].contains(role($0)) })
+        .map { ["role": role($0), "label": label($0), "help": str($0, "AXHelp")] }
+    let path = (NSHomeDirectory() as NSString).appendingPathComponent(".config/perch/grokbot-call.json")
+    if let d = try? JSONSerialization.data(withJSONObject: ctl, options: [.prettyPrinted]) { FileManager.default.createFile(atPath: path, contents: d) }
+}
+
+/// Your microphone in the voice chat, on or off: Grok Bot's own control when it has one, otherwise
+/// the Mac's microphone level (put back when you unmute or hang up).
 func toggleMute() {
     let win = window(appElement())
-    let isMute = { (e: AXUIElement) in role(e) == "AXButton" && label(e).lowercased().contains("mute") }
-    guard let btn = firstMatch(win, isMute) else { fail("No mute button in Grok Bot's voice chat") }
-    _ = press(btn)
-    Thread.sleep(forTimeInterval: 0.3)
-    let now = firstMatch(win, isMute).map(label) ?? ""
-    out(["muted": now.lowercased().contains("unmute"), "button": now])
+    guard let end = hangUpButton(win) else {
+        if restoreMacMic() { out(["muted": false, "via": "mac"]); return }
+        fail("No voice chat on in Grok Bot")
+    }
+    // muted through the Mac last time: unmute the same way
+    if restoreMacMic() { out(["muted": false, "via": "mac"]); return }
+    noteCallControls(end)
+    if let btn = muteControl(win, near: end) {
+        let before = label(btn), val = attr(btn, "AXValue") as? Int
+        if press(btn) {
+            Thread.sleep(forTimeInterval: 0.35)
+            let after = muteControl(win, near: end) ?? btn
+            let l = label(after).lowercased()
+            var muted: Bool
+            if l.contains("unmute") || l.contains("turn on") || l.contains("muted") { muted = true }
+            else if l.contains("mute") || l.contains("turn off") { muted = false }
+            else if let v = attr(after, "AXValue") as? Int, let v0 = val, v != v0 { muted = v == 1 }
+            else { muted = !before.lowercased().contains("unmute") }
+            out(["muted": muted, "via": "grok", "button": label(after)])
+            return
+        }
+    }
+    // no control we can press: the Mac's mic instead
+    if muteMacMic() { out(["muted": true, "via": "mac"]) } else { fail("Couldn't mute the mic") }
 }
 
 /// Is a voice chat on, and with whom?

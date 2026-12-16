@@ -31,8 +31,9 @@ pub enum Ev {
     Key(Key),
     /// Back button down (true) / up (false): short press = Back, hold = push-to-talk.
     Back(bool),
-    /// A top button down / up: presets 1-4, and 5 (top right, above the knob). The one chosen for
-    /// the quick menu (`menu_button`, 5 by default) opens it when held; the others act when pressed.
+    /// A top button down / up: presets 1-4, and 5 (top right, above the knob). A button with a
+    /// hold set (`Prefs::holds`; button 5 opens the quick menu at first) acts when it's let go,
+    /// or does its hold after half a second; the others act at once.
     Preset(u8, bool),
     /// 100 ms of mono mic audio from the push-to-talk recorder.
     Audio { stream: String, pcm: Vec<u8>, level: f32 },
@@ -186,9 +187,8 @@ fn run(rot: u32, port: u16) -> R<()> {
     let mut save_due: Option<Instant> = None;
     // after waking the screen, swallow the touch / press that woke it
     let mut wake_guard: Option<Instant> = None;
-    // the quick-menu button held: when it went down, whether the hold already opened the menu,
-    // and which button it is
-    let mut menu_down: Option<(Instant, bool, u8)> = None;
+    // a top button with a hold, down: when, whether the hold already happened, which button
+    let mut held: Option<(Instant, bool, u8)> = None;
     // "Screen off" from the quick menu: dark until the next touch or button
     let mut force_off = false;
     // video frames that arrived this turn: only the newest per stream gets decoded
@@ -209,9 +209,12 @@ fn run(rot: u32, port: u16) -> R<()> {
         };
         let since = now.saturating_duration_since(last_draw);
         let mut wait = interval.saturating_sub(since).min(Duration::from_millis(250));
-        if ptt.pending() || menu_down.is_some_and(|(_, opened, _)| !opened) {
+        if ptt.pending() || held.is_some_and(|(_, fired, _)| !fired) {
             wait = wait.min(Duration::from_millis(25));
         }
+        // Back does what the Buttons page says
+        ptt.hold = !ui.prefs.back_hold.is_empty();
+        ptt.double = perch_ui::buttons::records(&ui.prefs.back_hold);
         let mut dirty = false;
         let screen_off = bl.level == backlight::Level::Off;
         let mut handle = |ev: Ev, ui: &mut Ui, dirty: &mut bool| {
@@ -264,27 +267,35 @@ fn run(rot: u32, port: u16) -> R<()> {
                 }
                 Ev::Back(down) => {
                     let a = if down { ptt.down(now) } else { ptt.up(now) };
-                    run_act(a, &mut ptt, ui, &hubs, &peers, &tx, now)
+                    back_gesture(a, &mut ptt, ui, &hubs, &peers, &tx, now)
                 }
-                Ev::Preset(n, true) if n == ui.prefs.menu_button => {
-                    menu_down = Some((now, false, n));
+                // pressed while the mic is latched on: that's the press that stops it
+                Ev::Preset(n, true) if ptt.talk.as_ref().is_some_and(|t| t.latched) => {
+                    held = Some((now, true, n));
+                    run_act(talk::Act::Stop, &mut ptt, ui, &hubs, &peers, &tx, now)
+                }
+                Ev::Preset(n, true) if !hold_of(ui, n).is_empty() => {
+                    held = Some((now, false, n));
                     Vec::new()
                 }
                 Ev::Preset(n, true) => {
                     eprintln!("perchd: input Preset({n}) on {}", ui.current.as_deref().unwrap_or("-"));
                     ui.key(perch_ui::Key::Preset(n), now)
                 }
-                Ev::Preset(n, false) => match menu_down.take() {
-                    // a hold already opened the menu: letting go leaves it open
-                    Some((_, true, _)) => Vec::new(),
-                    Some((_, false, m)) if m == n => {
-                        eprintln!("perchd: input Preset({n}) on {}", ui.current.as_deref().unwrap_or("-"));
-                        ui.key(perch_ui::Key::Preset(n), now)
+                Ev::Preset(n, false) => match held {
+                    Some((_, fired, m)) if m == n => {
+                        held = None;
+                        if !fired {
+                            eprintln!("perchd: input Preset({n}) on {}", ui.current.as_deref().unwrap_or("-"));
+                            ui.key(perch_ui::Key::Preset(n), now)
+                        } else if perch_ui::buttons::records(&hold_of(ui, n)) && ptt.talk.as_ref().is_some_and(|t| !t.latched) {
+                            // let go of a hold that records: send it
+                            run_act(talk::Act::Stop, &mut ptt, ui, &hubs, &peers, &tx, now)
+                        } else {
+                            Vec::new()
+                        }
                     }
-                    other => {
-                        menu_down = other;
-                        Vec::new()
-                    }
+                    _ => Vec::new(),
                 },
                 Ev::Audio { stream, pcm, level } => {
                     if let Some(t) = ptt.talk.as_mut().filter(|t| t.stream == stream) {
@@ -298,6 +309,7 @@ fn run(rot: u32, port: u16) -> R<()> {
                             screen: t.screen.clone(),
                             request: t.request.clone(),
                             mode: if t.latched { "latch".into() } else { "hold".into() },
+                            to: ui.talking_to.clone().unwrap_or_default(),
                         };
                         for h in hubs.iter() {
                             peers.send(Some(*h), &Msg::Audio(a.clone()));
@@ -354,17 +366,29 @@ fn run(rot: u32, port: u16) -> R<()> {
             }
             dirty = true;
         }
-        if let Some((at, false, n)) = menu_down {
+        if let Some((at, false, n)) = held {
             if now.saturating_duration_since(at) >= Duration::from_millis(450) {
-                menu_down = Some((at, true, n));
-                if ui.radial.is_some() {
-                    ui.close_radial();
+                held = Some((at, true, n));
+                let h = hold_of(&ui, n);
+                eprintln!("perchd: hold {n}: {h}");
+                let outs = if perch_ui::buttons::records(&h) {
+                    ui.aim(&h);
+                    run_act(talk::Act::Start { latch: false }, &mut ptt, &mut ui, &hubs, &peers, &tx, now)
                 } else {
-                    eprintln!("perchd: quick menu");
-                    ui.open_radial(now);
+                    ui.act(&h, now)
+                };
+                for o in outs {
+                    peers.send(o.to, &o.msg);
                 }
                 dirty = true;
             }
+        }
+        if let Some(to) = ui.want_talk.take() {
+            ui.talk_to = Some(to);
+            for o in run_act(talk::Act::Start { latch: true }, &mut ptt, &mut ui, &hubs, &peers, &tx, now) {
+                peers.send(o.to, &o.msg);
+            }
+            dirty = true;
         }
         if std::mem::take(&mut ui.want_note) {
             ui.note_next = true;
@@ -384,7 +408,7 @@ fn run(rot: u32, port: u16) -> R<()> {
         }
         let a = ptt.poll(now);
         if !matches!(a, talk::Act::Nothing) {
-            for o in run_act(a, &mut ptt, &mut ui, &hubs, &peers, &tx, now) {
+            for o in back_gesture(a, &mut ptt, &mut ui, &hubs, &peers, &tx, now) {
                 peers.send(o.to, &o.msg);
             }
             dirty = true;
@@ -474,6 +498,38 @@ fn run(rot: u32, port: u16) -> R<()> {
     Ok(())
 }
 
+/// The Bots screen: where a button held for an agent sends your words.
+const BOTS: &str = "bots/main";
+
+/// What holding top button `n` does.
+fn hold_of(ui: &Ui, n: u8) -> String {
+    ui.prefs.holds.get((n as usize).wrapping_sub(1)).cloned().unwrap_or_default()
+}
+
+/// A Back gesture, as the Buttons page set Back up: `Act::Back` is a press, `Act::Start` a hold
+/// (or a double-press, which keeps the mic on).
+fn back_gesture(a: talk::Act, ptt: &mut talk::Ptt, ui: &mut Ui, hubs: &HashSet<u64>, peers: &net::Peers, tx: &mpsc::Sender<Ev>, now: Instant) -> Vec<perch_ui::Out> {
+    match a {
+        talk::Act::Back if ui.back_is_back() || ui.prefs.back_press == "back" => run_act(a, ptt, ui, hubs, peers, tx, now),
+        talk::Act::Back => {
+            let p = ui.prefs.back_press.clone();
+            eprintln!("perchd: input Back ({p}) on {}", ui.current.as_deref().unwrap_or("-"));
+            ui.act(&p, now)
+        }
+        talk::Act::Start { latch } => {
+            let h = ui.prefs.back_hold.clone();
+            if perch_ui::buttons::records(&h) {
+                ui.aim(&h);
+                run_act(talk::Act::Start { latch }, ptt, ui, hubs, peers, tx, now)
+            } else {
+                eprintln!("perchd: hold Back: {h}");
+                ui.act(&h, now)
+            }
+        }
+        other => run_act(other, ptt, ui, hubs, peers, tx, now),
+    }
+}
+
 /// Carry out a Back-button gesture.
 fn run_act(a: talk::Act, ptt: &mut talk::Ptt, ui: &mut Ui, hubs: &HashSet<u64>, peers: &net::Peers, tx: &mpsc::Sender<Ev>, now: Instant) -> Vec<perch_ui::Out> {
     match a {
@@ -490,8 +546,17 @@ fn run_act(a: talk::Act, ptt: &mut talk::Ptt, ui: &mut Ui, hubs: &HashSet<u64>, 
             ptt.count += 1;
             let note = std::mem::take(&mut ui.note_next);
             ui.noting = note;
-            let screen = if note { perch_ui::state::NOTE.to_string() } else { ui.current.clone().unwrap_or_default() };
-            let request = if note { String::new() } else { ui.requests.front().filter(|p| !p.req.no_voice).map(|p| p.req.id.clone()).unwrap_or_default() };
+            // a button held for an agent: its words go to that agent, whatever's on screen
+            let to = ui.talk_to.take().filter(|_| !note);
+            ui.talking_to = to.clone();
+            let screen = if note {
+                perch_ui::state::NOTE.to_string()
+            } else if to.is_some() {
+                BOTS.to_string()
+            } else {
+                ui.current.clone().unwrap_or_default()
+            };
+            let request = if note || to.is_some() { String::new() } else { ui.requests.front().filter(|p| !p.req.no_voice).map(|p| p.req.id.clone()).unwrap_or_default() };
             ui.reply = None;
             match talk::Talk::start(format!("t{}", ptt.count), screen, request, latch, tx.clone()) {
                 Ok(t) => {
@@ -503,6 +568,7 @@ fn run_act(a: talk::Act, ptt: &mut talk::Ptt, ui: &mut Ui, hubs: &HashSet<u64>, 
                         screen: t.screen.clone(),
                         request: t.request.clone(),
                         mode: if latch { "latch".into() } else { "hold".into() },
+                        to: to.clone().unwrap_or_default(),
                         ..Default::default()
                     };
                     for h in hubs.iter() {
