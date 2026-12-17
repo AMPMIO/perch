@@ -300,6 +300,7 @@ fn run(rot: u32, port: u16) -> R<()> {
                 },
                 Ev::Audio { stream, pcm, level } => {
                     if let Some(t) = ptt.talk.as_mut().filter(|t| t.stream == stream) {
+                        t.hear(level, now);
                         t.seq += 1;
                         let a = Audio {
                             stream,
@@ -380,6 +381,26 @@ fn run(rot: u32, port: u16) -> R<()> {
                 };
                 for o in outs {
                     peers.send(o.to, &o.msg);
+                }
+                dirty = true;
+            }
+        }
+        // a call that ended while its mic was open
+        if std::mem::take(&mut ui.listen_stop) && ptt.talk.as_ref().is_some_and(|t| t.auto) {
+            for o in run_act(talk::Act::Cancel, &mut ptt, &mut ui, &hubs, &peers, &tx, now) {
+                peers.send(o.to, &o.msg);
+            }
+            dirty = true;
+        }
+        // a call asking for your next turn
+        if let Some((screen, auto)) = ui.want_listen.take() {
+            if ptt.talk.is_none() {
+                ui.listen_screen = Some(screen);
+                for o in run_act(talk::Act::Start { latch: true }, &mut ptt, &mut ui, &hubs, &peers, &tx, now) {
+                    peers.send(o.to, &o.msg);
+                }
+                if let Some(t) = ptt.talk.as_mut() {
+                    t.auto = auto;
                 }
                 dirty = true;
             }
@@ -550,10 +571,13 @@ fn run_act(a: talk::Act, ptt: &mut talk::Ptt, ui: &mut Ui, hubs: &HashSet<u64>, 
             // a button held for an agent: its words go to that agent, whatever's on screen
             let to = ui.talk_to.take().filter(|_| !note);
             ui.talking_to = to.clone();
+            let asked = ui.listen_screen.take();
             let screen = if note {
                 perch_ui::state::NOTE.to_string()
             } else if to.is_some() {
                 BOTS.to_string()
+            } else if let Some(s) = asked {
+                s
             } else {
                 ui.current.clone().unwrap_or_default()
             };

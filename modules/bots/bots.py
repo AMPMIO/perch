@@ -1219,18 +1219,28 @@ class Bot:
                 if not (self.app.visible and self.app.cur() is self) and self.reply.strip():
                     self.app.p.notify(self.cfg["name"], plain(self.reply).strip()[:300], tone="" if self.state != "error" else "warn",
                                       source=self.cfg["name"])
-            if self.state != "error":
+            if self.calling and self.own_call():
+                # on a call: the answer out loud, then your turn
+                if self.state != "error" and self.reply.strip():
+                    self.state = "idle"
+                    self.speak(plain(self.reply), then=self.your_turn)
+                else:
+                    self.your_turn()
+            elif self.state != "error":
                 self.state = "idle"
                 if self.cfg.get("speak") and not self.muted and self.reply.strip():
                     self.speak(plain(self.reply))
             self.remember()
         self.app.dirty()
 
-    def speak(self, text):
+    def speak(self, text, then=None):
+        """Read `text` aloud on the Mac (the Car Thing has no speaker); `then` runs after."""
         cmd = ["say"] + (["-v", self.cfg["voice"]] if self.cfg.get("voice") else []) + [text[:1500]]
         try:
             self.speaker = subprocess.Popen(cmd, env=agent_env())
         except OSError:
+            if then:
+                then()
             return
         self.state = "talking"
 
@@ -1239,7 +1249,18 @@ class Bot:
             if self.speaker is proc and self.state == "talking":
                 self.state = "idle"
                 self.app.dirty()
+            if then and self.speaker is proc:
+                then()
         threading.Thread(target=wait, args=(self.speaker,), daemon=True).start()
+
+    # -- a call: hands free, your turn, its answer out loud, your turn again
+    def own_call(self):
+        """Perch's own call (the Grok Bot app has its own voice chat)."""
+        return self.cfg.get("transport") != "grokbot"
+
+    def your_turn(self):
+        if self.calling and self.own_call() and not self.mic_muted and not self.busy:
+            self.app.listen()
 
     def stop_talking(self):
         """Press while it works: stop the turn (and any speech)."""
@@ -1252,10 +1273,24 @@ class Bot:
         self.app.dirty()
 
     def can_call(self):
-        return self.cfg.get("transport") == "grokbot"
+        return True
 
     def voice_chat(self, on):
-        """Start or end a voice chat in the bot's own app (Grok Bot has one)."""
+        """Start or end a call: the bot's own voice chat (Grok Bot's app), or Perch's: the Car
+        Thing listens, the answer is read out on the Mac, and it listens again."""
+        if self.own_call():
+            self.calling, self.mic_muted = on, False
+            if on:
+                self.detail = "On a call: talk, and the answer comes out of the Mac"
+                self.ensure()
+                self.your_turn()
+            else:
+                self.detail = ""
+                if self.speaker and self.speaker.poll() is None:
+                    self.speaker.terminate()
+                self.app.p.listen("main", stop=True)
+            self.app.dirty()
+            return
         def run():
             try:
                 if not self.backend:
@@ -1272,6 +1307,12 @@ class Bot:
 
     def toggle_mic(self):
         """In a voice chat: your mic off, or on again."""
+        if self.calling and self.own_call():
+            self.mic_muted = not self.mic_muted
+            if not self.mic_muted and self.state in ("idle", "error"):
+                self.your_turn()
+            self.app.dirty()
+            return
         def run():
             try:
                 self.mic_muted = self.backend.mute()
@@ -1357,6 +1398,12 @@ class App:
 
     def flash(self, text):
         self.p.notify(text, tone="warn", keep=False)
+
+    def listen(self):
+        """A call wants your next turn: the Car Thing's mic, ending when you stop talking."""
+        self.listening, self.listen_at = True, time.time()
+        self.p.listen("main", auto=True)
+        self.dirty()
 
     def ask_on_device(self, title, detail, options):
         """A tool approval from the bot on screen (or any bot): the answer, or None."""
@@ -1527,7 +1574,11 @@ class App:
             b = self.cur()
         if not b:
             return
-        if msg.get("error"):
+        if b.calling and b.own_call() and not to and not (msg.get("text") or "").strip():
+            # a call's turn with nothing said: the call is over
+            b.voice_chat(False)
+            self.flash(f"Call with {b.cfg['name']} ended: nothing heard")
+        elif msg.get("error"):
             b.detail = msg["error"]
         elif msg.get("text"):
             b.ask(msg["text"], away=bool(to))

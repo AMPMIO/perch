@@ -431,6 +431,13 @@ pub struct Ui {
     pub talk_to: Option<String>,
     /// The agent the current recording is for, while it records and is worked out.
     pub talking_to: Option<String>,
+    /// A module asked for the mic (a call wanting your next turn): its screen, and whether the
+    /// recording ends by itself when you stop talking.
+    pub want_listen: Option<(String, bool)>,
+    /// The next recording is for this screen, whatever shows (consumed when it starts).
+    pub listen_screen: Option<String>,
+    /// The call is over: close a call's mic if it's open.
+    pub listen_stop: bool,
     /// The next recording is a quick note (consumed when it starts).
     pub note_next: bool,
     /// A quick note is being recorded or transcribed.
@@ -598,6 +605,9 @@ impl Ui {
             want_talk: None,
             talk_to: None,
             talking_to: None,
+            want_listen: None,
+            listen_screen: None,
+            listen_stop: false,
             note_next: false,
             noting: false,
             note: None,
@@ -926,6 +936,8 @@ impl Ui {
                 self.presets = o.presets;
             }
             Msg::ScreenShow { id } => out.extend(self.show(&id, 1, now)),
+            Msg::Listen { stop: true, .. } => self.listen_stop = true,
+            Msg::Listen { screen, auto, .. } => self.want_listen = Some((screen, auto)),
             Msg::ImagePut(ip) => {
                 if ip.drop {
                     self.images.remove(&ip.id);

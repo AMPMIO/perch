@@ -108,6 +108,20 @@ pub enum Msg {
     Mic {
         on: bool,
     },
+    /// Module -> device: open the Car Thing's mic for `screen`, as if TALK were tapped (a call
+    /// asking for your next turn). `auto`: it stops by itself when you stop talking, and after
+    /// twelve seconds of nothing.
+    /// `stop`: the call is over: close the mic if it's open for it, and let music play again
+    /// (during a call it stays paused between turns).
+    #[serde(rename = "listen")]
+    Listen {
+        #[serde(default)]
+        screen: String,
+        #[serde(default)]
+        auto: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        stop: bool,
+    },
     /// Client -> hub: ask for a snapshot (the configurator app uses this). The hub answers with
     /// a filled-in `status`, preceded by `image.put` for every image when `images` is set.
     #[serde(rename = "status")]

@@ -97,9 +97,13 @@ speak, or double-press it to keep listening). While you dictate, CANCEL (where P
 Now Playing) throws it away so you can start over. The rest are LOG, NEW, STOP and, for a bot
 with `speak = true`, MUTE.
 
-* **CALL**, for agents you can call (Grok Bot's voice chat): starts the call in the agent's own
-  app, through the Mac's microphone and speakers. In a call the middle key mutes your mic and
-  CANCEL (in red) hangs up.
+* **CALL** starts a call. With Grok Bot it's the app's own voice chat, through the Mac's
+  microphone and speakers. With any other agent it's Perch's: the Car Thing listens, and your
+  turn ends by itself when you stop talking; the answer is read out on the Mac (the Car Thing
+  has no speaker, and a bot's `voice` picks macOS's voice), then the Car Thing listens again.
+  Music stays paused for the whole call. In a call the middle key mutes your mic (Perch's calls
+  wait for you to unmute before the next turn) and CANCEL (in red) hangs up; twelve seconds of
+  saying nothing hangs up too.
 * **LOG** lists what that agent asked you on the Car Thing and how each ended (approved, denied,
   answered at the computer), then the conversation, newest first. Tap one to read it whole. The
   hub keeps the record in `~/.config/perch/requests.jsonl`, on your Mac only.

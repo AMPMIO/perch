@@ -279,6 +279,17 @@ class Perch:
             msg["max"] = max
         self.send(msg)
 
+    def listen(self, screen="main", auto=False, stop=False):
+        """Open the Car Thing's mic for `screen`, as if TALK were tapped (a voice call asking
+        for the next turn). The words come back as a `voice` message. `auto`: the recording
+        ends by itself when the person stops talking (or after twelve quiet seconds), and the
+        music stays paused between turns. `stop`: the call is over (closes the mic if it's
+        open for it, and lets the music play again)."""
+        msg = {"type": "listen", "screen": screen, "auto": bool(auto)}
+        if stop:
+            msg["stop"] = True
+        self.send(msg)
+
     def drop_image(self, id):
         """Forget an image on the hub and the device."""
         self.send({"type": "image.put", "id": id, "drop": True})

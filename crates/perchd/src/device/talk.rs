@@ -26,6 +26,12 @@ pub struct Talk {
     pub latched: bool,
     pub seq: u32,
     pub started: Instant,
+    /// A call's turn: it ends itself once you stop talking.
+    pub auto: bool,
+    /// The room's level when nobody talks, how much speech there's been, when it was last loud.
+    floor: f32,
+    speech: f32,
+    loud_at: Option<Instant>,
 }
 
 impl Talk {
@@ -62,7 +68,32 @@ impl Talk {
                 }
             }
         });
-        Ok(Talk { child, stream, screen, request, latched, seq: 0, started: Instant::now() })
+        Ok(Talk { child, stream, screen, request, latched, seq: 0, started: Instant::now(), auto: false, floor: 0.0, speech: 0.0, loud_at: None })
+    }
+
+    /// One 100 ms chunk's level, for a call's turn: louder than the room is speech.
+    pub fn hear(&mut self, level: f32, now: Instant) {
+        if !self.auto {
+            return;
+        }
+        if level > (self.floor + 0.16).max(0.5) {
+            self.speech += 0.1;
+            self.loud_at = Some(now);
+        } else {
+            self.floor = if self.floor == 0.0 { level } else { self.floor * 0.9 + level * 0.1 };
+        }
+    }
+
+    /// A call's turn is over: you spoke and then went quiet for a moment, or never spoke.
+    fn done(&self, now: Instant) -> bool {
+        if !self.auto {
+            return false;
+        }
+        if self.speech >= 0.4 {
+            self.loud_at.is_some_and(|l| now.saturating_duration_since(l) >= Duration::from_millis(1400))
+        } else {
+            now.saturating_duration_since(self.started) >= Duration::from_secs(12)
+        }
     }
 
     pub fn stop(&mut self) {
@@ -150,6 +181,9 @@ impl Ptt {
             }
         }
         if let Some(t) = &self.talk {
+            if t.done(now) {
+                return Act::Stop;
+            }
             let cap = if t.latched { 120 } else { 30 };
             if now.saturating_duration_since(t.started) > Duration::from_secs(cap) {
                 return Act::Stop;

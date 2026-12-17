@@ -40,6 +40,7 @@ ignores every other key for it but `keepout`). With `name`, the device first res
 | `audio` | device → hub | push-to-talk: `stream`, `seq` (0 = mic opened), `rate` (16000), `pcm` (base64 mono S16LE, 100 ms), `end`, `screen`, `request` (popup being answered), `mode`, `to` (an agent's name: a button held for it; the words go to the Bots screen whatever showed) |
 | `voice` | hub → device, hub → module; client → hub | `stream`, `screen`, `text` or `error`, `request`, `via` (`reply`/`module`/`paste`/`hotkey`), `to` (the agent it was said to). From a client: typed `text` for `screen` (default: the one showing), delivered as if spoken (`perch say`) |
 | `mic` | hub → modules | `on`: the mic opened or closed (the media module pauses and resumes) |
+| `listen` | module → device | open the Car Thing's mic for `screen` (bare: yours), as if TALK were tapped; `auto`: a call's turn, which ends by itself when you stop talking (or after 12 s of nothing), with the music kept paused between turns; `stop`: the call is over (closes its mic, lets the music play) |
 | `visible` | device → all | `screen` |
 | `ping` / `pong` | any | `pong.pending` |
 | `screenshot` | → device | saves `/tmp/perch-shot.png` on the device |

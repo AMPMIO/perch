@@ -105,6 +105,8 @@ pub struct Hub {
     run_id: u64,
     /// The device's preferences as it last reported them (for the Mac app).
     device_settings: Option<Settings>,
+    /// A module's voice call on this screen: the music stays paused between its turns.
+    call: Option<String>,
     /// Screens of your own (`mix/…`) last sent to the device, so removed ones can be taken away.
     mixes_sent: HashSet<String>,
 }
@@ -168,6 +170,7 @@ impl Hub {
             recent: VecDeque::new(),
             run_id: now_epoch() as u64,
             device_settings: None,
+            call: None,
             mixes_sent: HashSet::new(),
             cfg_file: crate::config::default_path().map(|p| {
                 let m = std::fs::metadata(&p).and_then(|m| m.modified()).ok();
@@ -547,6 +550,18 @@ impl Hub {
             Msg::ScreenShow { id } if id.contains('/') => self.to_device(Msg::ScreenShow { id }),
             Msg::ScreenShow { id } => self.to_device(Msg::ScreenShow { id: ns(&name, &id) }),
             Msg::Settings(s) => self.to_device(Msg::Settings(s)),
+            Msg::Listen { screen, auto, stop } => {
+                let screen = if screen.contains('/') { screen } else { ns(&name, if screen.is_empty() { "main" } else { &screen }) };
+                // a call keeps the music paused between turns; when it ends, it may play again
+                if stop {
+                    if self.call.take().is_some() {
+                        self.mic(false);
+                    }
+                } else if auto {
+                    self.call = Some(screen.clone());
+                }
+                self.to_device(Msg::Listen { screen, auto, stop });
+            }
             // typed words, delivered as if spoken on a screen (default: the one showing)
             Msg::Voice(mut v) if !v.text.trim().is_empty() => {
                 if v.screen.is_empty() {
@@ -805,7 +820,9 @@ impl Hub {
     /// CANCEL on the device: drop what was said, unpause, let go of the dictation shortcut.
     fn talk_cancel(&mut self, stream: &str) {
         let Some(t) = self.talks.remove(stream) else { return };
-        self.mic(false);
+        if self.call.as_deref() != Some(t.screen.as_str()) {
+            self.mic(false);
+        }
         if t.route == Route::Hotkey {
             let _ = crate::keys::release(&self.cfg.voice.hotkey);
         }
@@ -814,7 +831,9 @@ impl Hub {
 
     fn talk_end(&mut self, stream: &str) {
         let Some(t) = self.talks.remove(stream) else { return };
-        self.mic(false);
+        if self.call.as_deref() != Some(t.screen.as_str()) {
+            self.mic(false);
+        }
         if t.route == Route::Hotkey {
             if let Err(e) = crate::keys::release(&self.cfg.voice.hotkey) {
                 eprintln!("perch-hub: shortcut release: {e}");
@@ -871,6 +890,34 @@ mod tests {
     use super::*;
     use perch_proto::{Patch, Widget};
     use std::sync::mpsc::channel;
+
+    #[test]
+    fn a_call_keeps_the_music_paused_between_turns() {
+        let dir = std::env::temp_dir().join(format!("perch-call-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (tx, _rx) = channel();
+        let mut cfg = Config::default();
+        cfg.voice.enabled = true;
+        let mut hub = Hub::new(cfg, dir.clone(), Layouts::new(dir.join("layouts.json")), tx);
+        let (dtx, drx) = channel();
+        hub.handle(Ev::DeviceUp(dtx));
+        let (btx, brx) = channel();
+        hub.handle(Ev::SourceUp { src: 1, name: "bots".into(), kind: "module", tx: btx });
+        let (mtx, mrx) = channel();
+        hub.handle(Ev::SourceUp { src: 2, name: "media".into(), kind: "module", tx: mtx });
+        hub.handle(Ev::FromSource { src: 1, msg: Msg::Listen { screen: "main".into(), auto: true, stop: false } });
+        // the device is asked for the mic on the Bots screen
+        assert!(drx.try_iter().any(|m| matches!(m, Msg::Listen { ref screen, auto: true, .. } if screen == "bots/main")));
+        let audio = |end: bool| Msg::Audio(perch_proto::Audio { stream: "t1".into(), rate: 16000, end, screen: "bots/main".into(), ..Default::default() });
+        hub.handle(Ev::FromDevice(audio(false)));
+        hub.handle(Ev::FromDevice(audio(true)));
+        let mic: Vec<bool> = mrx.try_iter().filter_map(|m| if let Msg::Mic { on } = m { Some(on) } else { None }).collect();
+        assert_eq!(mic, vec![true], "paused, and not resumed after the turn");
+        hub.handle(Ev::FromSource { src: 1, msg: Msg::Listen { screen: "main".into(), auto: false, stop: true } });
+        let mic: Vec<bool> = mrx.try_iter().filter_map(|m| if let Msg::Mic { on } = m { Some(on) } else { None }).collect();
+        assert_eq!(mic, vec![false], "the call ended: music may play again");
+        drop(brx);
+    }
 
     #[test]
     fn screens_of_your_own_follow_their_tiles_and_send_taps_home() {

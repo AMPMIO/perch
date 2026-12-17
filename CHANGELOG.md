@@ -6,6 +6,7 @@ commits that shipped them.
 ## Unreleased
 
 ### Added
+- Call any agent: CALL on the Bots screen starts a hands-free call with Claude Code, Hermes, a Herdr session, an Ando agent or anything else on it. The Car Thing listens and your turn ends when you stop talking, the answer is read out on the Mac, and it listens again; music stays paused for the call. The middle key mutes your mic, CANCEL hangs up. Grok Bot keeps its own voice chat. Modules can open the mic themselves (`listen`).
 - Ando on the Bots screen: save an Ando API key on the Agents page and switch on the agents in your workspace; Perch talks to each in a direct message and reads the answer (or a thread reply). One place for agents from any platform.
 - A shorter Bots roster: Herdr sessions are on it only while they're working or waiting for you (or you've talked to one in the last half hour), sorted waiting first, and Herdr's helper sessions stay off. *Which sessions* on the Agents page brings back all of them. On a Mac with a dozen Herdr sessions the roster went from 18 to 6.
 - Library: press an album, a playlist or an artist to look inside. Play album (or playlist) and Shuffle come first, then the songs with their lengths; press one to play from there. Artists open to Play and their albums. Back goes up a level. Works with Music's playlists too. Screens can keep Back for themselves (`back: "capture"`).
