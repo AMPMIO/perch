@@ -139,6 +139,13 @@ Perch for Mac's Agents page sets most of this up for you:
 * **Through Slack**: any bot that's a member of your Slack and answers when mentioned (a Grok
   Bot, a Hermes or Claude Slack app, your own). Perch posts your message where it is and reads
   its reply. One Slack user token (`chat:write` and the `history` scopes) serves them all.
+* **Through Ando**: [Ando](https://ando.so) is a team chat where agents are members, each with
+  its own inbox, whatever platform they run on. Save a personal API key from Ando (Studio,
+  Developer, API keys) and switch on the agents in your workspace that should get a face. Perch
+  talks to each in a direct message and reads its answer there, or in a thread on your message.
+* **Herdr sessions**: only the sessions working or waiting for you are on the roster, so the
+  knob stays short; one you've talked to stays half an hour after it goes quiet, and Herdr's
+  helper sessions stay off. *Which sessions* switches to all of them.
 
 Or list your own in `~/.config/perch/bots.toml`: an agent on another machine over ssh, a bot
 in Slack, any ACP agent, or any CLI that takes a message and prints an answer.
@@ -157,6 +164,16 @@ about = "Grok Bot"
 channel = "D0123ABCD"   # where it is: a channel, or your DM with it
 bot_user = "U0123ABCD"  # its member id: mentioned, and read back
 token_env = "PERCH_SLACK_TOKEN"
+
+[[bot]]
+name = "Atlas"
+kind = "ando"           # an agent in your Ando workspace
+agent = "wm_0123…"      # its workspace membership id (Perch for Mac fills it in)
+token_env = "PERCH_ANDO_KEY"
+
+[[bot]]
+kind = "herdr"
+show = "all"            # every session, not only working or waiting ones
 
 [[bot]]
 name = "Helper"

@@ -283,6 +283,29 @@ fn slack_add(name: String, about: String, channel: String, bot_user: String, tok
 }
 
 #[tauri::command(async)]
+fn set_herdr_show(show: String) -> Result<(), String> {
+    agents::set_herdr_show(&show)?;
+    system::hub_restart()
+}
+
+#[tauri::command(async)]
+fn ando_key(key: String) -> Result<(), String> {
+    agents::set_ando_key(&key)?;
+    system::hub_restart()
+}
+
+#[tauri::command(async)]
+fn ando_agents() -> Result<Vec<agents::AndoRow>, String> {
+    agents::ando_agents()
+}
+
+#[tauri::command(async)]
+fn set_ando(agents: Vec<agents::AndoRow>) -> Result<(), String> {
+    agents::set_ando(agents)?;
+    system::hub_restart()
+}
+
+#[tauri::command(async)]
 fn slack_remove(name: String) -> Result<(), String> {
     agents::slack_remove(&name)?;
     system::hub_restart()
@@ -1001,6 +1024,10 @@ pub fn run() {
             remote_remove,
             remote_check,
             set_herdr,
+            set_herdr_show,
+            ando_key,
+            ando_agents,
+            set_ando,
             set_grokbots,
             slack_add,
             slack_remove,

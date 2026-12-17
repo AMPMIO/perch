@@ -86,6 +86,7 @@ KINDS = {
     "herdr": {"transport": "herdr", "command": [], "about": "Herdr"},
     "grokbot": {"transport": "grokbot", "command": [], "about": "Grok Bot"},
     "slack": {"transport": "slack", "command": [], "about": "In Slack"},
+    "ando": {"transport": "ando", "command": [], "about": "In Ando"},
 }
 FIXES = {
     "grok": "Grok Build isn't signed in. Run grok login in Terminal on the Mac, then press to try again.",
@@ -560,8 +561,20 @@ def herdr_sessions(apps):
         folder = os.path.basename((t.get("cwd") or info.get("cwd") or "").rstrip("/"))
         # Codex titles read like "Complete console task | v3-console": keep the first part
         name = (info.get("title") or "").split(" | ")[0].strip()[:28] or (where.split(" / ")[-1] if where else folder) or t["address"]
-        res.append({"addr": t["address"], "app": t["agent"], "name": name, "where": where or folder})
+        res.append({"addr": t["address"], "app": t["agent"], "name": name, "where": where or folder,
+                    "status": (t.get("status") or "").lower(), "helper": bool(t.get("parent"))})
     return res
+
+
+QUIET = ("done", "idle", "")
+
+
+def herdr_rank(s):
+    """Waiting for you first, then working, then the rest."""
+    st = s.get("status", "")
+    if st in QUIET:
+        return 2
+    return 0 if any(w in st for w in ("block", "wait", "ask", "input", "permission")) else 1
 
 
 SPIN = re.compile(r"^\s*[✻✶✳✢✽✺*·]\s+\S.*(?:\bfor \d+[smh]|\bdone\b|\d+s\b)", re.I)
@@ -861,18 +874,145 @@ class GrokSlack(Backend):
         self.stopped = True
 
 
-TRANSPORTS = {"acp": Acp, "claude": Claude, "command": Command, "herdr": Herdr, "grokbot": GrokApp, "slack": GrokSlack}
+class AndoAgent(Backend):
+    """An agent in your Ando workspace (ando.so), wherever it runs: a direct message to it, and
+    its answer there (in the DM or in a thread on your message)."""
+
+    API = "https://api.ando.so/v1"
+
+    def __init__(self, bot, events, ask, saved):
+        super().__init__(bot, events, ask)
+        self.key = bot.get("token") or agent_env().get(bot.get("token_env") or "PERCH_ANDO_KEY", "")
+        self.stopped = False
+        # the DM with the agent (kept like a session, so it's opened once)
+        self.sid = saved.get("session")
+
+    def call(self, method, path, body=None, params=None):
+        import urllib.error
+        import urllib.parse
+        import urllib.request
+        import uuid
+        url = self.API + path + ("?" + urllib.parse.urlencode(params) if params else "")
+        headers = {"x-api-key": self.key, "Accept": "application/json"}
+        data = None
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+            data = json.dumps(body).encode()
+        if method == "POST":
+            headers["Idempotency-Key"] = uuid.uuid4().hex
+        req = urllib.request.Request(url, data=data, method=method, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=20) as r:
+                raw = r.read()
+            return json.loads(raw) if raw else {}
+        except urllib.error.HTTPError as e:
+            try:
+                err = json.loads(e.read() or b"{}")
+                msg = (err.get("error") or {}).get("message") if isinstance(err.get("error"), dict) else err.get("message") or err.get("error")
+            except ValueError:
+                msg = ""
+            raise RuntimeError(f"Ando: {e.code} {msg or e.reason}".strip()) from None
+        except urllib.error.URLError as e:
+            raise RuntimeError(f"Ando: can't reach it ({e.reason})") from None
+
+    @staticmethod
+    def items(r):
+        d = r.get("data") if isinstance(r.get("data"), dict) else {}
+        return d.get("items") or r.get("items") or []
+
+    @staticmethod
+    def author(m):
+        return m.get("author_workspace_membership_id") or m.get("authorWorkspaceMembershipId") or m.get("author_id") or ""
+
+    def alive(self):
+        return True
+
+    def start(self, authenticate=False):
+        if not self.key:
+            raise RuntimeError("No Ando key: add one on Perch for Mac's Agents page (Through Ando).")
+        if not self.bot.get("agent"):
+            raise RuntimeError("Which Ando agent? Set agent (its id) for this bot in bots.toml.")
+
+    def open_session(self, new=False):
+        if new:
+            self.sid = None
+
+    def conversation(self):
+        if not self.sid:
+            r = self.call("POST", "/direct-conversations", {"member_ids": [self.bot["agent"]]})
+            d = r.get("data") if isinstance(r.get("data"), dict) else r
+            self.sid = d.get("conversation_id") or d.get("id")
+            if not self.sid:
+                raise RuntimeError("Ando didn't open a conversation with that agent")
+        return self.sid
+
+    def prompt(self, text):
+        self.stopped = False
+        try:
+            cid = self.conversation()
+            r = self.call("POST", f"/conversations/{cid}/messages", {"markdown_content": text})
+        except RuntimeError as e:
+            if self.sid and "404" in str(e):
+                self.sid = None  # the DM went away: open a new one next time
+            self.events(("error", str(e)))
+            return self.events(("done", None))
+        d = r.get("data") if isinstance(r.get("data"), dict) else {}
+        mine, my_at = d.get("id", ""), d.get("created_at", "")
+        self.events(("think", "Sent in Ando: waiting for its answer"))
+        agent = self.bot["agent"]
+        t0, last, quiet = time.time(), "", time.time()
+        while not self.stopped and time.time() - t0 < 1800:
+            time.sleep(2.5)
+            try:
+                got = self.items(self.call("GET", f"/conversations/{cid}/messages", params={"limit": 20}))
+                if mine:
+                    got += self.items(self.call("GET", f"/conversation-messages/{mine}/replies", params={"limit": 50}))
+            except RuntimeError as e:
+                self.events(("error", str(e)))
+                break
+            if not my_at:
+                my_at = next((m.get("created_at", "") for m in got if m.get("id") == mine), "")
+            seen, parts = set(), []
+            for m in sorted(got, key=lambda m: m.get("created_at") or ""):
+                if m.get("id") in seen or m.get("id") == mine or self.author(m) != agent:
+                    continue
+                if my_at and (m.get("created_at") or "") <= my_at:
+                    continue
+                seen.add(m.get("id"))
+                parts.append(m.get("content") or "")
+            reply = "\n\n".join(p for p in parts if p.strip())
+            if reply != last:
+                self.events(("say", reply[len(last):] if reply.startswith(last) else "\n" + reply))
+                last, quiet = reply, time.time()
+            elif last and time.time() - quiet > 15:
+                break
+        self.events(("done", None))
+
+    def cancel(self):
+        self.stopped = True
+
+    def stop(self):
+        self.stopped = True
 
 
-def expand(raw):
+TRANSPORTS = {"acp": Acp, "claude": Claude, "command": Command, "herdr": Herdr, "grokbot": GrokApp, "slack": GrokSlack, "ando": AndoAgent}
+
+
+def expand(raw, keep=()):
     """[[bot]] entries that stand for several units (Herdr sessions, Grok Bots) become one
-    entry per unit; the rest pass through."""
+    entry per unit; the rest pass through. Herdr shows only the sessions that are working or
+    waiting for you (`show = "all"` for every one), plus those in `keep` (keys of units you're
+    talking to), and never its helpers unless `helpers = true`."""
     out = []
     for b in raw:
         kind = b.get("kind", "command")
         if kind == "herdr":
             apps = b.get("apps") or list(HERDR_APPS)
-            for s in herdr_sessions(apps):
+            show = b.get("show", "busy")
+            found = [s for s in herdr_sessions(apps) if b.get("helpers") or not s.get("helper")]
+            if show != "all":
+                found = [s for s in found if s.get("status") not in QUIET or f"herdr:{s['addr']}" in keep]
+            for s in sorted(found, key=herdr_rank):
                 out.append({**b, "name": s["name"], "addr": s["addr"], "color": b.get("color") or HERDR_COLORS.get(s["app"]),
                             "about": f"{HERDR_APPS.get(s['app'], s['app'])} in Herdr · {s['where']}", "brief": False,
                             "key": f"herdr:{s['addr']}"})
@@ -907,7 +1047,7 @@ def expand(raw):
 
 # ------------------------------------------------------------------ the bots
 
-def load_bots():
+def load_bots(keep=()):
     raw = []
     if tomllib and os.path.exists(CONFIG):
         try:
@@ -920,7 +1060,7 @@ def load_bots():
         raw = [b for b in raw if which(KINDS[b["kind"]]["command"][0])]
         if os.path.exists(HC):
             raw.append({"kind": "herdr"})
-    raw = expand(raw)
+    raw = expand(raw, keep)
     bots = []
     for i, b in enumerate(raw):
         kind = b.get("kind", "command")
@@ -1185,8 +1325,13 @@ class App:
     def refresh(self):
         """Herdr sessions and Grok Bots come and go: keep units that are still there (and the one
         on screen while it works), add new ones."""
+        # Herdr sessions you're talking to stay on the roster after they go quiet (half an hour)
+        keep = {b.cfg.get("key") for b in self.bots if b.cfg.get("key") and (b.busy or (b.history and time.time() - b.used < 1800))}
+        cur = self.cur()
+        if cur and cur.cfg.get("key"):
+            keep.add(cur.cfg["key"])
         try:
-            fresh = load_bots()
+            fresh = load_bots(keep)
         except Exception as e:  # noqa: BLE001
             print(f"bots: refresh: {e}", file=sys.stderr)
             return

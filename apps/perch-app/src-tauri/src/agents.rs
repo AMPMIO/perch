@@ -243,6 +243,18 @@ pub struct Connections {
     /// Bots reached through Slack (any platform's bot that's a member there).
     pub slack: Vec<SlackRow>,
     pub slack_token_set: bool,
+    /// Herdr sessions on the Bots screen: "busy" (working or waiting for you) or "all".
+    pub herdr_show: String,
+    /// Agents in your Ando workspace that are on the Bots screen.
+    pub ando: Vec<AndoRow>,
+    pub ando_key_set: bool,
+}
+
+#[derive(Serialize, serde::Deserialize, Clone, Debug)]
+pub struct AndoRow {
+    pub name: String,
+    /// Its workspace membership id in Ando.
+    pub agent: String,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -352,7 +364,91 @@ pub fn connections() -> Connections {
         grokbots,
         slack,
         slack_token_set: !crate::config::module_env("bots").get("PERCH_SLACK_TOKEN").map(String::as_str).unwrap_or("").is_empty(),
+        herdr_show: tables.iter().find(|t| s(t, "kind") == "herdr").map(|t| s(t, "show")).filter(|v| v == "all").unwrap_or_else(|| "busy".into()),
+        ando: tables.iter().filter(|t| s(t, "kind") == "ando").map(|t| AndoRow { name: s(t, "name"), agent: s(t, "agent") }).collect(),
+        ando_key_set: !ando_key().is_empty(),
     }
+}
+
+/// Which Herdr sessions get a face: "busy" (working or waiting for you, the default) or "all".
+pub fn set_herdr_show(show: &str) -> Result<(), String> {
+    let mut doc = bots_doc()?;
+    let arr = bots_arr(&mut doc)?;
+    for t in arr.iter_mut().filter(|t| s(t, "kind") == "herdr") {
+        if show == "all" {
+            t["show"] = value("all");
+        } else {
+            t.remove("show");
+        }
+    }
+    save_bots(&doc)
+}
+
+fn ando_key() -> String {
+    crate::config::module_env("bots").get("PERCH_ANDO_KEY").cloned().unwrap_or_default()
+}
+
+/// Your Ando API key (a personal key from Ando's Developer page), kept in the Bots module's
+/// options like the Slack token.
+pub fn set_ando_key(key: &str) -> Result<(), String> {
+    let k = key.trim();
+    if !k.is_empty() && !k.starts_with("ando_") {
+        return Err("That doesn't look like an Ando key (they start with ando_sk_)".into());
+    }
+    crate::config::set_module_env("bots", "PERCH_ANDO_KEY", k)
+}
+
+/// The agents in your Ando workspace, asked from Ando with your key.
+pub fn ando_agents() -> Result<Vec<AndoRow>, String> {
+    let key = ando_key();
+    if key.is_empty() {
+        return Err("Add your Ando key first".into());
+    }
+    // the key goes to curl on its stdin, not on the command line
+    let mut c = Command::new("curl")
+        .args(["-sS", "--max-time", "15", "-K", "-", "https://api.ando.so/v1/agents?status=active"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    {
+        use std::io::Write;
+        let cfg = format!("header = \"x-api-key: {}\"\nheader = \"Accept: application/json\"\n", key.replace('"', ""));
+        c.stdin.take().ok_or("curl")?.write_all(cfg.as_bytes()).map_err(|e| e.to_string())?;
+    }
+    let out = c.wait_with_output().map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err(format!("Couldn't reach Ando: {}", String::from_utf8_lossy(&out.stderr).trim()));
+    }
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).map_err(|_| "Ando sent something unexpected".to_string())?;
+    if let Some(e) = v.get("error") {
+        let msg = e.get("message").and_then(|m| m.as_str()).or_else(|| e.as_str()).unwrap_or("refused");
+        return Err(format!("Ando: {msg}"));
+    }
+    let items = v.pointer("/data/items").or_else(|| v.get("items")).and_then(|i| i.as_array()).cloned().unwrap_or_default();
+    Ok(items
+        .iter()
+        .filter_map(|a| {
+            Some(AndoRow { name: a.get("display_name")?.as_str()?.to_string(), agent: a.get("id")?.as_str()?.to_string() })
+        })
+        .collect())
+}
+
+/// Which Ando agents get a face on the Bots screen.
+pub fn set_ando(agents: Vec<AndoRow>) -> Result<(), String> {
+    let mut doc = bots_doc()?;
+    let arr = bots_arr(&mut doc)?;
+    arr.retain(|t| s(t, "kind") != "ando");
+    for a in agents.into_iter().filter(|a| !a.agent.trim().is_empty()) {
+        let mut t = Table::new();
+        t["name"] = value(a.name.trim());
+        t["kind"] = value("ando");
+        t["agent"] = value(a.agent.trim());
+        t["token_env"] = value("PERCH_ANDO_KEY");
+        arr.push(t);
+    }
+    save_bots(&doc)
 }
 
 /// bots.toml as a document, starting from the Bots screen's defaults when it doesn't exist yet.

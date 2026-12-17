@@ -1020,6 +1020,39 @@ document.addEventListener('click', (e) => {
 });
 
 // ------------------------------------------------------------------ agents
+// Ando (ando.so): a workspace where agents from any platform are members. With your key, pick
+// which of its agents get a face on the Bots screen; Perch talks to each in a direct message.
+function andoCard(cx, redraw) {
+  const card = h('div', { class: 'card' }, h('div', { class: 'spread' }, h('h2', {}, 'Through Ando'),
+    cx.ando_key_set ? pill('key saved', 'ok') : pill('no key')),
+    h('p', { class: 'small muted' }, 'Ando is a team chat where agents are members: Grok Bot, Hermes, Claude Code or your own, each with its own inbox. Add yours there, and Perch reaches any of them in a direct message, with their answers coming back to the Bots screen.'));
+  const keyForm = () => {
+    const key = h('input', { type: 'password', placeholder: 'ando_sk_…', style: { width: '240px' } });
+    return h('div', { class: 'row', style: { marginTop: '8px' } }, key,
+      h('button', { class: 'primary', onclick: () => attempt(() => invoke('ando_key', { key: key.value }), 'Saved; the hub restarts').then(() => setTimeout(redraw, 2500)) }, 'Save key'),
+      h('button', { class: 'link', onclick: () => invoke('open', { target: 'https://docs.ando.so/api-reference/overview' }) }, 'Where to get one'));
+  };
+  if (!cx.ando_key_set) {
+    card.append(h('p', { class: 'small' }, 'A personal API key from Ando (Studio, Developer, API keys).'), keyForm());
+    return card;
+  }
+  const list = h('div', {}, h('p', { class: 'small muted' }, 'Asking Ando for your agents…'));
+  card.append(list);
+  (async () => {
+    let agents;
+    try { agents = await invoke('ando_agents'); } catch (e) { list.replaceChildren(h('p', { class: 'small', style: { color: 'var(--warn)' } }, String(e)), keyForm()); return; }
+    const on = new Set(cx.ando.map((a) => a.agent));
+    // agents on the Bots screen that Ando no longer lists stay visible, so they can be removed
+    cx.ando.filter((a) => !agents.some((x) => x.agent === a.agent)).forEach((a) => agents.push(a));
+    if (!agents.length) { list.replaceChildren(h('p', { class: 'small' }, 'No agents in your Ando workspace yet. Add one there (Settings, Members, Agents), then check again.')); return; }
+    const save = () => attempt(() => invoke('set_ando', { agents: agents.filter((a) => on.has(a.agent)) }), 'Saved; the hub restarts').then(() => setTimeout(redraw, 2500));
+    list.replaceChildren(...agents.map((a) => h('div', { class: 'spread', style: { margin: '6px 0' } }, h('b', {}, a.name),
+      h('label', { class: 'row small' }, sw(on.has(a.agent), (v) => { if (v) on.add(a.agent); else on.delete(a.agent); save(); }), 'On the Bots screen'))),
+    h('div', { class: 'row', style: { marginTop: '8px' } }, h('button', { class: 'link', onclick: () => { card.replaceWith(andoCard(Object.assign({}, cx, { ando_key_set: false }), redraw)); } }, 'New key')));
+  })();
+  return card;
+}
+
 // Hold a button and talk to one agent, whatever screen the Car Thing shows: pick the button per
 // agent here, or the agent per button on the Buttons page (it's the same setting).
 function holdToTalkCard(redraw) {
@@ -1122,11 +1155,16 @@ pages.agents = async () => {
         h('div', { class: 'row', style: { marginTop: '10px' } }, h('button', { class: 'primary', onclick: () => addMachine(cx.hosts, () => draw()) }, 'Add a machine…'))));
 
       // Herdr sessions
+      const herdrShow = h('select', {}, h('option', { value: 'busy' }, 'Only working or waiting'), h('option', { value: 'all' }, 'All of them'));
+      herdrShow.value = cx.herdr_show || 'busy';
+      herdrShow.addEventListener('change', () => attempt(() => invoke('set_herdr_show', { show: herdrShow.value }), herdrShow.value === 'all' ? 'Every Herdr session is on the Bots screen' : 'Only busy Herdr sessions on the Bots screen').then(() => setTimeout(() => draw(), 2500)));
       elsewhere.append(h('div', { class: 'card' },
         h('div', { class: 'spread' }, h('h2', {}, 'Herdr sessions'), cx.herdr_installed && sw(cx.herdr_on, (on) => attempt(() => invoke('set_herdr', { on }), on ? 'Herdr sessions are on the Bots screen' : 'Herdr sessions left the Bots screen').then(() => setTimeout(() => draw(), 2500)))),
         h('p', { class: 'small muted' }, cx.herdr_installed
-          ? 'Every Claude Code and Codex session in Herdr gets a face, named by its Herdr title, and comes and goes with the session. What you say is typed into it; its answer is read off its screen when the turn ends. New conversation never clears a session.'
-          : 'Herdr isn’t installed on this Mac.')));
+          ? 'Claude Code and Codex sessions in Herdr get a face, named by their Herdr title. What you say is typed into the session; its answer is read off its screen when the turn ends. Their questions pop up either way.'
+          : 'Herdr isn’t installed on this Mac.'),
+        cx.herdr_installed && cx.herdr_on && h('div', { style: { marginTop: '10px' } },
+          h('b', {}, 'Which sessions'), h('div', { class: 'small muted', style: { margin: '2px 0 8px' } }, 'Only the ones working or waiting for you keeps the knob short. One you’ve talked to stays for half an hour.'), herdrShow)));
 
       // Grok Bot, through its app: which Bots, in a dropdown
       const via = cx.grokbot_via;
@@ -1163,7 +1201,10 @@ pages.agents = async () => {
         h('div', { class: 'row', style: { marginTop: '10px' } },
           h('button', { class: 'primary', onclick: () => addSlackBot(cx.slack_token_set, () => draw()) }, 'Add a bot in Slack…'),
           cx.slack_token_set && h('button', { class: 'link', onclick: () => slackToken(() => draw()) }, 'New token')),
-        h('p', { class: 'small muted', style: { marginTop: '10px' } }, 'Coming: Ando, a workspace where Grok Bot, Hermes and Claude Code are all members, so one place reaches them all.')));
+        h('p', { class: 'small muted', style: { marginTop: '10px' } }, 'Or put them all in Ando, below, and reach every one from one place.')));
+
+      // bots in Ando: one workspace where agents from anywhere are members
+      elsewhere.append(andoCard(cx, () => draw()));
       next.append(h('h3', { class: 'section' }, 'Agents elsewhere'), elsewhere);
     }
 
