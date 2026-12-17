@@ -87,6 +87,7 @@ impl Stats {
             hidden: false,
             swipe: String::new(),
             voice: false,
+            back: String::new(),
             widgets: vec![
                 w("cpu", "gauge", "CPU"),
                 w("mem", "gauge", "Memory"),

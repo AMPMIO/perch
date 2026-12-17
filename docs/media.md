@@ -28,6 +28,11 @@ voice search use Spotify's Web API, which Spotify only offers through a develope
 Spotify's API has no switch for Smart Shuffle or song radio: Perch shows Smart Shuffle when it's
 on, and the library's "Radio" row asks the desktop app for a station.
 
+In the Library, press an album or a playlist to look inside: **Play album** (or playlist) and
+**Shuffle** come first, then its songs with their lengths; press one to play the album from
+there. An artist opens to **Play** (Spotify picks their most played) and their albums, which
+open the same way. Back, or the ‹ tab, goes up a level. Music's playlists open too.
+
 **The visualiser** follows whatever the Mac plays. While Now Playing is on screen and music is
 playing, a small helper (`spectrum.swift`, built on first use) listens to the system's audio
 through ScreenCaptureKit, splits it into 24 bands (an FFT, log-spaced from 40 Hz to 16 kHz, with a

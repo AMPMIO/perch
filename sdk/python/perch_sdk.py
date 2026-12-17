@@ -231,11 +231,13 @@ class Perch:
         return self.visible == screen_id
 
     # ------------------------------------------------------------- screens
-    def screen(self, id, widgets, title="", cols=3, rows=2, knob=None, hidden=False, swipe=None, voice=False):
+    def screen(self, id, widgets, title="", cols=3, rows=2, knob=None, hidden=False, swipe=None, voice=False, back=None):
         """Create/replace a screen. `hidden=True` keeps it out of the pager: open it with
         show(), and Back returns to where the user came from. knob="capture" / swipe="capture"
         send turns / left-right swipes here as `input` (value +1 = next) instead of paging;
-        voice=True sends push-to-talk words on this screen here as a `voice` message."""
+        voice=True sends push-to-talk words on this screen here as a `voice` message;
+        back="capture" keeps Back on the screen and sends it here (kind "back"), to go up a
+        level inside it."""
         msg = {"type": "screen.set", "id": id, "title": title, "cols": cols, "rows": rows, "widgets": list(widgets)}
         if knob:
             msg["knob"] = knob
@@ -245,6 +247,8 @@ class Perch:
             msg["swipe"] = swipe
         if voice:
             msg["voice"] = True
+        if back:
+            msg["back"] = back
         self.send(msg)
 
     def patch(self, id, *widgets, title=None):

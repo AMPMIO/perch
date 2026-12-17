@@ -273,6 +273,10 @@ pub struct Screen {
     /// the hub's voice target is.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub voice: bool,
+    /// "capture": Back stays on this screen and comes to its owner (`input` kind `back`), to go
+    /// up a level inside it; send the screen again without it to let Back leave.
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub back: String,
     #[serde(default)]
     pub widgets: Vec<Widget>,
 }

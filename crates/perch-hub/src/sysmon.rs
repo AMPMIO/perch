@@ -45,6 +45,7 @@ fn screen(title: &str, cores: usize) -> Screen {
         hidden: false,
         swipe: String::new(),
         voice: false,
+        back: String::new(),
         widgets: vec![w("cpu", "gauge", "CPU"), cores_w, w("mem", "gauge", "Memory"), net, w("disk", "bar", "Disk"), w("top", "list", "Top · CPU")],
     }
 }

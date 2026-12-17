@@ -6,6 +6,7 @@ commits that shipped them.
 ## Unreleased
 
 ### Added
+- Library: press an album, a playlist or an artist to look inside. Play album (or playlist) and Shuffle come first, then the songs with their lengths; press one to play from there. Artists open to Play and their albums. Back goes up a level. Works with Music's playlists too. Screens can keep Back for themselves (`back: "capture"`).
 - Every top button and Back can do one thing when pressed and another when held: open a screen, the quick menu, a quick note, dictation, play/pause or the next track, the warm filter, Do not disturb, Standby and more, or nothing. Button 5 gets a press of its own, buttons 1-4 a hold, Back both. Perch for Mac → Buttons.
 - Talk to an agent from any screen: set a button's hold to one of your agents (on the Buttons page, or per agent on the Agents page), hold it, speak, let go. The words go to that agent and its answer comes back as a banner unless you're on the Bots screen.
 - Quick note on a hold: records while you hold the button, saves to your note destination when you let go.

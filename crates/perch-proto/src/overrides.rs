@@ -121,6 +121,7 @@ pub fn compose<'a>(id: &str, o: &ScreenOverride, find: impl Fn(&str) -> Option<&
         hidden: false,
         swipe: String::new(),
         voice: false,
+        back: String::new(),
         widgets,
     }
 }

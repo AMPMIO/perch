@@ -144,7 +144,7 @@ style = prefs.get("style") or os.environ.get("PERCH_MEDIA_STYLE", "modern")
 host = os.uname().nodename.split(".")[0].replace("-", " ")
 cur = {"track": None, "app": None, "vol": 0.5, "sent_at": 0.0, "sent_pos": 0.0, "state": None, "s": None,
        "shuffle": "off", "repeat": "off", "api": None, "api_at": 0.0, "hold": 0.0}
-lib = {"tab": 0, "tabs": [], "items": [], "cache": {}, "search": []}
+lib = {"tab": 0, "tabs": [], "items": [], "cache": {}, "search": [], "stack": []}
 jobs = queue.Queue()
 wake = threading.Event()
 
@@ -583,6 +583,9 @@ def show_tab(i):
     app = cur["app"] or "Spotify"
     lib["tabs"] = tabs_for(app)
     lib["tab"] = max(0, min(i, len(lib["tabs"]) - 1))
+    if lib["stack"]:
+        lib["stack"] = []
+        lib_screen(capture=False)
     name = lib["tabs"][lib["tab"]]
     p.patch("lib", w.menu("lib", [], tabs=lib["tabs"], tab=lib["tab"], empty="Loading…"))
     if name == "Spotify":
@@ -593,17 +596,181 @@ def show_tab(i):
         if r:
             items = [r] + items
     lib["items"] = items
-    rows = [{k: v for k, v in it.items() if k in ("label", "sub", "value") and v} for it in items]
-    p.patch("lib", w.menu("lib", rows, tabs=lib["tabs"], tab=lib["tab"], sel=0, empty=empty))
+    p.patch("lib", w.menu("lib", rows_of(items), tabs=lib["tabs"], tab=lib["tab"], sel=0, empty=empty))
+
+
+def rows_of(items):
+    return [{k: v for k, v in it.items() if k in ("label", "sub", "value") and v} for it in items]
+
+
+def lib_screen(capture):
+    """The Library screen; inside an album or playlist it keeps Back, to go up a level."""
+    p.screen("lib", [w.menu("lib", [], tabs=lib["tabs"] or tabs_for(cur["app"] or "Spotify"), tab=lib["tab"], empty="Loading…")],
+             title="Library", cols=1, rows=1, hidden=True, back="capture" if capture else None)
 
 
 def open_library(tab=None):
     if tab is not None:
         lib["tab"] = tab
-    p.screen("lib", [w.menu("lib", [], tabs=tabs_for(cur["app"] or "Spotify"), tab=lib["tab"], empty="Loading…")],
-             title="Library", cols=1, rows=1, hidden=True)
+    lib["stack"] = []
+    lib["tabs"] = tabs_for(cur["app"] or "Spotify")
+    lib_screen(capture=False)
     p.show("lib")
     later(show_tab, lib["tab"])
+
+
+def kind_of(it):
+    """album / playlist / artist / music-playlist / track / radio."""
+    if it.get("kind"):
+        return it["kind"]
+    parts = (it.get("uri") or "").split(":")
+    return parts[1] if len(parts) > 2 else ""
+
+
+def mins(ms):
+    m = round(ms / 60000)
+    return f"{m // 60} h {m % 60} min" if m >= 60 else f"{m} min"
+
+
+def clock(ms):
+    s = int(ms // 1000)
+    return f"{s // 60}:{s % 60:02d}"
+
+
+def music_tracks(name):
+    """A Music playlist's songs: name, artist, length."""
+    script = ('tell application "Music"\n set d to ASCII character 30\n set AppleScript\'s text item delimiters to (ASCII character 31)\n'
+              f' set p to user playlist {q(name)}\n'
+              ' set n to (name of tracks of p) as text\n set a to (artist of tracks of p) as text\n'
+              ' set t to (duration of tracks of p) as text\n return n & d & a & d & t\nend tell')
+    out = osa(script, timeout=15) or ""
+    parts = out.split("\x1e")
+    if len(parts) != 3:
+        return []
+    names, artists, durs = (x.split(D) for x in parts)
+    res = []
+    for i, n in enumerate(names[:300]):
+        if not n:
+            continue
+        res.append({"label": n, "artists": artists[i] if i < len(artists) else "", "ms": num(durs[i]) * 1000 if i < len(durs) else 0,
+                    "n": i + 1})
+    return res
+
+
+def open_item(it):
+    """Look inside an album, a playlist or an artist: play it all first, then its songs."""
+    kind = kind_of(it)
+    title = it.get("label", "")
+    parent = lib["stack"][-1]["title"] if lib["stack"] else lib["tabs"][lib["tab"]]
+    tabs = [f"‹ {parent}", title]
+    if not lib["stack"]:
+        lib_screen(capture=True)
+    p.patch("lib", w.menu("lib", [], tabs=tabs, tab=1, empty="Loading…"))
+    rows = []
+    try:
+        if kind == "music-playlist":
+            tracks = music_tracks(title)
+            what = "playlist"
+        elif kind == "album":
+            tracks, what = sp.album_tracks(it["uri"]), "album"
+        elif kind == "playlist":
+            tracks, what = sp.playlist_tracks(it["uri"]), "playlist"
+        else:  # artist: play them (Spotify picks their best), then their albums
+            tracks, what = [], "artist"
+    except Exception as e:  # noqa: BLE001
+        print(f"media: library: {e}", file=sys.stderr)
+        tracks, what = None, kind
+    if what == "artist":
+        try:
+            albums = sp.artist_albums(it["uri"])
+        except Exception as e:  # noqa: BLE001
+            print(f"media: library: {e}", file=sys.stderr)
+            albums = []
+        rows.append({"label": f"Play {title}", "sub": "Their most played songs", "act": "play"})
+        rows += [dict(a, act="open") for a in albums]
+    elif tracks is None:
+        rows.append({"label": f"Play {what}", "sub": "Couldn't list its songs", "act": "play"})
+    else:
+        total = sum(t["ms"] for t in tracks)
+        n = len(tracks)
+        sub = f"{n} song{'s' if n != 1 else ''}" + (f" · {mins(total)}" if total else "")
+        rows.append({"label": f"Play {what}", "sub": sub, "act": "play"})
+        if n > 1:
+            rows.append({"label": "Shuffle", "sub": f"The whole {what}, in any order", "act": "shuffle"})
+        # an album's own artist needn't be on every song
+        main_artist = it.get("sub", "") if what == "album" else ""
+        for t in tracks:
+            sub = t["artists"] if t["artists"] and t["artists"] != main_artist else ""
+            rows.append({"label": f"{t['n']}.  {t['label']}" if what == "album" and t.get("n") else t["label"],
+                         "sub": sub, "value": clock(t["ms"]) if t["ms"] else "", "act": "track", "track": t})
+    lib["stack"].append({"title": title, "item": it, "kind": kind, "rows": rows, "tabs": tabs})
+    lib["items"] = rows
+    p.patch("lib", w.menu("lib", rows_of(rows), tabs=tabs, tab=1, sel=0, empty="Nothing in here"))
+
+
+def lib_up():
+    """Back (or the ‹ tab) inside the library: one level up."""
+    if not lib["stack"]:
+        return
+    lib["stack"].pop()
+    if lib["stack"]:
+        top = lib["stack"][-1]
+        lib["items"] = top["rows"]
+        p.patch("lib", w.menu("lib", rows_of(top["rows"]), tabs=top["tabs"], tab=1, sel=0))
+        return
+    # back at the list: Back leaves the Library again
+    lib_screen(capture=False)
+    show_tab(lib["tab"])
+
+
+def lib_select(i):
+    if not 0 <= i < len(lib["items"]):
+        return
+    it = lib["items"][i]
+    if lib["stack"] and "act" in it:
+        top = lib["stack"][-1]
+        if it["act"] == "open":
+            return open_item(it)
+        return play_from(top["item"], top["kind"], it)
+    if kind_of(it) in ("album", "playlist", "artist", "music-playlist"):
+        return open_item(it)
+    play_item(it)
+
+
+def play_from(box, kind, row):
+    """Play album / playlist / artist `box`: all of it, shuffled, or from one song."""
+    track = row.get("track")
+    if kind == "music-playlist":
+        cur["app"] = "Music"
+        if row["act"] == "shuffle":
+            control("set shuffle enabled to true")
+        if track:
+            osa(f'tell application "Music" to play track {track["n"]} of user playlist {q(box["label"])}')
+        else:
+            control(f"play user playlist {q(box['label'])}")
+    elif sp.ready:
+        if row["act"] == "shuffle":
+            try:
+                sp.shuffle(True)
+            except Exception:  # no active device yet: after it starts
+                pass
+        elif cur["shuffle"] != "off":
+            # "Play album" means in order
+            try:
+                sp.shuffle(False)
+            except Exception:
+                pass
+        sp.play(context_uri=box["uri"], offset=track["uri"] if track else None)
+        if row["act"] == "shuffle":
+            try:
+                sp.shuffle(True)
+            except Exception:
+                pass
+    else:
+        control(f"play track {q(box['uri'])}")
+    p.notify(f"Playing {track['label'] if track else box.get('label', '')}", box.get("label", "") if track else box.get("sub", ""),
+             ttl=3, keep=False)
+    p.show("now")
 
 
 def play_item(it):
@@ -710,10 +877,16 @@ def on_voice(ev):
 def on_input(ev):
     screen, kind, wid, val = ev.get("screen"), ev["kind"], ev.get("widget", ""), ev.get("value", 0)
     if screen == "lib":
-        if kind == "tab":
+        if kind == "tab" and lib["stack"]:
+            # inside an album: the first tab goes back up
+            if val == 0:
+                later(lib_up)
+        elif kind == "tab":
             later(show_tab, val)
-        elif kind == "select" and 0 <= val < len(lib["items"]):
-            later(play_item, lib["items"][val])
+        elif kind == "back":
+            later(lib_up)
+        elif kind == "select":
+            later(lib_select, val)
         return
     zone = wid.split("#", 1)[1] if "#" in wid else ""
     if kind == "knob" and cur["app"]:

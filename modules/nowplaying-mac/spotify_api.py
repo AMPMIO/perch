@@ -141,12 +141,16 @@ class Spotify:
         d = self.device_id()
         return {"device_id": d} if d else None
 
-    def play(self, context_uri=None, uris=None):
+    def play(self, context_uri=None, uris=None, offset=None):
+        """Play an album / playlist / artist (`context_uri`) or tracks (`uris`); `offset`: the
+        track's uri (or its position) to start at."""
         body = {}
         if context_uri:
             body["context_uri"] = context_uri
         if uris:
             body["uris"] = list(uris)
+        if offset is not None:
+            body["offset"] = {"position": offset} if isinstance(offset, int) else {"uri": offset}
         self.call("PUT", "/me/player/play", self._dev(), body)
 
     def shuffle(self, on):
@@ -192,6 +196,52 @@ class Spotify:
             seen.add(t.get("uri"))
             out.append({"label": t.get("name", "?"), "sub": ", ".join(a.get("name", "") for a in t.get("artists", [])[:2]),
                         "uri": t.get("uri"), "kind": "track"})
+        return out
+
+    # ------------------------------------------------------------------ inside one
+    @staticmethod
+    def _track(t, n=None):
+        return {"label": t.get("name") or "?", "artists": ", ".join(a.get("name") or "" for a in (t.get("artists") or [])[:3] if a),
+                "ms": t.get("duration_ms") or 0, "uri": t.get("uri"), "n": n or t.get("track_number")}
+
+    def album_tracks(self, uri):
+        aid = uri.split(":")[-1]
+        r = self.call("GET", f"/albums/{aid}/tracks", {"limit": 50}) or {}
+        return [self._track(t) for t in r.get("items", []) if t and t.get("uri")]
+
+    def playlist_tracks(self, uri):
+        pid = uri.split(":")[-1]
+        try:
+            r = self.call("GET", f"/playlists/{pid}/items", {"limit": 100}) or {}
+        except SpotifyError:
+            # apps that still have the endpoint from before February 2026
+            r = self.call("GET", f"/playlists/{pid}/tracks", {"limit": 100}) or {}
+        out = []
+        for i, it in enumerate(r.get("items", []) or []):
+            t = (it or {}).get("item") or (it or {}).get("track") or {}
+            # local files and removed songs can't be played from here
+            if t.get("uri") and not t["uri"].startswith("spotify:local:"):
+                out.append(self._track(t, i + 1))
+        return out
+
+    def artist_albums(self, uri):
+        aid = uri.split(":")[-1]
+        got = []
+        # ten at a time is all the API hands out now
+        for page in range(3):
+            r = self.call("GET", f"/artists/{aid}/albums", {"include_groups": "album,single", "limit": 10, "offset": page * 10}) or {}
+            got += r.get("items", []) or []
+            if not r.get("next"):
+                break
+        out, seen = [], set()
+        for a in got:
+            if not a or a.get("name") in seen:
+                continue
+            seen.add(a.get("name"))
+            kind = {"single": "Single", "compilation": "Compilation"}.get(a.get("album_type"), "Album")
+            year = (a.get("release_date") or "")[:4]
+            out.append({"label": a.get("name", "?"), "sub": " · ".join(x for x in (year, kind) if x),
+                        "value": str(a.get("total_tracks", "")), "uri": a.get("uri"), "kind": "album"})
         return out
 
     def search(self, q, types=("track", "artist", "album", "playlist"), limit=5):

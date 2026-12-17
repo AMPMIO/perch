@@ -1299,6 +1299,10 @@ impl Ui {
             },
             Key::Back => {
                 let mut out = vec![input(&cur, "back", "", 0)];
+                // the screen goes up a level itself (a library album back to the list)
+                if self.screens.get(&cur).is_some_and(|s| s.back == "capture") {
+                    return out;
+                }
                 let target = if self.is_hidden(&cur) {
                     self.back_to.take().filter(|t| self.screens.contains_key(t)).or_else(|| self.nav_list().into_iter().next())
                 } else {
